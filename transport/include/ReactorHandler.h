@@ -30,6 +30,8 @@ public:
     /*
      * Listen for a message that a socket of the reactor received, the frames may be taken over.
      * The socket index is the one that addSocket returned.
+     * A REP socket that dropped a request above the maximum frame count hands it over without frames.
+     * Its owner then sends the reply that the REP needs before its next receive.
      */
     virtual void onReceivedMessage(size_t socketIndex, std::vector<zmq::message_t> &frames) = 0;
 
