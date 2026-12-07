@@ -8,6 +8,7 @@
 #include <zmq.h>
 
 #include "../core/include/Definitions.h"
+#include "../transport/include/Capability.h"
 
 using namespace netcom;
 
@@ -91,7 +92,7 @@ TEST_CASE_METHOD(TestCapability,
                  "Linked libzmq has no multicast transport or mechanism that netcom does not use",
                  "[Capability][testUnusedCapabilities]")
 {
-    // check the transports and the mechanism that the build leaves out, TIPC follows the kernel
+    // check the transports and the mechanism that the build leaves out, TIPC follows the build host
     REQUIRE_FALSE(getCapability("pgm"));
     REQUIRE_FALSE(getCapability("norm"));
     REQUIRE_FALSE(getCapability("gssapi"));
@@ -120,4 +121,94 @@ TEST_CASE_METHOD(TestCapability,
                    << zmq_has("tipc") << " pgm=" << zmq_has("pgm") << " norm=" << zmq_has("norm")
                    << " gssapi=" << zmq_has("gssapi") << ", libsodium " << sodium_version_string()
                    << " random=" << randombytes_implementation_name());
+}
+
+TEST_CASE_METHOD(TestCapability,
+                 "Report of the capabilities equals what libzmq answers",
+                 "[Capability][testGetReport]")
+{
+    // get the report and the answers of libzmq
+    const Capability::CapabilityReport capabilityReport = Capability::getCapabilityReport();
+    int major = 0;
+    int minor = 0;
+    int patch = 0;
+    zmq_version(&major, &minor, &patch);
+
+    // check the version and the pinned release
+    REQUIRE(capabilityReport.majorVersion == major);
+    REQUIRE(capabilityReport.minorVersion == minor);
+    REQUIRE(capabilityReport.patchVersion == patch);
+    REQUIRE(capabilityReport.majorVersion == 4);
+    REQUIRE(capabilityReport.minorVersion == 3);
+    REQUIRE(capabilityReport.patchVersion == 5);
+
+    // check every flag against zmq_has
+    REQUIRE(capabilityReport.curveAvailable == getCapability("curve"));
+    REQUIRE(capabilityReport.ipcAvailable == getCapability("ipc"));
+    REQUIRE(capabilityReport.draftAvailable == getCapability("draft"));
+    REQUIRE(capabilityReport.tipcAvailable == getCapability("tipc"));
+    REQUIRE(capabilityReport.pgmAvailable == getCapability("pgm"));
+    REQUIRE(capabilityReport.normAvailable == getCapability("norm"));
+    REQUIRE(capabilityReport.gssapiAvailable == getCapability("gssapi"));
+}
+
+TEST_CASE_METHOD(TestCapability,
+                 "Report of the capabilities matches the platform table",
+                 "[Capability][testReportAgainstTable]")
+{
+    // check the capabilities that the build decides, the CURVE mechanism and the transports of netcom
+    const Capability::CapabilityReport capabilityReport = Capability::getCapabilityReport();
+    REQUIRE(capabilityReport.curveAvailable);
+    REQUIRE(capabilityReport.ipcAvailable == static_cast<bool>(NETCOM_TEST_EXPECTED_IPC));
+    REQUIRE(capabilityReport.draftAvailable == static_cast<bool>(NETCOM_TEST_EXPECTED_DRAFT));
+    REQUIRE_FALSE(capabilityReport.pgmAvailable);
+    REQUIRE_FALSE(capabilityReport.normAvailable);
+    REQUIRE_FALSE(capabilityReport.gssapiAvailable);
+}
+
+TEST_CASE_METHOD(TestCapability,
+                 "Text of the capabilities lists the version and every flag in a fixed order",
+                 "[Capability][testText]")
+{
+    // describe a report with its own values
+    Capability::CapabilityReport capabilityReport;
+    capabilityReport.majorVersion = 4;
+    capabilityReport.minorVersion = 3;
+    capabilityReport.patchVersion = 5;
+    capabilityReport.curveAvailable = true;
+    capabilityReport.ipcAvailable = true;
+    capabilityReport.draftAvailable = false;
+    capabilityReport.tipcAvailable = false;
+    capabilityReport.pgmAvailable = true;
+    capabilityReport.normAvailable = false;
+    capabilityReport.gssapiAvailable = true;
+
+    // check the text
+    REQUIRE(Capability::getCapabilityText(capabilityReport)
+            == "libzmq 4.3.5 curve=1 ipc=1 draft=0 tipc=0 pgm=1 norm=0 gssapi=1");
+}
+
+TEST_CASE_METHOD(TestCapability,
+                 "Text of an empty report shows zero everywhere",
+                 "[Capability][testTextEmpty]")
+{
+    // check the text of a report with its defaults
+    REQUIRE(Capability::getCapabilityText(Capability::CapabilityReport())
+            == "libzmq 0.0.0 curve=0 ipc=0 draft=0 tipc=0 pgm=0 norm=0 gssapi=0");
+}
+
+TEST_CASE_METHOD(TestCapability,
+                 "Text of the linked libzmq starts with the pinned version and CURVE",
+                 "[Capability][testTextOfBuild]")
+{
+    // describe the linked library
+    const std::string capabilityText = Capability::getCapabilityText(
+        Capability::getCapabilityReport());
+
+    // check the start of the text and the flags that the platform table fixes
+    REQUIRE(capabilityText.rfind("libzmq 4.3.5 curve=1 ipc=", 0) == static_cast<size_t>(0));
+    REQUIRE(capabilityText.find(std::string(" ipc=") + (NETCOM_TEST_EXPECTED_IPC ? "1" : "0")
+                                + " draft=" + (NETCOM_TEST_EXPECTED_DRAFT ? "1" : "0"))
+            != std::string::npos);
+    REQUIRE_FALSE(capabilityText.find(" pgm=0 norm=0 gssapi=0") == std::string::npos);
 }
