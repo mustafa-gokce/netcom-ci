@@ -493,7 +493,8 @@ TEST_CASE_METHOD(TestApiPoll,
     std::string endpoint;
     zmq::socket_t idle = openBound(zmq::socket_type::pull, endpoint);
     std::vector<zmq::pollitem_t> items = {{idle.handle(), 0, ZMQ_POLLIN, 0}};
-    REQUIRE(runLoop(timers, items, [&timerLog]() { return timerLog.firedIds.size() >= 3; }));
+    REQUIRE(
+        runLoop(timers, items, [&timerLog]() noexcept { return timerLog.firedIds.size() >= 3; }));
 
     // every call carried the id of the timer
     REQUIRE(timerLog.firedIds.at(0) == timerId);
@@ -560,7 +561,7 @@ TEST_CASE_METHOD(TestApiPoll,
     std::string endpoint;
     zmq::socket_t idle = openBound(zmq::socket_type::pull, endpoint);
     std::vector<zmq::pollitem_t> items = {{idle.handle(), 0, ZMQ_POLLIN, 0}};
-    REQUIRE(runLoop(timers, items, [&timerLog]() { return !timerLog.firedIds.empty(); }));
+    REQUIRE(runLoop(timers, items, [&timerLog]() noexcept { return !timerLog.firedIds.empty(); }));
     REQUIRE(timerLog.firedIds.front() == timerId);
 }
 
