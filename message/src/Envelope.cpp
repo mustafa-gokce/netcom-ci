@@ -1,6 +1,8 @@
 #include "../include/Envelope.h"
 
-#include "../../core/include/Definitions.h"
+#include "../../core/include/Settings.h"
+#include "../include/MessageReader.h"
+#include "../include/MessageWriter.h"
 
 namespace netcom::Envelope {
 
@@ -12,9 +14,7 @@ Envelope::Envelope()
     , body()
     , bytes()
     , messageStatusType(Definitions::MessageStatusType::UNKNOWN)
-{
-    // NETCOM_STUB
-}
+{}
 
 Envelope::Envelope(const uint16_t messageType,
                    const uint64_t requestId,
@@ -28,69 +28,143 @@ Envelope::Envelope(const uint16_t messageType,
     , bytes()
     , messageStatusType(Definitions::MessageStatusType::UNKNOWN)
 {
-    // NETCOM_STUB
+    // body must be within the maximum binary size
+    if (this->body.size() > Settings::MaximumBinarySize) {
+        this->messageStatusType = Definitions::MessageStatusType::LIMIT_EXCEEDED;
+        this->body.clear();
+        return;
+    }
+
+    // write the fields in wire order
+    MessageWriter::MessageWriter messageWriter;
+    messageWriter.writeArray(static_cast<uint32_t>(Definitions::ENVELOPE_FIELD_COUNT));
+    messageWriter.writeUint(this->version);
+    messageWriter.writeUint(this->messageType);
+    messageWriter.writeUint(this->requestId);
+    messageWriter.writeInt(this->sentTime.count());
+    messageWriter.writeBinary(this->body.data(), this->body.size());
+
+    // fields must fit into a message
+    if (!messageWriter.getValid()) {
+        this->messageStatusType = Definitions::MessageStatusType::TOO_LARGE;
+        this->body.clear();
+        return;
+    }
+
+    // keep the bytes
+    this->bytes = messageWriter.getBytes();
+    this->messageStatusType = Definitions::MessageStatusType::DECODED;
 }
 
-Envelope::Envelope([[maybe_unused]] const uint8_t *data, [[maybe_unused]] const size_t size)
+Envelope::Envelope(const uint8_t *data, const size_t size)
     : Envelope()
 {
-    // NETCOM_STUB
+    // decode the bytes
+    MessageReader::MessageReader messageReader;
+    const Definitions::MessageStatusType openedMessageStatusType = messageReader.open(data, size);
+    if (openedMessageStatusType != Definitions::MessageStatusType::DECODED) {
+        this->messageStatusType = openedMessageStatusType;
+        return;
+    }
+
+    // version must come first in the layout of every version
+    std::vector<msgpack::object> elements;
+    if (!MessageReader::readArray(messageReader.getObject(), 1, elements)
+        || !MessageReader::readUint8(elements.front(), this->version)) {
+        this->messageStatusType = Definitions::MessageStatusType::MALFORMED_PAYLOAD;
+        return;
+    }
+
+    // version must be the protocol version
+    if (this->version != Definitions::PROTOCOL_VERSION) {
+        this->messageStatusType = Definitions::MessageStatusType::UNSUPPORTED_VERSION;
+        return;
+    }
+
+    // array must hold every field of the version
+    if (elements.size() < Definitions::ENVELOPE_FIELD_COUNT) {
+        this->version = 0;
+        this->messageStatusType = Definitions::MessageStatusType::MALFORMED_PAYLOAD;
+        return;
+    }
+
+    // read the fields in wire order
+    int64_t sentTimeCount = 0;
+    if (!MessageReader::readUint16(elements[1], this->messageType)
+        || !MessageReader::readUint64(elements[2], this->requestId)
+        || !MessageReader::readInt64(elements[3], sentTimeCount)
+        || !MessageReader::readBinary(elements[4], Settings::MaximumBinarySize, this->body)) {
+        this->version = 0;
+        this->messageType = 0;
+        this->requestId = 0;
+        this->body.clear();
+        this->messageStatusType = Definitions::MessageStatusType::MALFORMED_PAYLOAD;
+        return;
+    }
+
+    // keep the sent time and the bytes that the fields came from
+    this->sentTime = std::chrono::milliseconds(sentTimeCount);
+    this->bytes.assign(data, data + size);
+    this->messageStatusType = Definitions::MessageStatusType::DECODED;
 }
 
 uint8_t Envelope::getVersion() const
 {
-    // NETCOM_STUB
-    return 0;
+    // expose the version
+    return this->version;
 }
 
 uint16_t Envelope::getMessageType() const
 {
-    // NETCOM_STUB
-    return 0;
+    // expose the message type
+    return this->messageType;
 }
 
 uint64_t Envelope::getRequestId() const
 {
-    // NETCOM_STUB
-    return 0;
+    // expose the request id
+    return this->requestId;
 }
 
 std::chrono::milliseconds Envelope::getSentTime() const
 {
-    // NETCOM_STUB
-    return std::chrono::milliseconds::zero();
+    // expose the sent time
+    return this->sentTime;
 }
 
 const std::vector<uint8_t> &Envelope::getBody() const
 {
-    // NETCOM_STUB
+    // expose the body
     return this->body;
 }
 
 const std::vector<uint8_t> &Envelope::getBytes() const
 {
-    // NETCOM_STUB
+    // expose the bytes
     return this->bytes;
 }
 
 Definitions::MessageStatusType Envelope::getMessageStatusType() const
 {
-    // NETCOM_STUB
-    return Definitions::MessageStatusType::UNKNOWN;
+    // expose the message status type
+    return this->messageStatusType;
 }
 
 bool Envelope::getValid() const
 {
-    // NETCOM_STUB
-    return false;
+    // expose whether the envelope is decoded
+    return this->messageStatusType == Definitions::MessageStatusType::DECODED;
 }
 
-Definitions::MessageStatusType readEnvelope([[maybe_unused]] const uint8_t *data,
-                                            [[maybe_unused]] const size_t size,
-                                            [[maybe_unused]] Envelope &envelope)
+Definitions::MessageStatusType readEnvelope(const uint8_t *data,
+                                            const size_t size,
+                                            Envelope &envelope)
 {
-    // NETCOM_STUB
-    return Definitions::MessageStatusType::UNKNOWN;
+    // replace the envelope by the decoded one
+    envelope = Envelope(data, size);
+
+    // expose the result
+    return envelope.getMessageStatusType();
 }
 
 } // namespace netcom::Envelope
