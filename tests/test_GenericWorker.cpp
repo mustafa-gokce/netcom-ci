@@ -344,7 +344,7 @@ public:
         REQUIRE(TestSupport::waitFor([&pushSocket, &frames]() {
             return pushSocket.send(frames, true) == Definitions::SocketStatusType::SENT;
         }));
-        REQUIRE(TestSupport::waitFor([&targetWorker, receivedBefore]() {
+        REQUIRE(TestSupport::waitFor([&targetWorker, receivedBefore]() noexcept {
             return targetWorker.getReceivedCount() > receivedBefore;
         }));
         pushSocket.close();
@@ -388,7 +388,7 @@ TEST_CASE_METHOD(TestGenericWorker,
     REQUIRE(worker->getRunning());
     REQUIRE(worker->getOpenCount() == static_cast<size_t>(1));
     REQUIRE(worker->getPullSocket().getOpened());
-    REQUIRE(TestSupport::waitFor([this]() { return worker->getLoopCount() == 1; }));
+    REQUIRE(TestSupport::waitFor([this]() noexcept { return worker->getLoopCount() == 1; }));
 
     // check that the thread of the worker opened the sockets
     REQUIRE_FALSE(worker->getOpenThreadId() == std::this_thread::get_id());
@@ -447,13 +447,13 @@ TEST_CASE_METHOD(TestGenericWorker,
     const int64_t startTime = mockClock.getTime().count();
     REQUIRE(worker->start());
     REQUIRE(TestSupport::waitFor(
-        [this, startTime]() { return worker->getLastMaintainTime() == startTime; }));
+        [this, startTime]() noexcept { return worker->getLastMaintainTime() == startTime; }));
 
     // move the clock while no thread reads it, as the mock clock has no lock, and start again
     worker->stop();
     mockClock.advanceTime(timeStep);
     REQUIRE(worker->start());
-    REQUIRE(TestSupport::waitFor([this, startTime]() {
+    REQUIRE(TestSupport::waitFor([this, startTime]() noexcept {
         return worker->getLastMaintainTime() == startTime + timeStep.count();
     }));
     worker->stop();
@@ -606,7 +606,7 @@ TEST_CASE_METHOD(TestGenericWorker,
 
     // the thread leaves its loop and closes its sockets
     REQUIRE(TestSupport::waitFor([this]() { return !worker->getRunning(); }));
-    REQUIRE(TestSupport::waitFor([this]() { return worker->getCloseCount() == 1; }));
+    REQUIRE(TestSupport::waitFor([this]() noexcept { return worker->getCloseCount() == 1; }));
 
     // stop joins the thread that ended
     worker->stop();
@@ -652,9 +652,9 @@ TEST_CASE_METHOD(TestGenericWorker,
 {
     // start twice in a row with a stop between
     REQUIRE(worker->start());
-    REQUIRE(TestSupport::waitFor([this]() { return worker->getLoopCount() == 1; }));
+    REQUIRE(TestSupport::waitFor([this]() noexcept { return worker->getLoopCount() == 1; }));
     worker->stop();
     REQUIRE(worker->start());
-    REQUIRE(TestSupport::waitFor([this]() { return worker->getLoopCount() == 2; }));
+    REQUIRE(TestSupport::waitFor([this]() noexcept { return worker->getLoopCount() == 2; }));
     worker->stop();
 }
