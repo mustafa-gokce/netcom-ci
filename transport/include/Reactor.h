@@ -1,6 +1,7 @@
 #ifndef NETCOM_REACTOR_H
 #define NETCOM_REACTOR_H
 
+#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <vector>
@@ -18,9 +19,10 @@ class Reactor final
 public:
     /*
      * Single-thread event loop of a socket owner.
-     * While it runs it polls its sockets for the poll period of Settings and hands every message to the handler.
-     * After every poll it calls maintain with the time of the clock.
-     * It stops on stop, on a STOP command of its thread pipe, when the process stop flag clears or the context terminates.
+     * While it runs it polls its sockets for the poll period of Settings.
+     * It hands every received message to the handler and calls maintain with the time of the clock.
+     * It stops on stop, on a STOP command of its thread pipe or a failed poll.
+     * It stops too when the process stop flag clears or the context terminates.
      */
     explicit Reactor(ReactorHandler::ReactorHandler &reactorHandler, const Clock::Clock &clock);
     ~Reactor();
@@ -35,7 +37,8 @@ public:
 
 public:
     /*
-     * Add a socket to watch for received messages and get the index that the handler receives with them.
+     * Add a socket to watch for received messages.
+     * Get the index that the handler receives with the messages of the socket.
      */
     [[nodiscard]] size_t addSocket(Socket::Socket &socket);
 
@@ -46,6 +49,9 @@ public:
 
     /*
      * Poll once up to the timeout, hand the received messages to the handler and call maintain.
+     * Maintain follows every poll that did not terminate, also a timed out or interrupted one.
+     * A readable socket gives at most a receive high-water mark of messages per poll.
+     * A TERMINATED poll ends the loop of run without maintain.
      */
     [[nodiscard]] Poller::PollStatusType runOnce(std::chrono::milliseconds timeout);
 
@@ -88,7 +94,7 @@ private:
     std::vector<Socket::Socket *> sockets;          // watched sockets in the order of their indexes
     ThreadPipe::ThreadPipe *threadPipe;             // watched thread pipe, null for none
     size_t threadPipeIndex;                         // poller index of the thread pipe
-    bool running;                                   // loop runs
+    std::atomic<bool> running;                      // loop runs, readable from every thread
 };
 
 } // namespace netcom::Reactor
