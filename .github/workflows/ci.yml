@@ -850,7 +850,7 @@ jobs:
           cmake --build build-debug
       - name: Interop with pip msgpack and pyzmq
         if: steps.interop.outputs.present == 'true'
-        run: '"$RUNNER_TEMP/interop/bin/python" tools/interop/interop_test.py --build-dir build-debug'
+        run: '"$RUNNER_TEMP/interop/bin/python" tools/interop/interop_test.py build-debug'
 
   coverage:
     runs-on: ubuntu-24.04
