@@ -45,7 +45,8 @@ class PoolWorker final : public GenericWorker::GenericWorker
 public:
     /*
      * Worker thread of a worker pool with a DEALER to the inproc ROUTER of the broker.
-     * It sends its credit first and once more with every response, the handler runs in its thread.
+     * It sends its credit first, every response returns one credit to the broker, the handler runs in its thread.
+     * The routing id of its DEALER is its name, so the broker knows which worker answered.
      */
     explicit PoolWorker(Context::Context &context,
                         const Clock::Clock &clock,
@@ -99,6 +100,7 @@ public:
      * In-process load-balancing broker: a router server in front, an inproc ROUTER behind and N worker threads.
      * The broker thread starts and stops the workers, so their thread pipes stay in one thread.
      * The handler runs in several worker threads at once and must be safe for that.
+     * The handler answers at once, a worker turns DECODED with an empty response into an error response.
      * Requests wait in the broker up to the maximum pending requests of Settings, later ones get BUSY.
      */
     explicit WorkerPool(Context::Context &context,
@@ -121,7 +123,7 @@ public:
 
 public:
     /*
-     * Get the bound frontend endpoint with the port of the system, empty before the start.
+     * Get the bound frontend endpoint with the port of the system, empty while the pool does not run.
      */
     [[nodiscard]] std::string getFrontendEndpoint() const;
 
@@ -137,7 +139,7 @@ protected:
     [[nodiscard]] bool openSockets(Reactor::Reactor &reactor) final;
 
     /*
-     * Stop the workers and close the sockets in the broker thread.
+     * Stop the workers and close the sockets in the broker thread, the inproc endpoints are free again at once.
      */
     void closeSockets() final;
 
@@ -159,6 +161,11 @@ protected:
 
 private:
     /*
+     * Handle a message of a worker: its credit with READY, or a response that returns one credit.
+     */
+    void onReceivedWorkerMessage(std::vector<zmq::message_t> &frames);
+
+    /*
      * Pass queued requests to workers while one has credit.
      */
     void dispatchRequests();
@@ -175,6 +182,7 @@ private:
     std::map<std::vector<uint8_t>, size_t> workerIndexes; // worker index by routing id
     std::vector<std::vector<uint8_t>> workerRoutingIds;   // routing id by worker index
     std::deque<QueuedRequest> queuedRequests;             // requests that wait for credit
+    size_t firstWorkerIndex;                              // index of worker 0 in the selector
     size_t frontendIndex;                                 // reactor index of the frontend
     size_t backendIndex;                                  // reactor index of the backend
     mutable std::mutex counterMutex;                      // lock of the endpoint and the counters
