@@ -9,8 +9,15 @@ namespace netcom::Definitions {
 
 constexpr uint8_t PROTOCOL_VERSION = 1; // version of the netcom envelope
 
-constexpr size_t ENVELOPE_FIELD_COUNT = 5;       // fields of the envelope array
-constexpr size_t JOURNAL_RECORD_FIELD_COUNT = 5; // fields of a journal record array
+constexpr size_t ENVELOPE_FIELD_COUNT = 5;          // fields of the envelope array
+constexpr size_t JOURNAL_RECORD_FIELD_COUNT = 5;    // fields of a journal record array
+constexpr size_t HEARTBEAT_FIELD_COUNT = 2;         // fields of a heartbeat message array
+constexpr size_t ERROR_RESPONSE_FIELD_COUNT = 2;    // fields of an error response array
+constexpr size_t CONTROL_REQUEST_FIELD_COUNT = 1;   // fields of a control request array
+constexpr size_t CONTROL_RESPONSE_FIELD_COUNT = 3;  // fields of a control response array
+constexpr size_t CONTROL_STATISTIC_FIELD_COUNT = 2; // fields of one statistic of a control response
+
+constexpr uint8_t PUBLICATION_TOPIC_SEPARATOR = 0x00; // byte between topic and envelope
 
 constexpr int8_t TIMESTAMP_EXTENSION_TYPE = -1; // MessagePack extension type of a timestamp
 constexpr int8_t MONEY_EXTENSION_TYPE = 1;      // MessagePack extension type of an amount of money
@@ -23,6 +30,18 @@ constexpr std::string_view IPC_ENDPOINT_PREFIX = "ipc://"; // scheme of an inter
 constexpr std::string_view WILDCARD_PORT = "*";            // port that the system picks on bind
 
 constexpr size_t CURVE_KEY_TEXT_SIZE = 40; // Z85 text of a CURVE key in characters
+constexpr size_t CURVE_KEY_SIZE = 32;      // CURVE key in bytes
+
+constexpr std::string_view ZAP_ENDPOINT_NAME = "zeromq.zap.01"; // inproc name of the ZAP handler
+constexpr std::string_view ZAP_VERSION = "1.0";                 // version of the ZAP protocol
+constexpr std::string_view USER_ID_PROPERTY = "User-Id"; // message property of the ZAP user id
+constexpr std::string_view PEER_ADDRESS_PROPERTY
+    = "Peer-Address"; // message property of the peer address
+
+constexpr size_t HASH_SIZE = 32;               // BLAKE2b hash in bytes
+constexpr size_t AUTHENTICATOR_SIZE = 32;      // HMAC-SHA-512-256 authenticator in bytes
+constexpr size_t AUTHENTICATION_KEY_SIZE = 32; // secret key of an authenticator in bytes
+constexpr size_t TOKEN_NONCE_SIZE = 16;        // random bytes that make a token unique
 
 constexpr uint32_t CRC32_POLYNOMIAL = 0xEDB88320U;      // reflected polynomial of CRC-32/ISO-HDLC
 constexpr uint32_t CRC32_INITIAL_VALUE = 0xFFFFFFFFU;   // CRC32 register before the first byte
