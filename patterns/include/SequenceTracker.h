@@ -18,7 +18,7 @@ enum class SequenceStatusType : uint8_t {
     IN_ORDER = 2,  // message with the expected sequence
     GAP = 3,       // message after missing ones
     DUPLICATE = 4, // message that came before, dropped
-    RESTARTED = 5, // sequence 1 below the expected one, the publisher restarted
+    RESTARTED = 5, // sequence 1 after sequence 2 or later, the publisher restarted
 };
 
 /*
@@ -44,7 +44,7 @@ class SequenceTracker final
 {
 public:
     /*
-     * Pure tracker of the next expected sequence of every stream, a publisher numbers each topic from 1.
+     * Pure tracker of the next expected sequence per stream, a publisher numbers each topic from 1.
      */
     SequenceTracker();
     ~SequenceTracker();
