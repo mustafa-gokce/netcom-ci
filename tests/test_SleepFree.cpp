@@ -295,7 +295,7 @@ TEST_CASE_METHOD(TestSleepFree,
     // the worker sets its flag whenever the scheduler lets it, the test waits for the flag with a deadline
     std::atomic<bool> done(false);
     std::thread workerThread([&done]() noexcept { done = true; });
-    const bool finished = TestSupport::waitFor([&done]() { return done.load(); });
+    const bool finished = TestSupport::waitFor([&done]() noexcept { return done.load(); });
     workerThread.join();
     REQUIRE(finished);
 }
@@ -485,7 +485,7 @@ TEST_CASE_METHOD(
     const std::chrono::milliseconds startTime = mockClock.getTime();
     size_t checkCount = 0;
     const std::chrono::steady_clock::time_point realStart = std::chrono::steady_clock::now();
-    REQUIRE_FALSE(TestSupport::waitFor(mockClock, step, [&checkCount]() {
+    REQUIRE_FALSE(TestSupport::waitFor(mockClock, step, [&checkCount]() noexcept {
         ++checkCount;
         return false;
     }));
@@ -508,16 +508,16 @@ TEST_CASE_METHOD(TestSleepFree,
     static constexpr std::chrono::milliseconds negativeStep = -5ms;
     static constexpr int64_t moveCount = 3;
     const std::chrono::milliseconds startTime = mockClock.getTime();
-    REQUIRE(TestSupport::waitFor(mockClock, step, []() { return true; }));
+    REQUIRE(TestSupport::waitFor(mockClock, step, []() noexcept { return true; }));
     REQUIRE(mockClock.getTime() == startTime);
 
     // a step that does not move the clock gets one check and no loop
     size_t checkCount = 0;
-    REQUIRE_FALSE(TestSupport::waitFor(mockClock, 0ms, [&checkCount]() {
+    REQUIRE_FALSE(TestSupport::waitFor(mockClock, 0ms, [&checkCount]() noexcept {
         ++checkCount;
         return false;
     }));
-    REQUIRE_FALSE(TestSupport::waitFor(mockClock, negativeStep, [&checkCount]() {
+    REQUIRE_FALSE(TestSupport::waitFor(mockClock, negativeStep, [&checkCount]() noexcept {
         ++checkCount;
         return false;
     }));
@@ -538,7 +538,7 @@ TEST_CASE_METHOD(TestSleepFree,
     // a condition that holds on the fifth check ends the wait at the fifth check
     static constexpr size_t holdingCheck = 5;
     size_t checkCount = 0;
-    REQUIRE(TestSupport::waitFor([&checkCount]() {
+    REQUIRE(TestSupport::waitFor([&checkCount]() noexcept {
         ++checkCount;
         return checkCount == holdingCheck;
     }));
