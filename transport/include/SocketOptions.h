@@ -17,6 +17,7 @@ namespace netcom::SocketOptions {
  * The defaults come from Settings.
  * Socket applies them in open() before the socket binds or connects.
  * The security fields apply only to their mechanism.
+ * The keepalive periods are rounded up to whole seconds, because libzmq counts them in seconds.
  */
 struct SocketOptions
 {
