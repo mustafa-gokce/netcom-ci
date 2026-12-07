@@ -1157,7 +1157,8 @@ TEST_CASE_METHOD(TestRouterServer,
     Socket::Socket denied(*context, Definitions::SocketType::DEALER, "denied");
     openClient(denied, boundEndpoint);
     sendRequest(denied, 1);
-    REQUIRE(TestSupport::waitFor([&zapWorker]() { return zapWorker.getRequestCount() >= 1; }));
+    REQUIRE(
+        TestSupport::waitFor([&zapWorker]() noexcept { return zapWorker.getRequestCount() >= 1; }));
 
     // a granted connection is served
     zapWorker.setDeny(false);
