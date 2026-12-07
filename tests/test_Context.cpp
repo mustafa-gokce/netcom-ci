@@ -233,9 +233,9 @@ TEST_CASE_METHOD(TestContext,
     });
 
     // shut the context down while the thread waits or is about to wait
-    REQUIRE(TestSupport::waitFor([&waiting]() { return waiting.load(); }));
+    REQUIRE(TestSupport::waitFor([&waiting]() noexcept { return waiting.load(); }));
     context->shutdown();
-    REQUIRE(TestSupport::waitFor([&finished]() { return finished.load(); }));
+    REQUIRE(TestSupport::waitFor([&finished]() noexcept { return finished.load(); }));
     receiverThread.join();
 
     // check what the thread got
