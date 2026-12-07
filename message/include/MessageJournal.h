@@ -29,7 +29,7 @@ struct JournalRecord
 
 /*
  * Read every intact record of a journal file, records that fail their CRC32 and a torn tail are skipped and counted.
- * Get false when the file can not be opened.
+ * Get false when the file can not be opened or read and when memory for a record is not available.
  */
 [[nodiscard]] bool readJournalRecords(const std::string &path,
                                       std::vector<JournalRecord> &journalRecords,
@@ -42,6 +42,8 @@ public:
      * Append-only file of records, flushed after every record or on flush.
      * A flushed record survives a crash of the process, not a power cut, because the system may still hold it.
      * A torn record of a crash stays in the file, readers skip it by its CRC32 and find the next record.
+     * Every record is written with one call, the file is opened in binary mode so that Windows does not change bytes.
+     * The journal belongs to one thread, a file has one journal at a time.
      */
     explicit MessageJournal(const std::string &path, bool flushEveryRecord);
     ~MessageJournal();
@@ -57,11 +59,16 @@ public:
 public:
     /*
      * Open the file for appending, the sequence continues after the last intact record of an existing file.
+     * A file that does not exist is created and starts with sequence 1, an open journal stays as it is.
+     * Get false when the file can not be opened or read, a journal never starts its sequence again on old records.
      */
     [[nodiscard]] bool open();
 
     /*
      * Append a record with the next sequence and get false when it could not be written.
+     * It fails for a closed journal, for a payload above the maximum binary size and for a full journal.
+     * It fails after a write error of the stream too.
+     * The sequence of a failed record is not used.
      */
     [[nodiscard]] bool append(uint16_t recordType,
                               std::chrono::milliseconds wallTime,
@@ -89,7 +96,7 @@ public:
     [[nodiscard]] std::string getPath() const;
 
     /*
-     * Get the sequence of the next record.
+     * Get the sequence of the next record, zero when the sequence 18446744073709551615 is used and the journal is full.
      */
     [[nodiscard]] uint64_t getNextSequence() const;
 
