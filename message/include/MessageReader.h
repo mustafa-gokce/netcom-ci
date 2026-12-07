@@ -62,7 +62,8 @@ namespace netcom::MessageReader {
                               std::vector<uint8_t> &value);
 
 /*
- * Read an array of at least the field count elements, the later elements of a newer protocol stay unread.
+ * Read an array of at least the field count elements, all of its elements are handed out.
+ * The elements after the field count come from a newer protocol, the reader of the older one leaves them unread.
  */
 [[nodiscard]] bool readArray(const msgpack::object &object,
                              size_t fieldCount,
@@ -75,6 +76,8 @@ namespace netcom::MessageReader {
 
 /*
  * Read the timestamp extension -1 in its 32-bit, 64-bit or 96-bit layout as a wall time in milliseconds.
+ * Get false for a nanosecond count above 999999999 and for a time that does not fit in milliseconds of 64 bits.
+ * The sub-millisecond part of the time is dropped.
  */
 [[nodiscard]] bool readTimestamp(const msgpack::object &object, std::chrono::milliseconds &wallTime);
 
@@ -92,6 +95,7 @@ public:
      * The boundary of msgpack-c, the only place besides MessageStreamReader that catches its exceptions.
      * It checks the size before it touches a byte, inspects the bytes and unpacks them with the limits.
      * It copies strings, binaries and extensions into its zone, so the object outlives the received frame.
+     * The zone lives as long as the reader, close() frees all of its memory but the first chunk.
      */
     MessageReader();
     explicit MessageReader(const MessageInspector::MessageLimits &messageLimits);
@@ -108,6 +112,7 @@ public:
 public:
     /*
      * Decode one object from all of the bytes, bytes after it are refused with TRAILING_BYTES.
+     * The result is DECODED or the reason of the refusal, a refused message leaves the reader closed.
      */
     [[nodiscard]] Definitions::MessageStatusType open(const uint8_t *data, size_t size);
 
@@ -129,7 +134,8 @@ public:
 
 private:
     const MessageInspector::MessageLimits messageLimits; // limits of a message
-    msgpack::object_handle objectHandle;                 // decoded object with its zone
+    msgpack::zone objectZone;                            // memory of the unpacked object
+    msgpack::object unpackedObject;                      // unpacked object in the zone
     bool opened;                                         // object is decoded
 };
 
