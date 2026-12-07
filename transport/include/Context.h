@@ -13,6 +13,8 @@ public:
     /*
      * Context of the sockets of a process, the one object that every thread gets by reference.
      * It applies the I/O thread count and the maximum socket count of Settings or of the arguments.
+     * A count that libzmq refuses keeps its default and leaves getConfigured false.
+     * The context stays usable then, and the other count is applied all the same.
      * Its destruction terminates the context, which waits until every socket of it is closed.
      */
     Context();
@@ -30,6 +32,7 @@ public:
 public:
     /*
      * Shut the context down, so that every blocking call on its sockets returns with ETERM.
+     * Shutting down twice does nothing, any thread may call it.
      * The sockets must still be closed before the context is destroyed.
      */
     void shutdown();
@@ -46,12 +49,12 @@ public:
     [[nodiscard]] bool getShutDown() const;
 
     /*
-     * Get the I/O threads of the context.
+     * Get the I/O thread count that the context was asked for.
      */
     [[nodiscard]] int getIoThreadCount() const;
 
     /*
-     * Get the most sockets the context can hold.
+     * Get the maximum socket count that the context was asked for.
      */
     [[nodiscard]] int getMaximumSocketCount() const;
 
