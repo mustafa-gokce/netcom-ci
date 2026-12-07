@@ -25,10 +25,15 @@ class LastValueCache final : public GenericWorker::GenericWorker
 {
 public:
     /*
-     * Last value cache on the stable API in a thread of its own: an XSUB upstream and an XPUB downstream (added in L086).
+     * Last value cache on the stable API in a thread of its own (added in L086).
+     * It connects an XSUB to the publisher upstream and binds an XPUB for the subscribers downstream.
      * The XPUB runs with XPUB_VERBOSE and XPUB_MANUAL, the draft XPUB_MANUAL_LAST_VALUE is not used.
      * A new subscription gets the newest publication of every matching topic before it goes upstream.
-     * On the stable path every subscriber of the topic gets that publication again, its sequence tracker drops it.
+     * On the stable path every subscriber of the topic gets it again and its sequence tracker drops it.
+     * The XSUB subscribes to every topic, so the cache holds the newest publication before a subscriber came.
+     * A subscription is no authorisation, every peer of the downstream endpoint gets what matches its prefix.
+     * The cache keeps the newest envelope of every topic of the two-frame form.
+     * It forwards a publication of the single frame form without caching it.
      */
     explicit LastValueCache(Context::Context &context,
                             const Clock::Clock &clock,
@@ -73,7 +78,7 @@ protected:
     void closeSockets() final;
 
     /*
-     * Cache and forward a publication of the upstream, or replay and forward a subscription of the downstream.
+     * Cache and forward a publication of the upstream or replay and forward a subscription of the downstream.
      */
     void onReceivedMessage(size_t socketIndex, std::vector<zmq::message_t> &frames) final;
 
