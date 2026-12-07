@@ -654,7 +654,7 @@ TEST_CASE_METHOD(
     });
 
     // the peer binds after the sender closed, the queue was kept and is delivered
-    REQUIRE(TestSupport::waitFor([&closed]() { return closed.load(); }));
+    REQUIRE(TestSupport::waitFor([&closed]() noexcept { return closed.load(); }));
     Socket::Socket receiver(context, Definitions::SocketType::ROUTER, "receiver");
     REQUIRE(receiver.open(getTestOptions()) == Definitions::SocketStatusType::OPENED);
     REQUIRE(bindWaiting(receiver, endpoint));
