@@ -401,7 +401,10 @@ TEST_CASE_METHOD(TestApiCurve,
     REQUIRE(size == binaryKeyLength);
     std::vector<uint8_t> expected(binaryKeyLength);
     REQUIRE_FALSE(zmq_z85_decode(expected.data(), keyPair.publicKey.c_str()) == nullptr);
-    REQUIRE(binary == expected);
+
+    // NOTE: the keys compare as numbers, Catch2 v3.7.1 can abort on a raw 0xFF in a wrapped line
+    REQUIRE(std::vector<uint32_t>(binary.begin(), binary.end())
+            == std::vector<uint32_t>(expected.begin(), expected.end()));
 }
 
 TEST_CASE_METHOD(
