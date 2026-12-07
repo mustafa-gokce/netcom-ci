@@ -6,7 +6,13 @@
 # Run the analysis gates of the project: layout, comments and idioms, cppcheck and clang-tidy.
 #
 # The build directory must hold the compile database of a CMake configuration with the binaries.
-# cppcheck runs at its most thorough level, an argument stored in the member of its name is the accepted shadowMember.
+# cppcheck runs at its most thorough level, an argument stored in the member of its name (or its address) is the
+# accepted shadowMember, and the argv of the house form int main(int argc, char *argv[]) the accepted constParameter.
+# cppcheck leaves out the branches of __has_feature, which only Clang can evaluate and the Clang jobs compile.
+# The examples teach cppzmq and msgpack-c, which throw, so clang-tidy checks them without bugprone-exception-escape;
+# it also leaves out the NewDelete and Malloc paths of the analyzer, which cannot follow the zone and the counted buffer
+# of msgpack-c (the sanitizer job runs every example under AddressSanitizer), and the string concatenation check,
+# because the output lines of the examples are built with + for reading.
 # The sources of the libraries, of the studies, of the examples and of the fuzz targets are analysed, a directory that
 # does not exist yet is left out.
 # The gates need clang-format 18, cppcheck 2.22 and clang-tidy 18, tools/analysis/install_cppcheck.sh builds cppcheck.
@@ -47,9 +53,23 @@ get_accepted_shadow_member() {
     local file="${BASH_REMATCH[1]}"
     local line="${BASH_REMATCH[2]}"
     local name="${BASH_REMATCH[3]}"
-    awk -v first_line="${line}" -v assignment="this->${name} = ${name};" \
-        'NR >= first_line { if (index($0, assignment) > 0) { found = 1; exit } if (NR > first_line && /^}/) { exit } }
+    awk -v first_line="${line}" -v assignment="this->${name} = ${name};" -v address="this->${name} = &${name};" \
+        'NR >= first_line { if (index($0, assignment) > 0 || index($0, address) > 0) { found = 1; exit }
+                            if (NR > first_line && /^}/) { exit } }
          END { exit found ? 0 : 1 }' "${file}"
+}
+
+# get whether a cppcheck finding is the argv of the house form of main, which is never const
+get_accepted_main_parameter() {
+    local finding="$1"
+    local pattern="^([^:]+):([0-9]+):[0-9]+: [a-z,]+: constParameter: "
+    pattern+="Parameter 'argv' can be declared as const array"
+    if [[ ! "${finding}" =~ ${pattern} ]]; then
+        return 1
+    fi
+    local file="${BASH_REMATCH[1]}"
+    local line="${BASH_REMATCH[2]}"
+    sed -n "${line}p" "${file}" | grep -qxF 'int main(int argc, char *argv[])'
 }
 
 # check the arguments
@@ -120,7 +140,7 @@ python3 tools/analysis/check_style.py || failed_gates+=("comments and idioms")
 echo "== cppcheck"
 mkdir -p "${BUILD_DIRECTORY}/cppcheck"
 cppcheck_status=0
-"${CPPCHECK}" --enable=all --inconclusive --check-level=exhaustive --std=c++17 \
+"${CPPCHECK}" --enable=all --inconclusive --check-level=exhaustive --std=c++17 -U__has_feature \
     --inline-suppr --suppress=missingIncludeSystem --suppress=missingInclude \
     --suppress=unmatchedSuppression --suppress=checkersReport --suppress=unusedFunction \
     --quiet -j "${JOBS}" --cppcheck-build-dir="${BUILD_DIRECTORY}/cppcheck" \
@@ -131,7 +151,7 @@ cppcheck_status=0
 # print the cppcheck findings without the accepted ones
 cppcheck_finding_count=0
 while IFS= read -r finding; do
-    if get_accepted_shadow_member "${finding}"; then
+    if get_accepted_shadow_member "${finding}" || get_accepted_main_parameter "${finding}"; then
         continue
     fi
     echo "${finding}"
@@ -143,12 +163,34 @@ fi
 
 # check the sources of the compile database with clang-tidy, without the counts of suppressed warnings
 echo "== clang-tidy"
+library_files=()
+example_files=()
+for file in "${SOURCE_FILES[@]}"; do
+    if [[ "${file}" == "${SOURCE_DIRECTORY}/examples/"* ]]; then
+        example_files+=("${file}")
+    else
+        library_files+=("${file}")
+    fi
+done
+example_checks="-bugprone-exception-escape,-clang-analyzer-cplusplus.NewDelete,-clang-analyzer-unix.Malloc"
+example_checks+=",-performance-inefficient-string-concatenation"
 clang_tidy_status=0
-printf '%s\n' "${SOURCE_FILES[@]}" \
-    | xargs -P "${JOBS}" -n 1 "${CLANG_TIDY}" -p "${BUILD_DIRECTORY}" \
-        --config-file=tools/analysis/clang-tidy.yaml --quiet --warnings-as-errors='*' \
-        --extra-arg=-Wno-unknown-warning-option > "${BUILD_DIRECTORY}/clang-tidy.log" 2>&1 \
-    || clang_tidy_status=$?
+: > "${BUILD_DIRECTORY}/clang-tidy.log"
+if [[ ${#library_files[@]} -gt 0 ]]; then
+    printf '%s\n' "${library_files[@]}" \
+        | xargs -P "${JOBS}" -n 1 "${CLANG_TIDY}" -p "${BUILD_DIRECTORY}" \
+            --config-file=tools/analysis/clang-tidy.yaml --quiet --warnings-as-errors='*' \
+            --extra-arg=-Wno-unknown-warning-option >> "${BUILD_DIRECTORY}/clang-tidy.log" 2>&1 \
+        || clang_tidy_status=$?
+fi
+if [[ ${#example_files[@]} -gt 0 ]]; then
+    printf '%s\n' "${example_files[@]}" \
+        | xargs -P "${JOBS}" -n 1 "${CLANG_TIDY}" -p "${BUILD_DIRECTORY}" \
+            --config-file=tools/analysis/clang-tidy.yaml --checks="${example_checks}" --quiet \
+            --warnings-as-errors='*' --extra-arg=-Wno-unknown-warning-option \
+            >> "${BUILD_DIRECTORY}/clang-tidy.log" 2>&1 \
+        || clang_tidy_status=$?
+fi
 grep -vE '^[0-9]+ warnings?( and [0-9]+ errors?)? generated\.$' "${BUILD_DIRECTORY}/clang-tidy.log" || true
 if [[ "${clang_tidy_status}" != "0" ]]; then
     failed_gates+=("clang-tidy")
