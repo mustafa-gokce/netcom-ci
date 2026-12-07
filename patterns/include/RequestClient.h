@@ -28,12 +28,13 @@ struct PendingRequest
 {
     std::vector<uint8_t> envelopeBytes; // envelope that is sent again with the same request id
     std::chrono::milliseconds deadline
-        = std::chrono::milliseconds::zero(); // steady time at which the request times out next
+        = std::chrono::milliseconds::zero(); // steady time of the timeout or of the next send
     std::chrono::milliseconds firstAttemptTime
         = std::chrono::milliseconds::zero(); // time of the first send
     std::chrono::milliseconds lastAttemptTime
         = std::chrono::milliseconds::zero(); // time of the last send
     uint32_t attemptCount = 0;               // sends of the request
+    bool backingOff = false;                 // request timed out and waits for the next send
     std::vector<std::string> endpoints;      // endpoints that the request was sent to
 };
 
@@ -66,12 +67,17 @@ public:
 public:
     /*
      * Open the socket in the calling thread and connect it to the first endpoint.
+     * The linger of the options is set to zero, because the client sends every unanswered request again.
+     * Get CONNECTED, or the status of the step that failed.
      */
     [[nodiscard]] Definitions::SocketStatusType open(
         const SocketOptions::SocketOptions &socketOptions = SocketOptions::SocketOptions());
 
     /*
-     * Send a request with a new request id, REJECTED when the pending requests are full or the socket refused it.
+     * Send a request with a new request id and get it back in the request id.
+     * Get UNKNOWN when the request is in flight, its outcome comes to the handler.
+     * Get REJECTED when the client is closed, the pending requests are full or the socket refused the request.
+     * A rejected request is forgotten and keeps no request id.
      */
     [[nodiscard]] Definitions::RequestStatusType sendRequest(uint16_t messageType,
                                                              const std::vector<uint8_t> &body,
@@ -89,7 +95,9 @@ public:
         std::vector<zmq::message_t> &frames);
 
     /*
-     * Send timed out requests again, reopen the socket and report exhausted requests.
+     * Reopen the socket after a timeout, send the requests again and report the exhausted ones.
+     * A timed out request waits for the delay of the retry policy, the others in flight go out at once.
+     * A request whose last attempt was lost with the old socket is exhausted then and there.
      */
     void maintain(std::chrono::milliseconds currentTime);
 
@@ -126,7 +134,14 @@ private:
     [[nodiscard]] Definitions::SocketStatusType reopen();
 
     /*
-     * Send the envelope of a pending request and start its deadline.
+     * Open the socket in the calling thread and connect it to the endpoint of the current index.
+     * A socket whose connect fails is closed again.
+     */
+    [[nodiscard]] Definitions::SocketStatusType connectSocket();
+
+    /*
+     * Send the envelope of a pending request to the current endpoint and start its deadline.
+     * The attempt counts also when the socket refuses the send, so a dead socket still ends in a report.
      */
     [[nodiscard]] bool sendPendingRequest(uint64_t requestId, PendingRequest &pendingRequest);
 
