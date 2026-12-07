@@ -27,6 +27,8 @@ public:
     /*
      * Monitor of one socket that receives its events on an inproc PAIR in the thread of the socket.
      * Add the socket of the monitor to the reactor of that thread and hand its messages to onReceivedMessage.
+     * The endpoint is inproc://<name>.monitor, so the name of a monitor is unique in its context.
+     * libzmq sends each event with a blocking send, so the owner keeps reading the PAIR or a full queue stalls the sender.
      */
     explicit Monitor(Context::Context &context,
                      MonitorHandler::MonitorHandler &monitorHandler,
@@ -45,8 +47,15 @@ public:
     /*
      * Start the monitor of an open socket for the events of the mask and connect the PAIR that receives them.
      * The mask holds the bits of SocketEventType, every event by default.
+     * The calling thread must own the socket and the monitor.
+     * The socket must outlive the monitor, so the handle that close stops is still valid.
+     * Opening an open monitor stops the old one first.
+     * libzmq keeps one monitor per socket, a second Monitor takes it over and the first one receives MONITOR_STOPPED.
+     * Closing the first Monitor afterwards stops the second one too, so a socket has one Monitor at a time.
+     * Get false when the socket is not open in this thread, the PAIR can not open or libzmq refuses the monitor.
+     * Opening again at once may be refused until libzmq freed the old endpoint, so the caller retries.
      */
-    [[nodiscard]] bool open(Socket::Socket &socket, uint16_t eventMask = 0xFFFF);
+    [[nodiscard]] bool open(Socket::Socket &socket, uint16_t eventMask = ZMQ_EVENT_ALL);
 
     /*
      * Decode a message of the monitor socket and notify the handler about its event.
@@ -55,7 +64,10 @@ public:
     [[nodiscard]] bool onReceivedMessage(const std::vector<zmq::message_t> &frames);
 
     /*
-     * Stop the monitor of the socket and close the PAIR.
+     * Stop the monitor of the socket and close the PAIR in the thread that opened them.
+     * A monitor that is not open does nothing.
+     * A monitored socket that is closed already ended its monitor itself, so the call only closes the PAIR.
+     * A context that is shut down ended the monitor too, which is the ordered stop and no warning.
      */
     void close();
 
@@ -79,7 +91,8 @@ private:
     MonitorHandler::MonitorHandler &monitorHandler; // reference for monitor handler
     const std::string endpoint;                     // inproc endpoint of the events
     Socket::Socket eventSocket;                     // PAIR socket that receives the events
-    void *monitoredHandle;                          // handle of the monitored socket
+    void *monitoredHandle;                          // handle of the monitored socket, null for none
+    Socket::Socket *monitoredSocket;                // monitored socket, which outlives the monitor
     uint64_t socketEventCounter;                    // received events
 };
 
