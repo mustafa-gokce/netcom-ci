@@ -427,7 +427,8 @@ TEST_CASE_METHOD(TestApiContext,
     });
 
     // shut the context down once the thread works, and join it before any check
-    const bool threadStarted = TestSupport::waitFor([&started]() { return started.load(); });
+    const bool threadStarted = TestSupport::waitFor(
+        [&started]() noexcept { return started.load(); });
     const int shutdownResult = zmq_ctx_shutdown(context);
     receiver.join();
     REQUIRE(threadStarted);
