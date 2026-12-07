@@ -29,6 +29,8 @@ struct PeerState
 {
     std::unique_ptr<RateLimiter::RateLimiter> rateLimiter; // requests that the peer may still send
     size_t pendingCount = 0;                               // requests that wait for a response
+    bool delimited
+        = false; // peer is a REQ socket, its frames hold an empty delimiter before the envelope
     std::chrono::milliseconds lastSeenTime
         = std::chrono::milliseconds::zero(); // steady time of the last request of the peer
 };
@@ -58,7 +60,8 @@ public:
 
 public:
     /*
-     * Open the socket in the calling thread and bind it.
+     * Open the socket in the calling thread with router mandatory on and bind it.
+     * Get BOUND, or the status of the step that failed.
      */
     [[nodiscard]] Definitions::SocketStatusType open(
         const std::string &endpoint,
@@ -78,11 +81,12 @@ public:
 
     /*
      * Forget the peers that sent nothing for the peer deactivation period of Settings.
+     * A peer that still waits for a late response stays, so the response finds its way back.
      */
     void maintain(std::chrono::milliseconds currentTime);
 
     /*
-     * Close the socket.
+     * Close the socket and forget the peers, an in-process endpoint is free again at once.
      */
     void close();
 
@@ -119,6 +123,13 @@ public:
 
 private:
     /*
+     * Send the bytes of a response envelope to a peer in the frame shape of its requests.
+     * A peer that left is counted as unroutable and forgotten.
+     */
+    [[nodiscard]] Definitions::SocketStatusType sendEnvelope(
+        const std::vector<uint8_t> &routingId, const std::vector<uint8_t> &envelopeBytes);
+
+    /*
      * Send an error response with a status to a peer.
      */
     [[nodiscard]] Definitions::SocketStatusType sendErrorResponse(
@@ -127,6 +138,7 @@ private:
         uint64_t requestId);
 
 private:
+    Context::Context &context;                            // reference for context
     const Clock::Clock &clock;                            // reference for clock
     ServerHandler::ServerHandler &serverHandler;          // reference for server handler
     Socket::Socket socket;                                // ROUTER socket of the requests
