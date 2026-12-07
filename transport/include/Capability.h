@@ -16,7 +16,7 @@ struct CapabilityReport
     bool curveAvailable = false;  // CURVE security mechanism is built in
     bool ipcAvailable = false;    // inter-process transport is built in
     bool draftAvailable = false;  // draft API is built in
-    bool tipcAvailable = false;   // TIPC transport is built in and the kernel offers it
+    bool tipcAvailable = false;   // TIPC transport is built in, as the build host decided
     bool pgmAvailable = false;    // PGM multicast transport is built in
     bool normAvailable = false;   // NORM multicast transport is built in
     bool gssapiAvailable = false; // GSSAPI security mechanism is built in
@@ -28,7 +28,8 @@ struct CapabilityReport
 [[nodiscard]] CapabilityReport getCapabilityReport();
 
 /*
- * Get the capabilities as one line of text, for example libzmq 4.3.5 curve=1 ipc=1 draft=0.
+ * Get the capabilities as one line of text.
+ * An example is libzmq 4.3.5 curve=1 ipc=1 draft=0 tipc=0 pgm=0 norm=0 gssapi=0.
  */
 [[nodiscard]] std::string getCapabilityText(const CapabilityReport &capabilityReport);
 
