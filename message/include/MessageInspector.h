@@ -29,6 +29,7 @@ struct MessageLimits
 /*
  * Get the type of the first object of the bytes from its first byte, without decoding it.
  * Get false for no bytes and for the never used byte 0xC1.
+ * A signed integer format has no type before its value: the sign of the value tells, so a lone 0xD0 gives false.
  */
 [[nodiscard]] bool peekType(const uint8_t *data,
                             size_t size,
@@ -50,10 +51,16 @@ public:
      * It refuses a message deeper than the nesting limit and a container above its count limit.
      * It refuses a string, binary or extension above its size limit.
      * It refuses containers that declare more nodes than the message has bytes.
+     * A limit is checked when the parser reaches the object.
+     * A string that claims more bytes than the message holds is TRUNCATED.
+     * A string with its bytes above the limit is LIMIT_EXCEEDED.
      */
     MessageInspector();
     explicit MessageInspector(const MessageLimits &messageLimits);
     ~MessageInspector();
+    friend Definitions::MessageStatusType getMessageText(const uint8_t *data,
+                                                         size_t size,
+                                                         std::string &text);
 
     // delete copy constructor and copy assignment operator
     MessageInspector(const MessageInspector &) = delete;
@@ -72,7 +79,7 @@ public:
 
 public:
     /*
-     * Get the number of nodes of the last inspected message.
+     * Get the number of nodes that the last inspected message holds or declares.
      */
     [[nodiscard]] size_t getNodeCount() const;
 
@@ -88,52 +95,52 @@ public:
 
 public:
     /*
-     * Count a nil node, a callback of msgpack::parse.
+     * Accept a nil node, a callback of msgpack::parse.
      */
     [[nodiscard]] bool visit_nil();
 
     /*
-     * Count a boolean node.
+     * Accept a boolean node.
      */
     [[nodiscard]] bool visit_boolean(bool value);
 
     /*
-     * Count a positive integer node.
+     * Accept a positive integer node.
      */
     [[nodiscard]] bool visit_positive_integer(uint64_t value);
 
     /*
-     * Count a negative integer node.
+     * Accept a negative integer node.
      */
     [[nodiscard]] bool visit_negative_integer(int64_t value);
 
     /*
-     * Count a 32-bit float node.
+     * Accept a 32-bit float node.
      */
     [[nodiscard]] bool visit_float32(float value);
 
     /*
-     * Count a 64-bit float node.
+     * Accept a 64-bit float node.
      */
     [[nodiscard]] bool visit_float64(double value);
 
     /*
-     * Count a string node and check its size.
+     * Accept a string node of an allowed size.
      */
     [[nodiscard]] bool visit_str(const char *value, uint32_t size);
 
     /*
-     * Count a binary node and check its size.
+     * Accept a binary node of an allowed size.
      */
     [[nodiscard]] bool visit_bin(const char *value, uint32_t size);
 
     /*
-     * Count an extension node and check its size.
+     * Accept an extension node of an allowed size, its size includes the type byte.
      */
     [[nodiscard]] bool visit_ext(const char *value, size_t size);
 
     /*
-     * Count an array node, check its element count and the nesting depth.
+     * Enter an array of an allowed element count and nesting depth.
      */
     [[nodiscard]] bool start_array(uint32_t size);
 
@@ -143,7 +150,7 @@ public:
     [[nodiscard]] bool end_array();
 
     /*
-     * Count a map node, check its pair count and the nesting depth.
+     * Enter a map of an allowed pair count and nesting depth.
      */
     [[nodiscard]] bool start_map(uint32_t size);
 
@@ -164,9 +171,19 @@ public:
 
 private:
     /*
-     * Count a node and the nodes that a container declares, refuse more than the message has bytes.
+     * Add the nodes that a container declares and refuse more nodes than the message has bytes.
      */
-    [[nodiscard]] bool addNodes(size_t nodeCount);
+    [[nodiscard]] bool addNodes(size_t declaredNodeCount);
+
+    /*
+     * Refuse the running inspection with the reason, the first reason stays.
+     */
+    void setStatus(Definitions::MessageStatusType refusedMessageStatusType);
+
+    /*
+     * Add a line of text with the current depth as indentation.
+     */
+    void addLine(const std::string &line);
 
 private:
     const MessageLimits messageLimits;                // limits of a message
@@ -176,6 +193,8 @@ private:
     size_t depth;                                     // current nesting of arrays and maps
     size_t nestingDepth;                              // deepest nesting
     size_t parsedSize;                                // parsed bytes of the last inspection
+    bool textWanted;                                  // inspection writes the text of the nodes
+    std::string text;                                 // text of the nodes of the last inspection
 };
 
 } // namespace netcom::MessageInspector
