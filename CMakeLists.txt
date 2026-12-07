@@ -298,16 +298,101 @@ target_link_libraries(${PROJECT_NAME}_core_lib PRIVATE
 )
 
 # create message library
-add_library(${PROJECT_NAME}_message_lib INTERFACE)
+add_library(${PROJECT_NAME}_message_lib
+    message/include/MessageInspector.h message/src/MessageInspector.cpp
+    message/include/MessageWriter.h message/src/MessageWriter.cpp
+    message/include/MessageReader.h message/src/MessageReader.cpp
+
+    message/include/Envelope.h message/src/Envelope.cpp
+    message/include/ControlMessages.h message/src/ControlMessages.cpp
+
+    message/include/MessageJournal.h message/src/MessageJournal.cpp
+    message/include/MessageStreamReader.h message/src/MessageStreamReader.cpp
+)
+target_link_libraries(${PROJECT_NAME}_message_lib PRIVATE
+    ${PROJECT_NAME}_settings
+    ${PROJECT_NAME}_core_lib
+    ${PROJECT_NAME}_messagepack
+)
 
 # create transport library
-add_library(${PROJECT_NAME}_transport_lib INTERFACE)
+add_library(${PROJECT_NAME}_transport_lib
+    transport/include/Capability.h transport/src/Capability.cpp
+    transport/include/Context.h transport/src/Context.cpp
+    transport/include/SocketOptions.h
+    transport/include/Socket.h transport/src/Socket.cpp
+
+    transport/include/Poller.h transport/src/Poller.cpp
+    transport/include/ReactorHandler.h transport/src/ReactorHandler.cpp
+    transport/include/Reactor.h transport/src/Reactor.cpp
+    transport/include/ThreadPipe.h transport/src/ThreadPipe.cpp
+    transport/include/GenericWorker.h transport/src/GenericWorker.cpp
+
+    transport/include/MonitorHandler.h transport/src/MonitorHandler.cpp
+    transport/include/Monitor.h transport/src/Monitor.cpp
+    transport/include/Proxy.h transport/src/Proxy.cpp
+)
+target_link_libraries(${PROJECT_NAME}_transport_lib PRIVATE
+    ${PROJECT_NAME}_settings
+    ${PROJECT_NAME}_core_lib
+    ${PROJECT_NAME}_message_lib
+    ${PROJECT_NAME}_zeromq
+    ${PROJECT_NAME}_messagepack
+    Threads::Threads
+)
 
 # create security library
-add_library(${PROJECT_NAME}_security_lib INTERFACE)
+add_library(${PROJECT_NAME}_security_lib
+    security/include/CurveKeyPair.h
+    security/include/CurveKeys.h security/src/CurveKeys.cpp
+    security/include/KeyStore.h security/src/KeyStore.cpp
+
+    security/include/Crypto.h security/src/Crypto.cpp
+    security/include/AccessPolicy.h security/src/AccessPolicy.cpp
+    security/include/ZapHandler.h security/src/ZapHandler.cpp
+
+    security/include/TokenAuthority.h security/src/TokenAuthority.cpp
+)
+target_link_libraries(${PROJECT_NAME}_security_lib PRIVATE
+    ${PROJECT_NAME}_settings
+    ${PROJECT_NAME}_core_lib
+    ${PROJECT_NAME}_transport_lib
+    ${PROJECT_NAME}_zeromq
+    ${PROJECT_NAME}_sodium
+)
 
 # create patterns library
-add_library(${PROJECT_NAME}_patterns_lib INTERFACE)
+add_library(${PROJECT_NAME}_patterns_lib
+    patterns/include/RequestHandler.h patterns/src/RequestHandler.cpp
+    patterns/include/RequestClient.h patterns/src/RequestClient.cpp
+
+    patterns/include/ServerHandler.h patterns/src/ServerHandler.cpp
+    patterns/include/RouterServer.h patterns/src/RouterServer.cpp
+    patterns/include/WorkerSelector.h patterns/src/WorkerSelector.cpp
+    patterns/include/WorkerPool.h patterns/src/WorkerPool.cpp
+
+    patterns/include/SequenceTracker.h patterns/src/SequenceTracker.cpp
+    patterns/include/Publisher.h patterns/src/Publisher.cpp
+    patterns/include/SubscriberHandler.h patterns/src/SubscriberHandler.cpp
+    patterns/include/Subscriber.h patterns/src/Subscriber.cpp
+
+    patterns/include/HeartbeatTracker.h patterns/src/HeartbeatTracker.cpp
+    patterns/include/ControlHandler.h patterns/src/ControlHandler.cpp
+    patterns/include/ControlServer.h patterns/src/ControlServer.cpp
+    patterns/include/ControlClient.h patterns/src/ControlClient.cpp
+
+    patterns/include/ShardMap.h patterns/src/ShardMap.cpp
+    patterns/include/LastValueCache.h patterns/src/LastValueCache.cpp
+)
+target_link_libraries(${PROJECT_NAME}_patterns_lib PRIVATE
+    ${PROJECT_NAME}_settings
+    ${PROJECT_NAME}_core_lib
+    ${PROJECT_NAME}_message_lib
+    ${PROJECT_NAME}_transport_lib
+    ${PROJECT_NAME}_security_lib
+    ${PROJECT_NAME}_zeromq
+    ${PROJECT_NAME}_messagepack
+)
 
 # namespaced aliases of the libraries for the consumers
 add_library(${PROJECT_NAME}::settings ALIAS ${PROJECT_NAME}_settings)
@@ -320,6 +405,672 @@ add_library(${PROJECT_NAME}::message ALIAS ${PROJECT_NAME}_message_lib)
 add_library(${PROJECT_NAME}::transport ALIAS ${PROJECT_NAME}_transport_lib)
 add_library(${PROJECT_NAME}::security ALIAS ${PROJECT_NAME}_security_lib)
 add_library(${PROJECT_NAME}::patterns ALIAS ${PROJECT_NAME}_patterns_lib)
+
+# create example executables
+if (NETCOM_BUILD_BINARIES)
+    # create hello C API example executable
+    add_executable(${PROJECT_NAME}_example_01_hello_c_api
+        examples/01_hello_c_api.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_example_01_hello_c_api PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
+
+    # create hello cppzmq example executable
+    add_executable(${PROJECT_NAME}_example_02_hello_cppzmq
+        examples/02_hello_cppzmq.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_example_02_hello_cppzmq PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
+
+    # create context lifecycle example executable
+    add_executable(${PROJECT_NAME}_example_03_context_lifecycle
+        examples/03_context_lifecycle.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_example_03_context_lifecycle PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
+
+    # create messages and buffers example executable
+    add_executable(${PROJECT_NAME}_example_04_messages_buffers
+        examples/04_messages_buffers.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_example_04_messages_buffers PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
+
+    # create transports example executable
+    add_executable(${PROJECT_NAME}_example_05_transports
+        examples/05_transports.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_example_05_transports PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
+
+    # create multipart envelopes example executable
+    add_executable(${PROJECT_NAME}_example_06_multipart_envelopes
+        examples/06_multipart_envelopes.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_example_06_multipart_envelopes PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
+
+    # create REQ and REP example executable
+    add_executable(${PROJECT_NAME}_example_07_req_rep
+        examples/07_req_rep.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_example_07_req_rep PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
+
+    # create DEALER and ROUTER example executable
+    add_executable(${PROJECT_NAME}_example_08_dealer_router
+        examples/08_dealer_router.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_example_08_dealer_router PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
+
+    # create publish and subscribe example executable
+    add_executable(${PROJECT_NAME}_example_09_pub_sub
+        examples/09_pub_sub.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_example_09_pub_sub PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
+
+    # create XPUB synchronized start example executable
+    add_executable(${PROJECT_NAME}_example_10_xpub_sync_start
+        examples/10_xpub_sync_start.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_example_10_xpub_sync_start PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
+
+    # create pipeline example executable
+    add_executable(${PROJECT_NAME}_example_11_pipeline
+        examples/11_pipeline.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_example_11_pipeline PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
+
+    # create PAIR threads example executable
+    add_executable(${PROJECT_NAME}_example_12_pair_threads
+        examples/12_pair_threads.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_example_12_pair_threads PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
+
+    # create threaded server example executable
+    add_executable(${PROJECT_NAME}_example_13_threaded_server
+        examples/13_threaded_server.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_example_13_threaded_server PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
+
+    # create STREAM HTTP example executable
+    add_executable(${PROJECT_NAME}_example_14_stream_http
+        examples/14_stream_http.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_example_14_stream_http PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
+
+    # create backpressure example executable
+    add_executable(${PROJECT_NAME}_example_15_backpressure
+        examples/15_backpressure.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_example_15_backpressure PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
+
+    # create heartbeats example executable
+    add_executable(${PROJECT_NAME}_example_16_heartbeats
+        examples/16_heartbeats.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_example_16_heartbeats PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
+
+    # create poll and timers example executable
+    add_executable(${PROJECT_NAME}_example_17_poll_and_timers
+        examples/17_poll_and_timers.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_example_17_poll_and_timers PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
+
+    # create reactor example executable
+    add_executable(${PROJECT_NAME}_example_18_reactor
+        examples/18_reactor.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_example_18_reactor PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
+
+    # create monitor example executable
+    add_executable(${PROJECT_NAME}_example_19_monitor
+        examples/19_monitor.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_example_19_monitor PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
+
+    # create MessagePack scalars example executable
+    add_executable(${PROJECT_NAME}_example_20_msgpack_scalars
+        examples/20_msgpack_scalars.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_example_20_msgpack_scalars PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
+
+    # create MessagePack containers example executable
+    add_executable(${PROJECT_NAME}_example_21_msgpack_containers
+        examples/21_msgpack_containers.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_example_21_msgpack_containers PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
+
+    # create MessagePack pack example executable
+    add_executable(${PROJECT_NAME}_example_22_msgpack_pack
+        examples/22_msgpack_pack.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_example_22_msgpack_pack PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
+
+    # create MessagePack unpack example executable
+    add_executable(${PROJECT_NAME}_example_23_msgpack_unpack
+        examples/23_msgpack_unpack.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_example_23_msgpack_unpack PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
+
+    # create MessagePack stream and visitor example executable
+    add_executable(${PROJECT_NAME}_example_24_msgpack_stream_visitor
+        examples/24_msgpack_stream_visitor.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_example_24_msgpack_stream_visitor PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
+
+    # create MessagePack define example executable
+    add_executable(${PROJECT_NAME}_example_25_msgpack_define
+        examples/25_msgpack_define.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_example_25_msgpack_define PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
+
+    # create MessagePack standard adaptors example executable
+    add_executable(${PROJECT_NAME}_example_26_msgpack_std_adaptors
+        examples/26_msgpack_std_adaptors.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_example_26_msgpack_std_adaptors PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
+
+    # create MessagePack custom adaptor example executable
+    add_executable(${PROJECT_NAME}_example_27_msgpack_custom_adaptor
+        examples/27_msgpack_custom_adaptor.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_example_27_msgpack_custom_adaptor PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
+
+    # create MessagePack dynamic example executable
+    add_executable(${PROJECT_NAME}_example_28_msgpack_dynamic
+        examples/28_msgpack_dynamic.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_example_28_msgpack_dynamic PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
+
+    # create message journal example executable
+    add_executable(${PROJECT_NAME}_example_29_message_journal
+        examples/29_message_journal.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_example_29_message_journal PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
+
+    # create request client example executable
+    add_executable(${PROJECT_NAME}_example_30_request_client
+        examples/30_request_client.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_example_30_request_client PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
+
+    # create router server example executable
+    add_executable(${PROJECT_NAME}_example_31_router_server
+        examples/31_router_server.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_example_31_router_server PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
+
+    # create publish-subscribe proxy example executable
+    add_executable(${PROJECT_NAME}_example_32_pub_sub_proxy
+        examples/32_pub_sub_proxy.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_example_32_pub_sub_proxy PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
+
+    # create heartbeat and control example executable
+    add_executable(${PROJECT_NAME}_example_33_heartbeat_control
+        examples/33_heartbeat_control.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_example_33_heartbeat_control PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
+
+    # create CURVE example executable
+    add_executable(${PROJECT_NAME}_example_34_curve
+        examples/34_curve.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_example_34_curve PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
+
+    # create ZAP example executable
+    add_executable(${PROJECT_NAME}_example_35_zap
+        examples/35_zap.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_example_35_zap PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
+
+    # create benchmarks example executable
+    add_executable(${PROJECT_NAME}_example_36_benchmarks
+        examples/36_benchmarks.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_example_36_benchmarks PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
+endif()
+
+# create fuzz executables (only in the main project with the fuzzer flags passed from outside)
+if (NETCOM_IS_MAIN_PROJECT AND CMAKE_CXX_FLAGS MATCHES "fuzzer-no-link")
+    # create message reader fuzz executable
+    add_executable(${PROJECT_NAME}_fuzz_message_reader
+        fuzz/fuzz_MessageReader.cpp
+    )
+    target_link_options(${PROJECT_NAME}_fuzz_message_reader PRIVATE -fsanitize=fuzzer)
+    target_link_libraries(${PROJECT_NAME}_fuzz_message_reader PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_messagepack
+    )
+
+    # create envelope fuzz executable
+    add_executable(${PROJECT_NAME}_fuzz_envelope
+        fuzz/fuzz_Envelope.cpp
+    )
+    target_link_options(${PROJECT_NAME}_fuzz_envelope PRIVATE -fsanitize=fuzzer)
+    target_link_libraries(${PROJECT_NAME}_fuzz_envelope PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_messagepack
+    )
+
+    # create message inspector fuzz executable
+    add_executable(${PROJECT_NAME}_fuzz_message_inspector
+        fuzz/fuzz_MessageInspector.cpp
+    )
+    target_link_options(${PROJECT_NAME}_fuzz_message_inspector PRIVATE -fsanitize=fuzzer)
+    target_link_libraries(${PROJECT_NAME}_fuzz_message_inspector PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_messagepack
+    )
+
+    # create message stream reader fuzz executable
+    add_executable(${PROJECT_NAME}_fuzz_message_stream_reader
+        fuzz/fuzz_MessageStreamReader.cpp
+    )
+    target_link_options(${PROJECT_NAME}_fuzz_message_stream_reader PRIVATE -fsanitize=fuzzer)
+    target_link_libraries(${PROJECT_NAME}_fuzz_message_stream_reader PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_messagepack
+    )
+endif()
 
 # create test executable for auto tests
 if (NETCOM_BUILD_TESTS)
@@ -338,6 +1089,66 @@ if (NETCOM_BUILD_TESTS)
         tests/test_RetryReport.cpp
         tests/test_RateLimiter.cpp
         tests/test_CRC32.cpp
+
+        tests/test_ApiUtilities.cpp
+        tests/test_ApiContext.cpp
+        tests/test_ApiMessage.cpp
+        tests/test_ApiTransport.cpp
+        tests/test_ApiOptions.cpp
+        tests/test_ApiMultipart.cpp
+        tests/test_ApiRequestReply.cpp
+        tests/test_ApiDealerRouter.cpp
+        tests/test_ApiPubSub.cpp
+        tests/test_ApiPipeline.cpp
+        tests/test_ApiStream.cpp
+        tests/test_ApiHeartbeat.cpp
+        tests/test_ApiPoll.cpp
+        tests/test_ApiMonitor.cpp
+        tests/test_ApiSocketPairs.cpp
+        tests/test_ApiMessagePackFormat.cpp
+        tests/test_ApiMessagePackPack.cpp
+        tests/test_ApiMessagePackUnpack.cpp
+        tests/test_ApiMessagePackStream.cpp
+        tests/test_ApiProxy.cpp
+        tests/test_ApiCurve.cpp
+        tests/test_ApiZap.cpp
+
+        tests/test_Context.cpp
+        tests/test_Socket.cpp
+        tests/test_ThreadPipe.cpp
+        tests/test_Delivery.cpp
+        tests/test_FlowControl.cpp
+        tests/test_Poller.cpp
+        tests/test_Reactor.cpp
+        tests/test_GenericWorker.cpp
+        tests/test_Monitor.cpp
+        tests/test_SleepFree.cpp
+        tests/test_MessageWriter.cpp
+        tests/test_MessageReader.cpp
+        tests/test_Envelope.cpp
+        tests/test_ControlMessages.cpp
+        tests/test_MessageCompatibility.cpp
+        tests/test_MessageInspector.cpp
+        tests/test_MessageJournal.cpp
+        tests/test_MessageStreamReader.cpp
+        tests/test_RequestClient.cpp
+        tests/test_RouterServer.cpp
+        tests/test_WorkerSelector.cpp
+        tests/test_WorkerPool.cpp
+        tests/test_SequenceTracker.cpp
+        tests/test_PublishSubscribe.cpp
+        tests/test_Proxy.cpp
+        tests/test_HeartbeatTracker.cpp
+        tests/test_ControlServer.cpp
+        tests/test_CurveKeys.cpp
+        tests/test_KeyStore.cpp
+        tests/test_Crypto.cpp
+        tests/test_AccessPolicy.cpp
+        tests/test_ZapHandler.cpp
+        tests/test_Pitfalls.cpp
+        tests/test_TokenAuthority.cpp
+        tests/test_ShardMap.cpp
+        tests/test_LastValueCache.cpp
     )
     target_compile_definitions(${PROJECT_NAME}_test PRIVATE
         NETCOM_TEST_EXPECTED_DRAFT=$<BOOL:${LET_USE_DRAFT_API}>
@@ -346,8 +1157,14 @@ if (NETCOM_BUILD_TESTS)
     target_link_libraries(${PROJECT_NAME}_test PRIVATE
         ${PROJECT_NAME}_settings
         ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
         ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
         ${PROJECT_NAME}_sodium
+        Threads::Threads
         Catch2::Catch2
     )
 endif()
