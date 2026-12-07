@@ -830,7 +830,7 @@ TEST_CASE_METHOD(TestReactor,
     });
 
     // push one message into the thread and wait until it was handled there
-    REQUIRE(TestSupport::waitFor([&ready]() { return ready.load(); }));
+    REQUIRE(TestSupport::waitFor([&ready]() noexcept { return ready.load(); }));
     Socket::Socket pushSocket(*context, Definitions::SocketType::PUSH, "pusher");
     REQUIRE(pushSocket.open() == Definitions::SocketStatusType::OPENED);
     REQUIRE(pushSocket.connect(endpoint) == Definitions::SocketStatusType::CONNECTED);
@@ -840,15 +840,15 @@ TEST_CASE_METHOD(TestReactor,
     REQUIRE(TestSupport::waitFor([&pushSocket, &frames]() {
         return pushSocket.send(frames, true) == Definitions::SocketStatusType::SENT;
     }));
-    REQUIRE(
-        TestSupport::waitFor([&threadHandler]() { return threadHandler.getReceivedCount() > 0; }));
+    REQUIRE(TestSupport::waitFor(
+        [&threadHandler]() noexcept { return threadHandler.getReceivedCount() > 0; }));
 
     // stop the thread through the pipe
     REQUIRE(TestSupport::waitFor([&threadOwnerPipe]() {
         return threadOwnerPipe.sendCommand(Definitions::ThreadCommandType::STOP)
                == Definitions::SocketStatusType::SENT;
     }));
-    REQUIRE(TestSupport::waitFor([&stopped]() { return stopped.load(); }));
+    REQUIRE(TestSupport::waitFor([&stopped]() noexcept { return stopped.load(); }));
     reactorThread.join();
 
     // check that the thread ran its loop and handled the message
