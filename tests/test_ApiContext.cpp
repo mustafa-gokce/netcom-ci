@@ -338,9 +338,9 @@ TEST_CASE_METHOD(TestApiContext,
                  "[ApiContext][testFiniteLinger]")
 {
     // reserve a TCP port that nobody listens on after the bind closes
-    void *context = zmq_ctx_new();
-    REQUIRE_FALSE(context == nullptr);
-    void *reservingSocket = zmq_socket(context, ZMQ_PULL);
+    void *reservingContext = zmq_ctx_new();
+    REQUIRE_FALSE(reservingContext == nullptr);
+    void *reservingSocket = zmq_socket(reservingContext, ZMQ_PULL);
     REQUIRE_FALSE(reservingSocket == nullptr);
     REQUIRE(setNoLinger(reservingSocket));
     REQUIRE(zmq_bind(reservingSocket, TestSupport::getWildcardEndpoint().c_str()) == 0);
@@ -349,7 +349,12 @@ TEST_CASE_METHOD(TestApiContext,
     REQUIRE(zmq_getsockopt(reservingSocket, ZMQ_LAST_ENDPOINT, endpoint.data(), &endpointSize) == 0);
     REQUIRE(zmq_close(reservingSocket) == 0);
 
+    // NOTE: zmq_close leaves the listener to the reaper, the context termination waits for it
+    REQUIRE(zmq_ctx_term(reservingContext) == 0);
+
     // send to the closed port with the linger of the settings
+    void *context = zmq_ctx_new();
+    REQUIRE_FALSE(context == nullptr);
     void *socket = zmq_socket(context, ZMQ_PUSH);
     REQUIRE_FALSE(socket == nullptr);
     const int linger = static_cast<int>(Settings::SOCKET_LINGER_TIMEOUT_MSEC.count());
