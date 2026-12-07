@@ -214,7 +214,7 @@ public:
     [[nodiscard]] std::string getStatusText() const;
 
     /*
-     * Get the named counters of the program, empty for a command other than STATISTICS.
+     * Get the named counters of the program, a response to a command other than STATISTICS has none.
      */
     [[nodiscard]] const std::vector<ControlStatistic> &getControlStatistics() const;
 
