@@ -16,6 +16,7 @@ public:
      * Key files of a directory given at run time, never a constant of the code.
      * The file <name>.key holds the public key, the file <name>.key_secret holds the public and the secret key.
      * A name holds only letters, digits, minus and underscore, so it can not leave the directory.
+     * A device name of Windows such as CON or COM1 is refused in any case and on every platform.
      */
     explicit KeyStore(const std::string &directory);
     ~KeyStore();
@@ -49,6 +50,7 @@ public:
 
     /*
      * Read the public keys of the names, the allowed client keys of a role, and stop at the first failure.
+     * The output changes only when every name loaded, so a half loaded allow-list is never used.
      */
     [[nodiscard]] CurveKeys::KeyStatusType loadPublicKeys(
         const std::vector<std::string> &names, std::vector<std::string> &publicKeys) const;
