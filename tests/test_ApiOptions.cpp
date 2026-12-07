@@ -786,7 +786,10 @@ TEST_CASE_METHOD(TestApiOptions,
     REQUIRE(zmq_z85_decode(publicBytes.data(), publicKey.data()) == publicBytes.data());
     std::array<uint8_t, KeyByteLength> readBytes = {};
     REQUIRE(client.get(zmq::sockopt::curve_publickey, zmq::buffer(readBytes)) == KeyByteLength);
-    REQUIRE(readBytes == publicBytes);
+
+    // NOTE: the keys compare as numbers, Catch2 v3.7.1 can abort on a raw 0xFF in a wrapped line
+    REQUIRE(std::vector<uint32_t>(readBytes.begin(), readBytes.end())
+            == std::vector<uint32_t>(publicBytes.begin(), publicBytes.end()));
 
     // a key of 32 bytes is accepted as well and the text form shows the same key
     zmq::socket_t binaryClient = openSocket(zmq::socket_type::dealer);
