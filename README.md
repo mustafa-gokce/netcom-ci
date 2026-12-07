@@ -40,7 +40,7 @@ Packet Based Networking Library in Plain C++17 with ZeroMQ and MessagePack for L
 ### As a dependency
 1. A CMake project of your own uses netcom as a library with CMake 3.16 or newer and a C++17 compiler; `netcom::settings` requires C++17 of every target that links it, also without `set(CMAKE_CXX_STANDARD 17)` in your project.
 2. Add netcom as a git submodule and pin it to a release tag such as `v1.0.0`: `git submodule add https://github.com/mustafa-gokce/netcom.git dep/netcom`, `git -C dep/netcom checkout v1.0.0` and `git submodule update --init --recursive`
-3. Add the submodule in the `CMakeLists.txt` of your project: `add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/dep/netcom)`
+3. Add the submodule in the `CMakeLists.txt` of your project, so that only the libraries you link are built: `add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/dep/netcom EXCLUDE_FROM_ALL)`
 4. Or fetch netcom at a tag without a submodule: `include(FetchContent)`, `FetchContent_Declare(netcom GIT_REPOSITORY https://github.com/mustafa-gokce/netcom.git GIT_TAG <tag> GIT_SHALLOW ON GIT_SUBMODULES "dep/libsodium-cmake;dep/libzmq;dep/cppzmq;dep/msgpack-c")` and `FetchContent_MakeAvailable(netcom)`
 5. Build a fetched netcom from a local checkout in place of the download: `-DFETCHCONTENT_SOURCE_DIR_NETCOM=<checkout>`
 6. Or install netcom and find it as a package: `cmake --build build`, `cmake --install build --prefix <prefix>`, then `find_package(netcom 1.0 CONFIG REQUIRED)` in your project with `-DCMAKE_PREFIX_PATH=<prefix>`
