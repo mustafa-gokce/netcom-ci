@@ -10,7 +10,8 @@
 # directory) run with a profile file per process, llvm-profdata merges them and llvm-cov reports the own sources
 # without dep/, tests/, fuzz/ and examples/. The HTML report lands in the coverage directory of the build.
 # The floors are the rows of the "Coverage floors" table in docs/OVERVIEW.md, written as | core | 90 % |; each library
-# directory with sources must reach its floor once the table exists, a floor is only ever raised.
+# directory with sources must reach its floor once the table exists, a floor is only ever raised. The apps directories
+# are reported and have no floor.
 #
 # usage: tools/run_coverage.sh [--build-dir DIR]
 #
@@ -134,6 +135,8 @@ if not in_table:
 failures = []
 for directory, (covered, count) in sorted(directories.items()):
     percent = 100.0 * covered / max(count, 1)
+    if directory not in floors and directory.startswith('apps/'):
+        continue
     if directory not in floors:
         failures.append('%s has no floor in docs/OVERVIEW.md' % directory)
     elif percent < floors[directory]:
