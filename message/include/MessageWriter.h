@@ -106,18 +106,20 @@ public:
     [[nodiscard]] std::vector<uint8_t> getBytes() const;
 
     /*
-     * Get the first written byte.
+     * Get the first written byte, nullptr for an invalid writer.
      */
     [[nodiscard]] const uint8_t *getData() const;
 
     /*
-     * Get the number of written bytes.
+     * Get the number of written bytes, zero for an invalid writer.
      */
     [[nodiscard]] size_t getSize() const;
 
 private:
     /*
-     * Make the writer invalid when the size of the bytes would pass the maximum message size.
+     * Get whether the written bytes and the size of the next bytes fit into the maximum message size.
+     * Get false for a size that a MessagePack header can not hold.
+     * Make the writer invalid when they do not fit, so a huge value is refused before a byte of it is copied.
      */
     [[nodiscard]] bool getSizeAllowed(size_t size);
 
