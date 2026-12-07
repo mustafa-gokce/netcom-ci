@@ -30,8 +30,11 @@ SOURCE_EXTENSIONS = ('.h', '.cpp')
 # build directories inside the consumer projects, named as in .gitignore
 BUILD_DIRECTORY = re.compile(r'^build(-.*)?$')
 
-# consumer project with the one FetchContent, it includes through the include directory of netcom
-FETCH_CONTENT_CONSUMER = r'^examples/[0-9]{2}_consume_with_fetch_content/'
+# consumer projects that take netcom from outside the checkout, they include through the include directory of netcom
+INCLUDE_DIRECTORY_CONSUMERS = r'^examples/[0-9]{2}_consume_(with_fetch_content|installed_package)/'
+
+# tests of the msgpack-c API, the one throwing facility without a C API, prove its exceptions with REQUIRE_THROWS_AS
+MESSAGEPACK_API_TESTS = r'^tests/test_ApiMessagePack[A-Za-z]*\.cpp$'
 
 # sources that print to the standard streams: the log functions and their test
 OUTPUT_SOURCES = r'^(core/src/Utils\.cpp|tests/test_Utils\.cpp)$'
@@ -101,7 +104,7 @@ IDIOM_RULES = (
     ('R-111', '_MS constant', r'\b[A-Z][A-Z0-9_]*_MS\b', 'all', 'line', None, None),
     ('R-096', 'unit in a camelCase name', r'\b[a-z][A-Za-z0-9]*(Ms|Msec|Millis)\b', 'all', 'line', None, None),
     ('R-093', 'MAX or MIN name', r'\b(MAX|MIN)_|_(MAX|MIN)_|\b(max|min)[A-Z]', 'all', 'line',
-     r'std::(min|max)|numeric_limits|INT[0-9]*_MAX|UINT[0-9]*_MAX|SIZE_MAX', None),
+     r'std::(min|max)|numeric_limits|INT[0-9]*_MAX|UINT[0-9]*_MAX|SIZE_MAX|\bZMQ_[A-Z0-9_]*(MAX|MIN)_', None),
     ('R-100', 'is, has or can accessor',
      r'^\s+(\[\[nodiscard\]\] )?(virtual )?(static )?bool (is|has|can)[A-Z]\w*\(.*\) const', 'all', 'line', None,
      None),
@@ -121,14 +124,15 @@ IDIOM_RULES = (
     ('R-089', 'candidate lambda parameter', r'\((const )?\w+ &?candidate\)', 'all', 'code', None, None),
     ('R-151', 'width helper without the type name', r'\b(read|write|load|store|parse)(U|I|F)(8|16|32|64)\b', 'all',
      'line', None, None),
-    ('R-134', 'serialize or encode name', r'\b(serialize|deserialize|encode|decode)[A-Za-z]*\(', 'all', 'code', None,
-     None),
+    ('R-134', 'serialize or encode name', r'\b(serialize|deserialize|encode|decode)[A-Za-z]*\(', 'all', 'code',
+     r'\bzmq::(multipart_t::)?(encode|decode)\(|\.(encode|decode_append)\(', None),
     ('R-071', 'brace value-initialization', r'^\s+[A-Za-z_:<>, 0-9]+ [a-z]\w*\{\};', 'sources', 'code', None, None),
     ('R-083', 'C array of literal size', r'\b(char|uint8_t|int) \w+\[[0-9]+\]', 'all', 'code', None, None),
     ('R-090', 'hand-written minimum or maximum', r'(\w+) [<>]=? (\w+) \? \1 : \2', 'all', 'code', None, None),
     ('R-024', 'nodiscard on an enum converter', r'\[\[nodiscard\]\] [^(]*\b(from|to)[A-Z]\w*(Type|Key)\(', 'headers',
      'code', None, None),
-    ('R-012', 'include through an include directory', r'#include "[^.]', 'all', 'line', None, FETCH_CONTENT_CONSUMER),
+    ('R-012', 'include through an include directory', r'#include "[^.]', 'all', 'line', None,
+     INCLUDE_DIRECTORY_CONSUMERS),
     ('R-033', 'override outside the destructor of a class that others derive from', r'\boverride\b', 'all', 'code',
      r'^\s+~\w+\(\) override;$', None),
     ('R-248', 'letter-suffixed name', r'\b[a-z][a-zA-Z]*[a-z][AB]\b', 'all', 'code', None, None),
@@ -181,14 +185,16 @@ IDIOM_RULES = (
      None),
     ('R-150', 'literal delay', r'\bvTaskDelay\([0-9]|\bdelay\([0-9]', 'all', 'code', None, None),
     ('R-172', 'assertion other than REQUIRE and REQUIRE_FALSE',
-     r'\b(CHECK|CHECK_FALSE|CHECK_THAT|CHECK_NOTHROW|CHECK_THROWS|REQUIRE_THAT|REQUIRE_NOTHROW|REQUIRE_THROWS)\w*\(',
-     'tests', 'code', None, None),
+     r'\b(CHECK|CHECK_FALSE|CHECK_THAT|CHECK_NOTHROW|CHECK_THROWS|REQUIRE_THAT|REQUIRE_NOTHROW)\w*\(|'
+     r'\bREQUIRE_THROWS(_WITH|_MATCHES)?\(', 'tests', 'code', None, None),
+    ('R-172', 'REQUIRE_THROWS_AS outside the msgpack-c API tests', r'\bREQUIRE_THROWS_AS\(', 'tests', 'code', None,
+     MESSAGEPACK_API_TESTS),
     ('R-181', 'time advanced by a bare number', r'\badvance\([0-9]+(ms)?\)', 'tests', 'code', None, None),
 )
 
 # forbidden CMake commands: rule, message, pattern, the path and line that may hold it
 CMAKE_RULES = (
-    ('R-207', 'FetchContent dependency', r'FetchContent', FETCH_CONTENT_CONSUMER),
+    ('R-207', 'FetchContent dependency', r'FetchContent', None),
     ('R-206', 'per-case test discovery', r'catch_discover_tests', None),
     ('R-012', 'include directory', r'include_directories',
      r'^CMakeLists\.txt:\s*target_include_directories\(\$\{PROJECT_NAME\}_(settings INTERFACE|'
@@ -670,7 +676,8 @@ def main():
         paths = [os.path.relpath(os.path.abspath(path), source_directory) for path in arguments.files]
     else:
         paths = list_sources(source_directory)
-        findings += check_repository(source_directory)
+        findings += [finding for finding in check_repository(source_directory)
+                     if (finding[0], finding[2]) not in exceptions]
 
     # check every file
     for relative_path in paths:
