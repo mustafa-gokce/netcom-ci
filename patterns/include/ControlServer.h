@@ -10,6 +10,7 @@
 
 #include "../../core/include/Clock.h"
 #include "../../core/include/Definitions.h"
+#include "../../message/include/Envelope.h"
 #include "../../transport/include/Context.h"
 #include "../../transport/include/Socket.h"
 #include "../include/ControlHandler.h"
@@ -71,6 +72,19 @@ public:
      * Get the number of answered control requests.
      */
     [[nodiscard]] uint64_t getRequestCount() const;
+
+private:
+    /*
+     * Send an envelope as the one reply of the request.
+     * Get the result of the send, a failure is a warning because the peer is gone or the context ends.
+     */
+    [[nodiscard]] Definitions::SocketStatusType sendReply(const Envelope::Envelope &envelope);
+
+    /*
+     * Send an error response for a refused request and get the reason of the refusal.
+     */
+    [[nodiscard]] Definitions::MessageStatusType sendErrorResponse(
+        Definitions::MessageStatusType refusedMessageStatusType, uint64_t requestId);
 
 private:
     const Clock::Clock &clock;                      // reference for clock
