@@ -21,6 +21,7 @@ public:
     /*
      * DEALER client of a control server, used by netcom_cli control and the end-to-end scripts.
      * It sends the empty delimiter frame that a REP expects before the envelope.
+     * It belongs to the thread that opened it, like its socket, and another thread gets UNKNOWN.
      */
     explicit ControlClient(Context::Context &context,
                            const Clock::Clock &clock,
@@ -60,6 +61,16 @@ public:
      * Get the endpoint that the socket is connected to.
      */
     [[nodiscard]] std::string getEndpoint() const;
+
+private:
+    /*
+     * Wait up to the deadline for the response of a request, stale responses of earlier requests are dropped.
+     * Get ANSWERED with the response, TIMED_OUT without one or REJECTED for an error response.
+     */
+    [[nodiscard]] Definitions::RequestStatusType receiveControlResponse(
+        uint64_t requestId,
+        std::chrono::milliseconds deadline,
+        ControlMessages::ControlResponse &controlResponse);
 
 private:
     const Clock::Clock &clock; // reference for clock
