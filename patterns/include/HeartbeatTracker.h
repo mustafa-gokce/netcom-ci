@@ -16,7 +16,8 @@ class HeartbeatTracker final
 public:
     /*
      * Pure liveness of peers by the time they were last heard from, the Paranoid Pirate check.
-     * It sits next to the ZMTP heartbeats, which only keep a connection honest and tell nothing about a peer program.
+     * It sits next to the ZMTP heartbeats, which keep the connection honest but not the peer table.
+     * A negative heartbeat timeout becomes zero.
      */
     HeartbeatTracker();
     explicit HeartbeatTracker(std::chrono::milliseconds heartbeatTimeout);
@@ -64,9 +65,8 @@ public:
     [[nodiscard]] std::chrono::milliseconds getHeartbeatTimeout() const;
 
 private:
-    const std::chrono::milliseconds heartbeatTimeout; // silence after which a peer expires
-    std::map<std::string, std::chrono::milliseconds>
-        lastSeenTimes; // time each peer was last heard from
+    const std::chrono::milliseconds heartbeatTimeout;               // silence that expires a peer
+    std::map<std::string, std::chrono::milliseconds> lastSeenTimes; // last heard time by peer
 };
 
 } // namespace netcom::HeartbeatTracker
