@@ -101,6 +101,14 @@ protected:
     void maintain(std::chrono::milliseconds currentTime) final;
 
 private:
+    /*
+     * Send the reply frames of a request on the ZAP socket, REP stalls without its reply.
+     */
+    void sendZapReply(const std::string &requestId,
+                      AccessPolicy::ZapStatusType zapStatusType,
+                      const std::string &userId);
+
+private:
     Socket::Socket zapSocket;                // REP socket of the ZAP requests
     mutable std::mutex accessPolicyMutex;    // lock of the access policy
     AccessPolicy::AccessPolicy accessPolicy; // decision table of the requests
