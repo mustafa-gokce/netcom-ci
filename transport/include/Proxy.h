@@ -83,8 +83,9 @@ class Proxy final : public GenericWorker::GenericWorker
 public:
     /*
      * zmq_proxy_steerable between a frontend and a backend socket in a thread of its own.
-     * The owner steers it with pause, resume, getStatistics and stop, always from the thread that called start.
+     * The owner steers it with pause, resume, getStatistics and stop from the thread that called start.
      * The control socket of the owner opens with the first command, in the thread that sends it.
+     * A command of a thread that does not own the control socket is refused.
      */
     explicit Proxy(Context::Context &context,
                    const Clock::Clock &clock,
@@ -102,8 +103,9 @@ public:
 
 public:
     /*
-     * Stop forwarding until resume.
-     * NOTE: libzmq 4.3.5 swaps the effect of PAUSE and RESUME, the proxy sends the command that gives the documented state.
+     * Stop forwarding until resume, the messages wait in the queues of the sockets.
+     * NOTE: libzmq 4.3.5 swaps the effect of PAUSE and RESUME, so pause sends the command that pauses.
+     * NOTE: a paused proxy of libzmq 4.3.5 polls without rest while a message waits, keep a pause short.
      */
     [[nodiscard]] bool pause();
 
@@ -119,6 +121,8 @@ public:
 
     /*
      * Send TERMINATE through the control socket and join the thread.
+     * A proxy that does not answer TERMINATE in time keeps running and stop returns without the join.
+     * It still ends when it reads that TERMINATE, and the destructor waits for that end.
      */
     void stop() final;
 
