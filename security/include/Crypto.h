@@ -35,7 +35,7 @@ namespace netcom::Crypto {
 [[nodiscard]] bool getEqual(const std::vector<uint8_t> &first, const std::vector<uint8_t> &second);
 
 /*
- * Get the BLAKE2b hash of 32 bytes of the data with crypto_generichash (added in L065).
+ * Get the BLAKE2b hash of the data, 32 bytes long, with crypto_generichash (added in L065).
  */
 [[nodiscard]] bool getHash(const uint8_t *data, size_t size, std::vector<uint8_t> &hash);
 
