@@ -23,7 +23,9 @@ public:
     /*
      * Base of a thread that owns sockets and runs a reactor over them.
      * The thread opens the sockets of the worker, so every socket of it stays in one thread.
-     * The owner end of the thread pipe belongs to the thread that calls start, which also calls stop.
+     * The owner end of the thread pipe belongs to the thread that calls start and stop.
+     * The pipe endpoint is inproc://<name>.pipe, so the name of a worker is unique in its context.
+     * NOTE: a leaf class calls stop() in its own destructor, its members are gone in this one.
      */
     explicit GenericWorker(Context::Context &context,
                            const Clock::Clock &clock,
@@ -41,12 +43,15 @@ public:
 public:
     /*
      * Start the thread and wait until it opened its sockets.
-     * Get false when the worker runs already or a socket of it failed to open, the thread is joined then.
+     * Get false when the worker runs already or another worker of the context holds the name.
+     * Get false too when a socket failed to open, the thread is joined then.
+     * A stopped worker frees its pipe endpoint at once, so it can start again right away.
      */
     [[nodiscard]] bool start();
 
     /*
-     * Send STOP through the thread pipe and join the thread.
+     * Send STOP through the thread pipe and join the thread, from the thread that called start.
+     * A call from another thread is refused with a warning.
      */
     virtual void stop();
 
@@ -65,6 +70,7 @@ protected:
     /*
      * Open the sockets of the worker in its thread and add them to the reactor.
      * Get false when a socket failed to open, start returns false then.
+     * The closeSockets that follows a failed open runs in the thread and accepts unopened sockets.
      */
     [[nodiscard]] virtual bool openSockets(Reactor::Reactor &reactor) = 0;
 
@@ -75,6 +81,7 @@ protected:
 
     /*
      * Run the loop of the worker in its thread, the reactor by default.
+     * A loop that replaces it ends on the STOP of the thread pipe, or the class replaces stop too.
      */
     virtual void runLoop(Reactor::Reactor &reactor);
 
@@ -95,7 +102,7 @@ protected:
 
 private:
     /*
-     * Open the sockets, report the start, run the loop and close the sockets, the body of the thread.
+     * Body of the thread: open the sockets, report the start, run the loop and close the sockets.
      */
     void runThread();
 
@@ -105,6 +112,7 @@ private:
     void setStarted(bool started);
 
 private:
+    mutable std::mutex startLock;              // lock of the start report
     Context::Context &context;                 // reference for context
     const Clock::Clock &clock;                 // reference for clock
     const std::string name;                    // name of the worker in the log lines
@@ -112,7 +120,6 @@ private:
     ThreadPipe::ThreadPipe workerPipe;         // thread pipe end of the worker thread
     std::unique_ptr<std::thread> workerThread; // thread of the worker
     std::atomic<bool> running;                 // thread runs
-    std::mutex startMutex;                     // lock of the start report
     std::condition_variable startCondition;    // signal of the start report
     bool startReported;                        // thread reported the result of the start
     bool started;                              // thread opened its sockets
