@@ -22,7 +22,7 @@ enum class TokenStatusType : uint8_t {
     EXPIRED = 3,             // expiry time of the token passed
     WRONG_AUDIENCE = 4,      // token was issued for another audience
     WRONG_AUTHENTICATOR = 5, // authenticator does not belong to the fields and the binding
-    FAILED = 6,              // libsodium failed
+    FAILED = 6,              // key or lifetime is unusable or libsodium failed
 };
 
 /*
@@ -50,6 +50,7 @@ struct Token
 
 /*
  * Get the bytes of a token: every field with a 32-bit length in front, in the order of the struct.
+ * Get no bytes when a field is too long for its length.
  */
 [[nodiscard]] std::vector<uint8_t> getTokenBytes(const Token &token);
 
@@ -82,6 +83,8 @@ public:
 public:
     /*
      * Issue a token for a subject and an audience, bound to the binding bytes.
+     * Get FAILED for a key of the wrong size or a lifetime that is not positive.
+     * Get FAILED as well when the expiry time would leave the range of the milliseconds.
      */
     [[nodiscard]] TokenStatusType issue(std::string_view subject,
                                         std::string_view audience,
@@ -90,6 +93,8 @@ public:
 
     /*
      * Verify a token for an audience and the binding bytes of the connection that shows it.
+     * The checks run in this order: layout, authenticator, audience, expiry time.
+     * A token is expired when the wall time of the clock is later than its expiry time.
      */
     [[nodiscard]] TokenStatusType verify(const Token &token,
                                          std::string_view audience,
@@ -105,13 +110,13 @@ private:
     /*
      * Get the bytes that the authenticator covers: the fields without the authenticator and the binding.
      */
-    [[nodiscard]] std::vector<uint8_t> getAuthenticatedBytes(
-        const Token &token, const std::vector<uint8_t> &binding) const;
+    [[nodiscard]] static std::vector<uint8_t> getAuthenticatedBytes(
+        const Token &token, const std::vector<uint8_t> &binding);
 
 private:
-    const Clock::Clock &clock;                    // reference for clock
-    const std::vector<uint8_t> authenticationKey; // secret key of the authenticators, never logged
-    const std::chrono::milliseconds lifetime;     // lifetime of an issued token
+    const Clock::Clock &clock;                // reference for clock
+    std::vector<uint8_t> authenticationKey;   // secret key, never logged, wiped at the end
+    const std::chrono::milliseconds lifetime; // lifetime of an issued token
 };
 
 } // namespace netcom::TokenAuthority
