@@ -98,6 +98,8 @@ static_assert(netcom::Settings::PEER_DEACTIVATION_PERIOD_MSEC
 static_assert(netcom::Settings::RECONNECT_MAXIMUM_PERIOD_MSEC
                   >= netcom::Settings::RECONNECT_PERIOD_MSEC,
               "Reconnect maximum period must be at least the reconnect period");
+static_assert(netcom::Settings::REQUEST_TIMEOUT_MSEC >= netcom::Settings::POLL_PERIOD_MSEC,
+              "Request timeout must be at least the poll period");
 static_assert(netcom::Settings::TEST_WAIT_TIMEOUT_MSEC > netcom::Settings::REQUEST_TIMEOUT_MSEC,
               "Test wait timeout must be above the request timeout");
 static_assert(netcom::Settings::HANDSHAKE_TIMEOUT_MSEC > std::chrono::milliseconds::zero(),
