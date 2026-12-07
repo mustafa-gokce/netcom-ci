@@ -91,7 +91,9 @@ public:
 
     /*
      * Wait up to the timeout for an event on one of the sockets.
-     * A socket that is not open is left out of the poll.
+     * A socket that is not open or belongs to another thread is left out of the poll.
+     * With no socket to watch at all, the call waits for the timeout.
+     * A negative timeout counts as zero, so a poll never waits forever.
      */
     [[nodiscard]] PollStatusType poll(std::chrono::milliseconds timeout);
 
