@@ -114,3 +114,6 @@ Contributions follow the rules below, the layout of the repository and the tools
 
 ## Contributors
 ### [mustafa-gokce](https://github.com/mustafa-gokce) - Maintainer, Developer
+
+## License
+netcom is free to use for any purpose under the BSD Zero Clause License, without any warranty: see [LICENSE](LICENSE). The libraries under `dep/` keep their own licences, listed in [THIRD-PARTY.md](THIRD-PARTY.md).
