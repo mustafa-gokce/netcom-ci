@@ -15,8 +15,9 @@ class ThreadPipe final
 public:
     /*
      * One end of an inproc PAIR between two threads that carries thread commands.
-     * Each end is a ThreadPipe of its own, opened in the thread that uses it, one end binds and the other connects.
-     * Connecting before binding works on inproc since libzmq 4.0.0, so the ends may open in any order.
+     * Each end is a ThreadPipe of its own, opened in the thread that uses it.
+     * One end binds and the other connects, the log lines name them bound pipe and connected pipe.
+     * Connecting before binding works on inproc since libzmq 4.0.0, the ends open in any order.
      */
     explicit ThreadPipe(Context::Context &context, std::string_view endpoint, bool bound);
     ~ThreadPipe();
@@ -32,11 +33,16 @@ public:
 public:
     /*
      * Open the end in the calling thread and bind or connect it.
+     * A bound end gets BOUND and a connected one CONNECTED.
+     * An endpoint that another pipe holds gets BIND_FAILED.
+     * The pipe does not linger on close, a command that nobody read is dropped.
      */
     [[nodiscard]] Definitions::SocketStatusType open();
 
     /*
-     * Send a command of one frame to the other end.
+     * Send a command of one frame to the other end, without waiting.
+     * An end without a peer or with a full queue gets WOULD_BLOCK.
+     * The command UNKNOWN is never sent and gets SEND_FAILED.
      */
     [[nodiscard]] Definitions::SocketStatusType sendCommand(
         Definitions::ThreadCommandType threadCommandType);
@@ -48,7 +54,8 @@ public:
         Definitions::ThreadCommandType &threadCommandType, bool nonBlocking);
 
     /*
-     * Close the end.
+     * Close the end in the thread that opened it.
+     * A bound end unbinds first, so that its endpoint is free for the next open at once.
      */
     void close();
 
@@ -69,6 +76,7 @@ public:
     [[nodiscard]] bool getBound() const;
 
 private:
+    Context::Context &context;  // reference for context
     const std::string endpoint; // inproc endpoint of the pipe
     const bool bound;           // end binds, the other end connects
     Socket::Socket socket;      // PAIR socket of the end
