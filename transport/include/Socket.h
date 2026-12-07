@@ -1,6 +1,7 @@
 #ifndef NETCOM_SOCKET_H
 #define NETCOM_SOCKET_H
 
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -30,6 +31,7 @@ public:
      * The socket is created in open() in the thread that becomes its owner.
      * Every call from another thread is refused with WRONG_THREAD.
      * Every failure is a status and one warning that names the socket, nothing throws past it.
+     * TERMINATED of a send or a receive is the ordered stop of the context and no warning.
      */
     explicit Socket(Context::Context &context,
                     Definitions::SocketType socketType,
@@ -48,6 +50,9 @@ public:
     /*
      * Create the socket in the calling thread, which becomes its owner, and apply the options.
      * Close an open socket first, so a client can reopen its socket after repeated timeouts.
+     * An open socket of another thread gives WRONG_THREAD, any thread may open a closed one.
+     * A socket that can not be created, as above the maximum socket count, is OPTION_FAILED.
+     * An option that the type or the mechanism of the socket does not know is OPTION_FAILED too.
      */
     [[nodiscard]] Definitions::SocketStatusType open(
         const SocketOptions::SocketOptions &socketOptions = SocketOptions::SocketOptions());
@@ -64,17 +69,20 @@ public:
 
     /*
      * Unbind the socket from an endpoint that it was bound to.
+     * OPENED means that the socket stays open, an unbound inproc endpoint is free at once.
      */
     [[nodiscard]] Definitions::SocketStatusType unbind(const std::string &endpoint);
 
     /*
      * Disconnect the socket from an endpoint that it was connected to.
+     * OPENED means that the socket stays open without the endpoint.
      */
     [[nodiscard]] Definitions::SocketStatusType disconnect(const std::string &endpoint);
 
     /*
      * Subscribe a SUB socket to the messages whose first frame starts with the prefix bytes.
-     * An empty prefix subscribes to every message, an XPUB in manual mode applies a subscription with it.
+     * OPENED means that the socket took the subscription.
+     * An empty prefix subscribes to every message, a manual XPUB applies a subscription with it.
      */
     [[nodiscard]] Definitions::SocketStatusType subscribe(std::string_view prefix);
 
@@ -85,8 +93,12 @@ public:
 
     /*
      * Send the frames as one multipart message, all of them or none.
+     * A message without a frame is refused with SEND_FAILED.
      * More frames than the maximum frame count of Settings are refused with TOO_MANY_FRAMES.
-     * A non-blocking send returns WOULD_BLOCK where a blocking one would wait.
+     * A non-blocking send gets WOULD_BLOCK where a blocking one would wait, the frames stay intact.
+     * A shut down context gives TERMINATED, a router with the mandatory option gives UNROUTABLE.
+     * A request or reply socket out of its lock step gives WRONG_STATE.
+     * A peer that leaves inside a message or a signal in a blocking send gives SEND_FAILED.
      * The frames of a sent message are empty after the call.
      */
     [[nodiscard]] Definitions::SocketStatusType send(std::vector<zmq::message_t> &frames,
@@ -96,12 +108,15 @@ public:
      * Receive every frame of the next message into the frames, which are cleared first.
      * A message above the maximum frame count of Settings is dropped whole with TOO_MANY_FRAMES.
      * A non-blocking receive returns WOULD_BLOCK when no message is waiting.
+     * A shut down context gives TERMINATED.
+     * A signal that interrupts a blocking receive gives RECEIVE_FAILED.
      */
     [[nodiscard]] Definitions::SocketStatusType receive(std::vector<zmq::message_t> &frames,
                                                         bool nonBlocking);
 
     /*
      * Close the socket, its linger timeout decides what happens to unsent messages.
+     * Closing a closed socket does nothing, the destructor closes an open socket in any thread.
      */
     void close();
 
@@ -123,12 +138,13 @@ public:
 
     /*
      * Get the endpoint that the socket was last bound or connected to, with the port of the system.
-     * Get an empty text when the socket is not open or not bound or connected yet.
+     * Get an empty text when the socket is closed, has no endpoint or belongs to another thread.
      */
     [[nodiscard]] std::string getLastEndpoint() const;
 
     /*
-     * Get the libzmq handle for the C API calls of Poller, Monitor and Proxy, null when not open.
+     * Get the libzmq handle for the C API calls of Poller, Monitor and Proxy.
+     * Get null when the socket is not open or the calling thread does not own it.
      */
     void *getHandle() const;
 
@@ -149,19 +165,32 @@ private:
     [[nodiscard]] bool getCalledInOwnerThread() const;
 
     /*
-     * Apply the options to the created socket.
+     * Apply the generic options to the created socket.
      */
     [[nodiscard]] Definitions::SocketStatusType applyOptions(
         const SocketOptions::SocketOptions &socketOptions);
 
+    /*
+     * Apply the options of the security mechanism to the created socket.
+     * The keys and the password are never logged.
+     */
+    [[nodiscard]] Definitions::SocketStatusType applySecurityOptions(
+        const SocketOptions::SocketOptions &socketOptions);
+
+    /*
+     * Close the socket in the calling thread without the owner check, the destructor uses it too.
+     */
+    void cleanUp();
+
 private:
-    Context::Context &context;                // reference for context
-    const Definitions::SocketType socketType; // type of the socket
-    const std::string name;                   // name of the socket in the log lines
-    std::unique_ptr<zmq::socket_t> socket;    // socket, recreated by open
-    std::thread::id ownerThreadId;            // thread that opened the socket
-    uint64_t incomingMessageCounter;          // received messages
-    uint64_t outgoingMessageCounter;          // sent messages
+    Context::Context &context;                    // reference for context
+    const Definitions::SocketType socketType;     // type of the socket
+    const std::string name;                       // name of the socket in the log lines
+    std::unique_ptr<zmq::socket_t> socket;        // socket, recreated by open
+    std::thread::id ownerThreadId;                // thread that opened the socket
+    std::atomic<bool> opened;                     // socket is open, readable from every thread
+    std::atomic<uint64_t> incomingMessageCounter; // received messages, readable from every thread
+    std::atomic<uint64_t> outgoingMessageCounter; // sent messages, readable from every thread
 };
 
 } // namespace netcom::Socket
