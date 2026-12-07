@@ -1,4 +1,9 @@
 # Checks of the clang-tidy gate for clang-tidy 18, run by tools/run_static_analysis.sh.
+# clang-analyzer-optin.core.EnumCastOutOfRange is turned off: the send_flags, recv_flags and event_flags of cppzmq are
+# bit masks, so every combination such as dontwait | sndmore lies outside the enumerators by design.
+# zmq::error_t does not count for bugprone-exception-escape: the library catches it in transport/src/Socket.cpp and
+# calls the rest of libzmq through its C API, so outside Socket.cpp only the constructor of a message_t throws it,
+# when libzmq has no memory left, the same condition as std::bad_alloc.
 Checks: >
   -*,
   bugprone-*,
@@ -14,7 +19,7 @@ Checks: >
   clang-analyzer-*,
   clang-analyzer-optin.cplusplus.UninitializedObject,
   clang-analyzer-optin.cplusplus.VirtualCall,
-  clang-analyzer-optin.core.EnumCastOutOfRange,
+  -clang-analyzer-optin.core.EnumCastOutOfRange,
   concurrency-*,
   cppcoreguidelines-pro-type-member-init,
   cppcoreguidelines-slicing,
@@ -40,3 +45,5 @@ Checks: >
   -clang-diagnostic-*
 WarningsAsErrors: ''
 HeaderFilterRegex: '.*/(core|message|transport|security|patterns|apps/[a-z]+)/include/.*'
+CheckOptions:
+  bugprone-exception-escape.IgnoredExceptions: 'error_t'
