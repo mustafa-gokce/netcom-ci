@@ -23,10 +23,13 @@ class Publisher final
 {
 public:
     /*
-     * PUB or XPUB that sends a topic frame and an envelope frame, the request id of the envelope is the topic sequence.
+     * PUB or XPUB that sends a topic frame and an envelope frame with the topic sequence as its request id.
      * Every topic counts its own sequence from 1, so a subscriber of some topics sees no false gaps.
      * A conflated publisher sends one frame of topic, a zero byte and envelope.
      * Conflate keeps one single-part message per socket and not one per topic.
+     * libzmq applies the conflate option of a publisher to a PUB over TCP only, a subscriber sets its own.
+     * A subscription is no authorisation, every peer whose prefix matches gets the publication.
+     * Every call belongs to the thread that opened the socket.
      */
     explicit Publisher(Context::Context &context,
                        const Clock::Clock &clock,
@@ -52,8 +55,11 @@ public:
         const SocketOptions::SocketOptions &socketOptions = SocketOptions::SocketOptions());
 
     /*
-     * Publish a message on a topic with the next sequence of the topic.
+     * Publish a message on a topic with the next sequence of the topic, without waiting.
      * A topic that holds a zero byte is refused with WRONG_STATE on a conflated publisher.
+     * A body too large for an envelope is refused with SEND_FAILED before any socket call.
+     * A refused publication uses no sequence.
+     * A subscriber that is too slow loses publications at its high-water mark.
      */
     [[nodiscard]] Definitions::SocketStatusType publish(const std::string &topic,
                                                         uint16_t messageType,
@@ -65,7 +71,7 @@ public:
     void onReceivedMessage(std::vector<zmq::message_t> &frames);
 
     /*
-     * Close the socket.
+     * Close the socket and keep the sequences, so a publisher that opens again goes on counting.
      */
     void close();
 
@@ -86,7 +92,7 @@ public:
     [[nodiscard]] uint64_t getSequence(const std::string &topic) const;
 
     /*
-     * Get the number of subscriptions that an XPUB received minus the unsubscriptions.
+     * Get the number of subscriptions that an XPUB received minus the unsubscriptions since it opened.
      */
     [[nodiscard]] uint64_t getSubscriptionCount() const;
 
