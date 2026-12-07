@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <set>
 #include <string>
 #include <string_view>
 
@@ -14,8 +15,10 @@ class ShardMap final
 public:
     /*
      * Pure consistent-hash ring of shards with seeded virtual nodes (added in L067).
-     * Adding or removing a shard moves only the keys of that shard, every other key keeps its shard.
-     * The CRC32 of core places the nodes, so the ring is the same on every platform.
+     * Adding or removing a shard moves only the keys of that shard, the other keys stay.
+     * The CRC32 of core and the MurmurHash3 finalizer place nodes and keys alike on every platform.
+     * The ring depends only on the seed and the shards, a shared position goes to the smaller name.
+     * A virtual node count of zero becomes one.
      */
     explicit ShardMap(uint32_t seed, size_t virtualNodeCount);
     ~ShardMap();
@@ -56,10 +59,16 @@ public:
     [[nodiscard]] size_t getVirtualNodeCount() const;
 
 private:
+    /*
+     * Place the virtual nodes of a shard on the ring, a shared position goes to the smaller name.
+     */
+    void addNodes(const std::string &shardName);
+
+private:
     const uint32_t seed;                  // seed of the node positions
     const size_t virtualNodeCount;        // virtual nodes of every shard
     std::map<uint32_t, std::string> ring; // shard name by node position
-    size_t shardCount;                    // shards on the ring
+    std::set<std::string> shardNames;     // shards on the ring
 };
 
 } // namespace netcom::ShardMap
