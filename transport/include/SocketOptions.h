@@ -1,0 +1,78 @@
+#ifndef NETCOM_SOCKET_OPTIONS_H
+#define NETCOM_SOCKET_OPTIONS_H
+
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "../../core/include/Definitions.h"
+#include "../../core/include/Settings.h"
+
+namespace netcom::SocketOptions {
+
+/*
+ * Every stable option that netcom sets on a socket, named after its zmq::sockopt option.
+ * The defaults come from Settings.
+ * Socket applies them in open() before the socket binds or connects.
+ * The security fields apply only to their mechanism.
+ */
+struct SocketOptions
+{
+    std::chrono::milliseconds lingerTimeout
+        = Settings::SOCKET_LINGER_TIMEOUT_MSEC; // wait for unsent messages on close, never infinite
+    int sendHighWaterMark = Settings::SEND_HIGH_WATER_MARK;       // queued outgoing messages
+    int receiveHighWaterMark = Settings::RECEIVE_HIGH_WATER_MARK; // queued incoming messages
+    size_t maximumMessageSize = Settings::MaximumMessageSize;     // largest incoming frame
+
+    std::vector<uint8_t> routingId; // routing id of the socket, empty for a generated one
+    bool immediate = false;         // queue messages only on completed connections
+    bool routerMandatory = false;   // refuse a message to an unknown routing id with UNROUTABLE
+    bool routerHandover = false;    // let a new connection take over the routing id of an old one
+    bool probeRouter = false;       // send an empty message on connect for the routing id
+
+    bool xpubVerbose = false;                // pass every subscription upstream, repeated ones too
+    bool xpubManual = false;                 // let the publisher apply the subscriptions itself
+    bool xpubNodrop = false;                 // refuse a publication at the high water mark
+    std::vector<uint8_t> xpubWelcomeMessage; // message for every new subscriber, empty for none
+    bool conflate = false;                   // keep only the newest single-frame message
+    bool invertMatching = false;             // deliver the messages that match no subscription
+
+    std::chrono::milliseconds heartbeatPeriod
+        = Settings::HEARTBEAT_PERIOD_MSEC; // period of the ZMTP heartbeats, zero for none
+    std::chrono::milliseconds heartbeatTimeout
+        = Settings::HEARTBEAT_TIMEOUT_MSEC; // silence after a heartbeat that drops the connection
+    std::chrono::milliseconds heartbeatTimeToLive
+        = Settings::HEARTBEAT_TIMEOUT_MSEC; // silence after which the peer drops the connection
+    std::chrono::milliseconds handshakeTimeout
+        = Settings::HANDSHAKE_TIMEOUT_MSEC; // wait for the handshake of a new connection
+    std::chrono::milliseconds reconnectPeriod
+        = Settings::RECONNECT_PERIOD_MSEC; // first wait before a reconnect
+    std::chrono::milliseconds reconnectMaximumPeriod
+        = Settings::RECONNECT_MAXIMUM_PERIOD_MSEC; // longest wait before a reconnect
+
+    bool tcpKeepalive = false; // send TCP keepalive probes on idle connections
+    bool ipv6 = false;         // let TCP endpoints use IPv6 addresses
+    std::chrono::milliseconds tcpKeepaliveIdlePeriod
+        = Settings::TCP_KEEPALIVE_IDLE_PERIOD_MSEC; // idle time before the first keepalive probe
+    std::chrono::milliseconds tcpKeepaliveIntervalPeriod
+        = Settings::TCP_KEEPALIVE_INTERVAL_PERIOD_MSEC; // time between two keepalive probes
+    int tcpKeepaliveCount
+        = Settings::TCP_KEEPALIVE_COUNT; // unanswered keepalive probes that drop a connection
+
+    Definitions::MechanismType mechanismType
+        = Definitions::MechanismType::NONE; // security mechanism of the socket
+    bool curveServer = false;               // socket is the CURVE server of its connections
+    std::string curvePublicKey;             // Z85 public key of the socket
+    std::string curveSecretKey;             // Z85 secret key of the socket, never logged
+    std::string curveServerKey;             // Z85 public key of the server of a CURVE client
+    bool plainServer = false;               // socket is the PLAIN server of its connections
+    std::string plainUserName;              // user name of a PLAIN client
+    std::string plainPassword;              // password of a PLAIN client, never logged
+    std::string zapDomain;                  // ZAP domain of a server socket, empty for none
+};
+
+} // namespace netcom::SocketOptions
+
+#endif // NETCOM_SOCKET_OPTIONS_H
