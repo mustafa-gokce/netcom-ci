@@ -19,7 +19,7 @@ enum class SelectionStrategyType : uint8_t {
     LEAST_RECENTLY_USED = 2,  // the worker that waited longest in the ready queue
     LEAST_LOADED = 3,         // the worker with the fewest requests in flight (added in L078)
     POWER_OF_TWO_CHOICES = 4, // the less loaded of two seeded random workers (added in L078)
-    STICKY_KEY = 5, // the worker of the key, so that one key keeps its order (added in L078)
+    STICKY_KEY = 5,           // the worker of the key, one key keeps its order (added in L078)
 };
 
 /*
@@ -73,12 +73,13 @@ public:
 
     /*
      * Give a worker credit, the READY message of the worker.
+     * A worker holds at most 1024 credits and requests in flight, more is cut with a warning.
      */
     void addCredit(size_t workerIndex, uint32_t credit);
 
     /*
      * Select a worker with credit for a request and take one credit from it.
-     * Get false when no worker can take the request, STICKY_KEY also when the worker of the key has no credit.
+     * Get false when no worker has credit, for STICKY_KEY also when the worker of the key has none.
      */
     [[nodiscard]] bool select(uint64_t key, size_t &workerIndex);
 
@@ -107,6 +108,39 @@ public:
      * Get the total credit of the active workers.
      */
     [[nodiscard]] uint64_t getCredit() const;
+
+private:
+    /*
+     * Get whether a worker is known and alive.
+     */
+    [[nodiscard]] bool getActive(size_t workerIndex) const;
+
+    /*
+     * Pick the next worker with credit in index order, get false when none has credit.
+     */
+    [[nodiscard]] bool selectRoundRobin(size_t &workerIndex);
+
+    /*
+     * Pick the front of the ready queue, get false when it is empty.
+     */
+    [[nodiscard]] bool selectLeastRecentlyUsed(size_t &workerIndex) const;
+
+    /*
+     * Pick the worker with credit and the lowest load count, get false when none has credit.
+     */
+    [[nodiscard]] bool selectLeastLoaded(size_t &workerIndex) const;
+
+    /*
+     * Pick the less loaded of two seeded draws among the workers with credit, false without one.
+     * A draw is the raw generator output modulo the count, the same with every standard library.
+     */
+    [[nodiscard]] bool selectPowerOfTwoChoices(size_t &workerIndex);
+
+    /*
+     * Pick the worker of the key modulo the active workers, get false when it has no credit.
+     * A worker that joins or leaves moves most keys, unlike a ShardMap that moves only its own.
+     */
+    [[nodiscard]] bool selectStickyKey(uint64_t key, size_t &workerIndex) const;
 
 private:
     const SelectionStrategyType selectionStrategyType; // selection strategy
