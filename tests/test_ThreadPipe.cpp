@@ -437,7 +437,7 @@ TEST_CASE_METHOD(TestThreadPipe,
     });
 
     // send the command from this thread, which owns the binding end
-    REQUIRE(TestSupport::waitFor([&opened]() { return opened.load(); }));
+    REQUIRE(TestSupport::waitFor([&opened]() noexcept { return opened.load(); }));
     REQUIRE(sendCommand(*ownerPipe, Definitions::ThreadCommandType::STOP));
     Definitions::ThreadCommandType answer = Definitions::ThreadCommandType::UNKNOWN;
     REQUIRE(receiveCommand(*ownerPipe, answer));
