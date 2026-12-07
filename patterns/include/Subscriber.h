@@ -23,6 +23,8 @@ public:
     /*
      * SUB with prefix subscriptions and a sequence tracker per topic that reports gaps and drops duplicates.
      * The owner adds the socket to its reactor and hands its messages to the subscriber.
+     * A conflated subscriber reads the single frame form, the owner sets the conflate option of its socket.
+     * Every call belongs to the thread that opened the socket.
      */
     explicit Subscriber(Context::Context &context,
                         SubscriberHandler::SubscriberHandler &subscriberHandler,
@@ -58,12 +60,14 @@ public:
 
     /*
      * Decode a publication, track its sequence and notify the handler.
+     * A gap is reported before the publication that revealed it, a duplicate is dropped.
+     * Sequence 1 after sequence 2 or a later one is a restarted publisher and passes as a new epoch.
      */
     [[nodiscard]] Definitions::MessageStatusType onReceivedMessage(
         std::vector<zmq::message_t> &frames);
 
     /*
-     * Close the socket.
+     * Close the socket and keep the sequence tracker, so a gap during the disconnection is found.
      */
     void close();
 
