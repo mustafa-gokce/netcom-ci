@@ -47,17 +47,19 @@ KeyStatusType toKeyStatusType(std::string_view keyStatusType);
 [[nodiscard]] KeyStatusType getPublicKey(const std::string &secretKey, std::string &publicKey);
 
 /*
- * Get the Z85 text of bytes whose size is a multiple of 4 with zmq_z85_encode.
+ * Get the Z85 text of bytes whose size is a multiple of 4 with zmq_z85_encode, no bytes give no text.
  */
 [[nodiscard]] KeyStatusType getZ85Text(const std::vector<uint8_t> &data, std::string &text);
 
 /*
- * Get the bytes of a Z85 text whose size is a multiple of 5 with zmq_z85_decode.
+ * Get the bytes of a Z85 text whose size is a multiple of 5 with zmq_z85_decode, no text gives no bytes.
+ * A character outside the alphabet gives WRONG_ALPHABET and a block above 32 bits gives FAILED.
  */
 [[nodiscard]] KeyStatusType getZ85Bytes(std::string_view text, std::vector<uint8_t> &data);
 
 /*
- * Check the size and the alphabet of the Z85 text of a key.
+ * Get the status of the Z85 text of a key from its size and its alphabet.
+ * A text that passes may still hold a block above 32 bits, which libzmq refuses with FAILED.
  */
 [[nodiscard]] KeyStatusType getKeyStatusType(std::string_view keyText);
 
