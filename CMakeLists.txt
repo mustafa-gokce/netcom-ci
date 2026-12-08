@@ -719,66 +719,38 @@ if (NETCOM_BUILD_BINARIES)
     add_program(arena_replay arena ${PROJECT_NAME}_arena_lib)
 endif()
 
+# function to create a fuzz executable from fuzz/fuzz_SOURCE.cpp and the sources after it
+function(add_fuzzer NAME SOURCE)
+    # create the executable of the fuzzer
+    add_executable(${PROJECT_NAME}_fuzz_${NAME}
+        fuzz/fuzz_${SOURCE}.cpp
+        ${ARGN}
+    )
+
+    # link the fuzzer runtime of the compiler and the libraries of every fuzzer
+    target_link_options(${PROJECT_NAME}_fuzz_${NAME} PRIVATE -fsanitize=fuzzer)
+    target_link_libraries(${PROJECT_NAME}_fuzz_${NAME} PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+    )
+endfunction()
+
 # create fuzz executables (only in the main project with the fuzzer flags passed from outside)
 if (NETCOM_IS_MAIN_PROJECT AND CMAKE_CXX_FLAGS MATCHES "fuzzer-no-link")
-    # create message reader fuzz executable
-    add_executable(${PROJECT_NAME}_fuzz_message_reader
-        fuzz/fuzz_MessageReader.cpp
-    )
-    target_link_options(${PROJECT_NAME}_fuzz_message_reader PRIVATE -fsanitize=fuzzer)
-    target_link_libraries(${PROJECT_NAME}_fuzz_message_reader PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-    )
-
-    # create envelope fuzz executable
-    add_executable(${PROJECT_NAME}_fuzz_envelope
-        fuzz/fuzz_Envelope.cpp
-    )
-    target_link_options(${PROJECT_NAME}_fuzz_envelope PRIVATE -fsanitize=fuzzer)
-    target_link_libraries(${PROJECT_NAME}_fuzz_envelope PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-    )
-
-    # create message inspector fuzz executable
-    add_executable(${PROJECT_NAME}_fuzz_message_inspector
-        fuzz/fuzz_MessageInspector.cpp
-    )
-    target_link_options(${PROJECT_NAME}_fuzz_message_inspector PRIVATE -fsanitize=fuzzer)
-    target_link_libraries(${PROJECT_NAME}_fuzz_message_inspector PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-    )
-
-    # create message stream reader fuzz executable
-    add_executable(${PROJECT_NAME}_fuzz_message_stream_reader
-        fuzz/fuzz_MessageStreamReader.cpp
-    )
-    target_link_options(${PROJECT_NAME}_fuzz_message_stream_reader PRIVATE -fsanitize=fuzzer)
-    target_link_libraries(${PROJECT_NAME}_fuzz_message_stream_reader PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-    )
+    # create the fuzz executables of the message library
+    add_fuzzer(message_reader MessageReader)
+    add_fuzzer(envelope Envelope)
+    add_fuzzer(message_inspector MessageInspector)
+    add_fuzzer(message_stream_reader MessageStreamReader)
 
     # create ledger messages fuzz executable from the protocol sources of the ledger, without SQLite
-    add_executable(${PROJECT_NAME}_fuzz_ledger_messages
-        fuzz/fuzz_LedgerMessages.cpp
+    add_fuzzer(ledger_messages LedgerMessages
         apps/ledger/src/LedgerSettings.cpp
         apps/ledger/src/LedgerDefinitions.cpp
         apps/ledger/src/Money.cpp
         apps/ledger/src/AccountBook.cpp
         apps/ledger/src/LedgerMessages.cpp
-    )
-    target_link_options(${PROJECT_NAME}_fuzz_ledger_messages PRIVATE -fsanitize=fuzzer)
-    target_link_libraries(${PROJECT_NAME}_fuzz_ledger_messages PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
     )
 endif()
 
