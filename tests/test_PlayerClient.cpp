@@ -1,9 +1,10 @@
-#include <atomic>
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <fstream>
 #include <functional>
+#include <iterator>
 #include <memory>
 #include <sstream>
 #include <string>
@@ -27,62 +28,6 @@ using namespace netcom;
 using namespace std::chrono_literals;
 
 namespace {
-
-class MockAtomicClock final : public Clock::Clock
-{
-public:
-    /*
-     * Clock that a test moves from its own thread while the threads of the room node read it.
-     */
-    explicit MockAtomicClock(const std::chrono::milliseconds time,
-                             const std::chrono::milliseconds wallTime)
-        : Clock::Clock()
-        , time(time.count())
-        , wallTime(wallTime.count())
-    {}
-    ~MockAtomicClock() final = default;
-
-    // delete copy constructor and copy assignment operator
-    MockAtomicClock(const MockAtomicClock &) = delete;
-    MockAtomicClock &operator=(const MockAtomicClock &) = delete;
-
-    // delete move constructor and move assignment operator
-    MockAtomicClock(MockAtomicClock &&) = delete;
-    MockAtomicClock &operator=(MockAtomicClock &&) = delete;
-
-public:
-    /*
-     * Get the steady time that the test set.
-     */
-    [[nodiscard]] std::chrono::milliseconds getTime() const final
-    {
-        // expose the steady time
-        return std::chrono::milliseconds(this->time.load());
-    }
-
-    /*
-     * Get the wall time that the test set.
-     */
-    [[nodiscard]] std::chrono::milliseconds getWallTime() const final
-    {
-        // expose the wall time
-        return std::chrono::milliseconds(this->wallTime.load());
-    }
-
-    /*
-     * Move both times forward by a step.
-     */
-    void advanceTime(const std::chrono::milliseconds step)
-    {
-        // move both times
-        this->time += step.count();
-        this->wallTime += step.count();
-    }
-
-private:
-    std::atomic<int64_t> time;     // steady time in milliseconds
-    std::atomic<int64_t> wallTime; // wall time in milliseconds since 1970
-};
 
 class MockRouter final
 {
@@ -177,14 +122,14 @@ public:
     {
         // count the type
         this->receiveAll();
-        size_t count = 0;
-        for (size_t index = 0; index < this->received.size(); ++index) {
-            if (this->received.at(index).getMessageType()
-                == ArenaDefinitions::fromArenaMessageType(arenaMessageType)) {
-                ++count;
-            }
-        }
-        return count;
+        const uint16_t messageType = ArenaDefinitions::fromArenaMessageType(arenaMessageType);
+        return static_cast<size_t>(std::count_if(this->received.cbegin(),
+                                                 this->received.cend(),
+                                                 [messageType](const Envelope::Envelope &envelope) {
+                                                     // envelope must be of the type
+                                                     return envelope.getMessageType()
+                                                            == messageType;
+                                                 }));
     }
 
     /*
@@ -195,13 +140,15 @@ public:
     {
         // collect the type
         this->receiveAll();
+        const uint16_t messageType = ArenaDefinitions::fromArenaMessageType(arenaMessageType);
         std::vector<Envelope::Envelope> envelopes;
-        for (size_t index = 0; index < this->received.size(); ++index) {
-            if (this->received.at(index).getMessageType()
-                == ArenaDefinitions::fromArenaMessageType(arenaMessageType)) {
-                envelopes.push_back(this->received.at(index));
-            }
-        }
+        std::copy_if(this->received.cbegin(),
+                     this->received.cend(),
+                     std::back_inserter(envelopes),
+                     [messageType](const Envelope::Envelope &envelope) {
+                         // envelope must be of the type
+                         return envelope.getMessageType() == messageType;
+                     });
         return envelopes;
     }
 
@@ -253,7 +200,7 @@ public:
         , playerClient(nullptr)
         , roomNodeConfiguration()
         , roomServer(nullptr)
-        , atomicClock(1000ms, 1700000000000ms)
+        , nodeClock(1000ms, 1700000000000ms)
         , snapshotPublishers()
     {
         // a player without terminal that joins the mock room directly
@@ -494,7 +441,7 @@ public:
     {
         // the node starts its simulation
         this->roomServer.reset(
-            new RoomServer::RoomServer(context, atomicClock, "room", roomNodeConfiguration));
+            new RoomServer::RoomServer(context, nodeClock, "room", roomNodeConfiguration));
         REQUIRE(this->roomServer->start());
         this->playerConfiguration.roomEndpoint = this->roomServer->getCommandEndpoint();
     }
@@ -507,7 +454,7 @@ public:
     {
         // the client runs on the clock of the node
         return std::unique_ptr<PlayerClient::PlayerClient>(
-            new PlayerClient::PlayerClient(context, atomicClock, name, configuration));
+            new PlayerClient::PlayerClient(context, nodeClock, name, configuration));
     }
 
     /*
@@ -521,7 +468,7 @@ public:
             if (condition()) {
                 return true;
             }
-            atomicClock.advanceTime(ArenaSettings::TICK_PERIOD_MSEC);
+            nodeClock.advanceTime(ArenaSettings::TICK_PERIOD_MSEC);
             REQUIRE_FALSE(client.runOnce(1ms) == Poller::PollStatusType::FAILED);
             return false;
         });
@@ -541,7 +488,7 @@ protected:
     std::unique_ptr<PlayerClient::PlayerClient> playerClient; // client under test
     RoomSimulation::RoomNodeConfiguration roomNodeConfiguration; // configuration of the real node
     std::unique_ptr<RoomServer::RoomServer> roomServer;          // real node
-    MockAtomicClock atomicClock;                                 // clock of the real node
+    MockClock::MockClock nodeClock;                              // clock of the real node
     std::vector<std::unique_ptr<Socket::Socket>> snapshotPublishers; // PUBs of the lobby answers
 };
 
@@ -1154,12 +1101,13 @@ TEST_CASE_METHOD(TestPlayerClient,
         const std::vector<ArenaMessages::EntityState> states = client->getRenderedStates(
             client->getPlayerStatistics().serverTick > 0 ? std::chrono::milliseconds(1000)
                                                          : std::chrono::milliseconds(0));
-        for (size_t index = 0; index < states.size(); ++index) {
-            if (states.at(index).entityKindType == ArenaDefinitions::EntityKindType::PICKUP) {
-                return true;
-            }
-        }
-        return false;
+        return std::any_of(states.cbegin(),
+                           states.cend(),
+                           [](const ArenaMessages::EntityState &entityState) {
+                               // entity must be a pickup
+                               return entityState.entityKindType
+                                      == ArenaDefinitions::EntityKindType::PICKUP;
+                           });
     }));
 }
 
