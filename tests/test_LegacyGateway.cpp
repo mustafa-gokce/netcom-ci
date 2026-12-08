@@ -403,7 +403,7 @@ TEST_CASE_METHOD(TestLegacyGateway,
 
     // the counters tell the same story once the gateway published them after the send
     const LegacyGateway::GatewayStatistics statistics = waitForStatistics(
-        [this](const LegacyGateway::GatewayStatistics &gatewayStatistics) {
+        [this](const LegacyGateway::GatewayStatistics &gatewayStatistics) noexcept {
             return gatewayStatistics.batchCount == baseStatistics.batchCount + 1;
         });
     REQUIRE(statistics.connectionCount == static_cast<size_t>(1));
@@ -416,7 +416,7 @@ TEST_CASE_METHOD(TestLegacyGateway,
     // the end of the connection on the device side is counted without a close reason
     closeDevice(routingId);
     const LegacyGateway::GatewayStatistics closedStatistics = waitForStatistics(
-        [](const LegacyGateway::GatewayStatistics &gatewayStatistics) {
+        [](const LegacyGateway::GatewayStatistics &gatewayStatistics) noexcept {
             return gatewayStatistics.connectionCount == 0;
         });
     REQUIRE(closedStatistics.abusiveCount == static_cast<uint64_t>(0));
@@ -447,7 +447,7 @@ TEST_CASE_METHOD(TestLegacyGateway,
     REQUIRE(topic == "site2.dev0017.volt");
     REQUIRE(sampleValue.value == Catch::Approx(12.0));
     const LegacyGateway::GatewayStatistics statistics = waitForStatistics(
-        [this](const LegacyGateway::GatewayStatistics &gatewayStatistics) {
+        [this](const LegacyGateway::GatewayStatistics &gatewayStatistics) noexcept {
             return gatewayStatistics.sampleCount == baseStatistics.sampleCount + 1;
         });
     REQUIRE(statistics.frameCount == baseStatistics.frameCount + 1);
@@ -489,7 +489,7 @@ TEST_CASE_METHOD(TestLegacyGateway,
     REQUIRE(topic == "site1.dev0005.temp");
     REQUIRE(sampleValue.value == Catch::Approx(1.0));
     const LegacyGateway::GatewayStatistics statistics = waitForStatistics(
-        [this](const LegacyGateway::GatewayStatistics &gatewayStatistics) {
+        [this](const LegacyGateway::GatewayStatistics &gatewayStatistics) noexcept {
             return gatewayStatistics.sampleCount == baseStatistics.sampleCount + 1;
         });
     REQUIRE(statistics.crcErrorCount == baseStatistics.crcErrorCount + 1);
@@ -524,7 +524,7 @@ TEST_CASE_METHOD(TestLegacyGateway,
     receiveSample(topic, envelope, sampleValue);
     REQUIRE(topic == "site1.dev0011.temp");
     const LegacyGateway::GatewayStatistics statistics = waitForStatistics(
-        [](const LegacyGateway::GatewayStatistics &gatewayStatistics) {
+        [](const LegacyGateway::GatewayStatistics &gatewayStatistics) noexcept {
             return gatewayStatistics.connectionCount == 0;
         });
     REQUIRE(statistics.impostorCount == baseStatistics.impostorCount + 1);
@@ -532,10 +532,11 @@ TEST_CASE_METHOD(TestLegacyGateway,
     REQUIRE(statistics.abusiveCount == static_cast<uint64_t>(0));
 
     // the batch of the closed connection still reaches the durable path
-    REQUIRE(waitForStatistics([this](const LegacyGateway::GatewayStatistics &gatewayStatistics) {
-                return gatewayStatistics.batchCount == baseStatistics.batchCount + 1;
-            }).givenUpBatchCount
-            == static_cast<uint64_t>(0));
+    REQUIRE(
+        waitForStatistics([this](const LegacyGateway::GatewayStatistics &gatewayStatistics) noexcept {
+            return gatewayStatistics.batchCount == baseStatistics.batchCount + 1;
+        }).givenUpBatchCount
+        == static_cast<uint64_t>(0));
 }
 
 TEST_CASE_METHOD(TestLegacyGateway,
@@ -557,7 +558,7 @@ TEST_CASE_METHOD(TestLegacyGateway,
 
     // the burst passed, the frame beyond it closed the connection
     const LegacyGateway::GatewayStatistics statistics = waitForStatistics(
-        [](const LegacyGateway::GatewayStatistics &gatewayStatistics) {
+        [](const LegacyGateway::GatewayStatistics &gatewayStatistics) noexcept {
             return gatewayStatistics.connectionCount == 0;
         });
     REQUIRE(statistics.abusiveCount == baseStatistics.abusiveCount + 1);
@@ -591,7 +592,7 @@ TEST_CASE_METHOD(TestLegacyGateway,
         return false;
     }));
     const LegacyGateway::GatewayStatistics floodStatistics = waitForStatistics(
-        [this](const LegacyGateway::GatewayStatistics &gatewayStatistics) {
+        [this](const LegacyGateway::GatewayStatistics &gatewayStatistics) noexcept {
             return gatewayStatistics.abusiveCount == baseStatistics.abusiveCount + 3;
         });
     REQUIRE(floodStatistics.connectionCount == static_cast<size_t>(0));
@@ -608,17 +609,18 @@ TEST_CASE_METHOD(TestLegacyGateway,
          ++connectionIndex) {
         [[maybe_unused]] const std::string routingId = connectDevice();
     }
-    REQUIRE(waitForStatistics([](const LegacyGateway::GatewayStatistics &gatewayStatistics) {
-                return gatewayStatistics.connectionCount
-                       == FleetSettings::MAXIMUM_LEGACY_CONNECTION_COUNT;
-            }).refusedCount
-            == static_cast<uint64_t>(0));
+    REQUIRE(
+        waitForStatistics([](const LegacyGateway::GatewayStatistics &gatewayStatistics) noexcept {
+            return gatewayStatistics.connectionCount
+                   == FleetSettings::MAXIMUM_LEGACY_CONNECTION_COUNT;
+        }).refusedCount
+        == static_cast<uint64_t>(0));
 
     // one more is closed at once and counted, the others stay
     const std::string refusedRoutingId = connectDevice();
     waitForClose(refusedRoutingId);
     const LegacyGateway::GatewayStatistics statistics = waitForStatistics(
-        [](const LegacyGateway::GatewayStatistics &gatewayStatistics) {
+        [](const LegacyGateway::GatewayStatistics &gatewayStatistics) noexcept {
             return gatewayStatistics.refusedCount == 1;
         });
     REQUIRE(statistics.connectionCount == FleetSettings::MAXIMUM_LEGACY_CONNECTION_COUNT);
@@ -637,25 +639,27 @@ TEST_CASE_METHOD(TestLegacyGateway,
               getSampleBytes(3, 1, FleetDefinitions::SensorKindType::TEMPERATURE, 2000, 1));
     const std::string garbageRoutingId = connectDevice();
     sendBytes(garbageRoutingId, std::vector<uint8_t>({0x01, 0x02, 0x03}));
-    REQUIRE(waitForStatistics([this](const LegacyGateway::GatewayStatistics &gatewayStatistics) {
-                return gatewayStatistics.sampleCount == baseStatistics.sampleCount + 1
-                       && gatewayStatistics.skippedByteCount == baseStatistics.skippedByteCount + 3;
-            }).connectionCount
-            == static_cast<size_t>(2));
+    REQUIRE(
+        waitForStatistics([this](const LegacyGateway::GatewayStatistics &gatewayStatistics) noexcept {
+            return gatewayStatistics.sampleCount == baseStatistics.sampleCount + 1
+                   && gatewayStatistics.skippedByteCount == baseStatistics.skippedByteCount + 3;
+        }).connectionCount
+        == static_cast<size_t>(2));
 
     // just before the timeout both stay
     mockClock.advanceTime(FleetSettings::LEGACY_IDLE_TIMEOUT_MSEC - 1ms);
-    REQUIRE(waitForStatistics([this](const LegacyGateway::GatewayStatistics &gatewayStatistics) {
-                return gatewayStatistics.batchCount == baseStatistics.batchCount + 1;
-            }).connectionCount
-            == static_cast<size_t>(2));
+    REQUIRE(
+        waitForStatistics([this](const LegacyGateway::GatewayStatistics &gatewayStatistics) noexcept {
+            return gatewayStatistics.batchCount == baseStatistics.batchCount + 1;
+        }).connectionCount
+        == static_cast<size_t>(2));
 
     // at the timeout both are closed, garbage does not keep a connection alive
     mockClock.advanceTime(1ms);
     waitForClose(routingId);
     waitForClose(garbageRoutingId);
     const LegacyGateway::GatewayStatistics statistics = waitForStatistics(
-        [](const LegacyGateway::GatewayStatistics &gatewayStatistics) {
+        [](const LegacyGateway::GatewayStatistics &gatewayStatistics) noexcept {
             return gatewayStatistics.connectionCount == 0;
         });
     REQUIRE(statistics.idleCount == baseStatistics.idleCount + 2);
@@ -700,7 +704,7 @@ TEST_CASE_METHOD(TestLegacyGateway,
 
     // a value that its sensor encoding can not hold is invalid and dropped
     const LegacyGateway::GatewayStatistics statistics = waitForStatistics(
-        [this](const LegacyGateway::GatewayStatistics &gatewayStatistics) {
+        [this](const LegacyGateway::GatewayStatistics &gatewayStatistics) noexcept {
             return gatewayStatistics.invalidCount == baseStatistics.invalidCount + 1;
         });
     REQUIRE(statistics.sampleCount == baseStatistics.sampleCount + 2);
