@@ -387,3 +387,74 @@ a response with `BUSY`. `STOP` is answered before the program stops.
 - msgpack-rpc. Its requests and responses are arrays that carry a type number, an id, a method and parameters; netcom
   keeps the type and the id in the envelope and the method and parameters in the body, so a broker forwards without
   decoding.
+
+## 10. Ledger messages (case study 1)
+
+The ledger owns the message types `0x0100` to `0x01FF` (`apps/ledger/include/LedgerDefinitions.h`). Every body is an
+array of the fields below in this order; a reader takes an array with more fields and ignores the ones it does not
+know (section 5), and refuses a missing field, a field of another type or a value outside its range with
+`MALFORMED_PAYLOAD`. `money` is the extension type 1: 11 bytes, the amount in minor units as a big-endian int64,
+then the three ASCII letters of an ISO 4217 code of the currency table (EUR, USD, GBP, CHF, TRY with 2 decimal
+places, JPY with 0, KWD with 3); an unknown code is refused like a malformed field. `key` is `bin` of exactly 16
+bytes. `token` is the session token of section 10.3 as `bin`, empty without a login. The golden files are
+`tests/test_data/ledger/*.msgpack`, written by `tools/ledger_reference.py --golden`.
+
+| Value | Name | Fields |
+|------:|------|--------|
+| `0x0101` | `LOGIN_REQUEST` | `userName` str, `password` str |
+| `0x0102` | `LOGIN_RESPONSE` | `status`, `token` bin, `expiryTime` timestamp |
+| `0x0103` | `OPEN_ACCOUNT_REQUEST` | `requestKey` key, `accountName` str, `openingAmount` money, `token` |
+| `0x0105` | `DEPOSIT_REQUEST` | `requestKey` key, `accountName` str, `amount` money, `token` |
+| `0x0107` | `WITHDRAW_REQUEST` | `requestKey` key, `accountName` str, `amount` money, `token` |
+| `0x0109` | `TRANSFER_REQUEST` | `requestKey` key, `fromAccountName` str, `toAccountName` str, `amount` money, `token` |
+| `0x010A` | `ENTRY_RESPONSE` | `status`, `entryId` uint 64, `balance` money |
+| `0x010B` | `BALANCE_REQUEST` | `accountName` str, `token` |
+| `0x010C` | `BALANCE_RESPONSE` | `status`, `balance` money, `heldAmount` money |
+| `0x010D` | `STATEMENT_REQUEST` | `accountName` str, `afterEntryId` uint 64, `maximumLineCount` uint 32, `token` |
+| `0x010E` | `STATEMENT_RESPONSE` | `status`, `lines` array of [`entryId` uint 64, `entryKind` uint 8, `amount` money, `balanceAfter` money, `wallTime` timestamp], `more` bool |
+| `0x010F` | `HOLD_REQUEST` | `requestKey` key, `holdKey` key, `accountName` str, `amount` money, `ownerName` str |
+| `0x0111` | `CREDIT_REQUEST` | `requestKey` key, `holdKey` key, `accountName` str, `amount` money |
+| `0x0113` | `SETTLE_REQUEST` | `requestKey` key, `holdKey` key |
+| `0x0115` | `REVERSE_REQUEST` | `requestKey` key, `holdKey` key |
+| `0x0117` | `AUDIT_RANGE_REQUEST` | `firstSequence` uint 64, `lastSequence` uint 64 |
+| `0x0118` | `AUDIT_RANGE_RESPONSE` | `status`, `records` array of `AUDIT_RECORD` bodies, `headSequence` uint 64 |
+| `0x0119` | `AUDIT_RECORD` | `entryBytes` bin (an audit entry), `recordHash` bin of 32 bytes |
+| `0x011A` | `AUDIT_HEAD` | `shardName` str, `headSequence` uint 64, `headHash` bin of 32 bytes |
+
+The types `0x0104`, `0x0106`, `0x0108`, `0x0110`, `0x0112`, `0x0114` and `0x0116` are reserved: every request that
+posts an entry is answered with an `ENTRY_RESPONSE`. A request that does not decode is answered with the
+`ERROR_RESPONSE` of section 3.2; a request that decodes is always answered with its response type and a status.
+
+### 10.1 Ledger status
+
+`status` is an unsigned integer of at most 255 (`LedgerStatusType`): `1` ACCEPTED, `2` INSUFFICIENT_FUNDS, `3`
+UNKNOWN_ACCOUNT, `4` DUPLICATE_REQUEST, `5` NOT_AUTHORISED, `6` STORAGE_FULL, `7` CURRENCY_MISMATCH, `8`
+INVALID_AMOUNT, `9` AMOUNT_OVERFLOW, `10` ACCOUNT_EXISTS, `11` INVALID_ACCOUNT_NAME, `12` UNKNOWN_CURRENCY, `13`
+STALE_REQUEST, `14` NOT_AUTHENTICATED, `15` SESSION_EXPIRED, `16` ACCOUNT_LOCKED, `17` INVALID_CREDENTIALS, `18`
+WRONG_SHARD, `19` HOLD_NOT_FOUND, `20` STORAGE_FAILED, `21` BUSY, `22` INVALID_REQUEST, `23` SAME_ACCOUNT. `24`
+OUTCOME_UNKNOWN is never sent: a client reports it when no answer arrived. `0` is never sent. A refusal carries entry
+id 0 and zero in the currency of the request. BUSY, STORAGE_FULL and STORAGE_FAILED are transient: they are not
+stored, and a retry with the same request key may succeed.
+
+### 10.2 Audit entry
+
+The `entryBytes` of an audit record are an array of 13 fields: `shardName` str, `sequence` uint 64 (from 1 without
+gaps per shard), `entryId` uint 64, `entryKind` uint 8 (`1` OPEN, `2` DEPOSIT, `3` WITHDRAWAL, `4` TRANSFER, `5` HOLD,
+`6` CREDIT, `7` SETTLE, `8` RELEASE), `accountName` str, `currencyCode` str of 3 letters, `amount` money, `holdKey` bin
+(empty or 16 bytes), `postings` array of [`accountName` str, `amount` int 64] that sum to zero, `wallTime` timestamp,
+`scope` str, `requestKey` key, `ownerName` str. `recordHash` is BLAKE2b-256 (libsodium `crypto_generichash`, 32 bytes,
+no key) of the record hash before it followed by the entry bytes; the hash before the first record is 32 zero bytes.
+Audit records are published on the topic `audit/<shardName>`, `AUDIT_HEAD` on the same topic every second.
+
+### 10.3 Idempotency, replay window and sessions
+
+- The idempotency key of a request is the pair of its scope (the ZAP user id of the connection, `insecure` without
+  CURVE) and its request key. The server stores the response body of a request with the BLAKE2b-256 fingerprint of
+  the message type and the request without its token; the same key with another fingerprint is DUPLICATE_REQUEST.
+- The envelope request id is not the idempotency key: `RequestClient` numbers its requests from 1 in every process.
+- A request whose sent time is more than 120 seconds before or after the wall time of the server is STALE_REQUEST.
+  The window is longer than the whole retry span of a `RequestClient`, whose retries keep their first sent time.
+- The token is a `TokenAuthority` token for the audience `ledger`, bound to the ZAP user id of the connection and
+  signed with the session key of the key directory, which every shard and the clearing service share. Holds,
+  credits, settlements and reversals need the clearing role, audit ranges the auditor role (section 7 of
+  `docs/SECURITY.md`).
