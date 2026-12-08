@@ -1,0 +1,886 @@
+#include "../include/CliApplication.h"
+
+#include <algorithm>
+#include <cctype>
+#include <cstdint>
+#include <fstream>
+#include <string>
+#include <thread>
+#include <utility>
+
+#include <zmq.hpp>
+
+#include "../../../core/include/Definitions.h"
+#include "../../../core/include/Endpoint.h"
+#include "../../../core/include/RetryPolicy.h"
+#include "../../../core/include/RetryReport.h"
+#include "../../../core/include/Settings.h"
+#include "../../../core/include/Utils.h"
+#include "../../../message/include/ControlMessages.h"
+#include "../../../message/include/MessageInspector.h"
+#include "../../../patterns/include/ControlClient.h"
+#include "../../../patterns/include/Publisher.h"
+#include "../../../patterns/include/Subscriber.h"
+#include "../../../security/include/CurveKeyPair.h"
+#include "../../../security/include/CurveKeys.h"
+#include "../../../security/include/KeyStore.h"
+#include "../../../transport/include/Capability.h"
+#include "../../../transport/include/Poller.h"
+#include "../../../transport/include/Socket.h"
+#include "../include/CommonSettings.h"
+#include "../include/TextTable.h"
+
+namespace netcom::CliApplication {
+
+namespace {
+
+/*
+ * Get the lines of a text without its line ends.
+ */
+[[nodiscard]] std::vector<std::string> getTextLines(const std::string &text)
+{
+    // split at the line ends
+    std::vector<std::string> lines;
+    std::string::size_type lineStart = 0;
+    while (lineStart < text.size()) {
+        const std::string::size_type lineEnd = text.find('\n', lineStart);
+        if (lineEnd == std::string::npos) {
+            lines.push_back(text.substr(lineStart));
+            break;
+        }
+        lines.push_back(text.substr(lineStart, lineEnd - lineStart));
+        lineStart = lineEnd + 1;
+    }
+
+    // expose the lines
+    return lines;
+}
+
+/*
+ * Get the text in upper case.
+ */
+[[nodiscard]] std::string getUpperCaseText(const std::string &text)
+{
+    // convert the letters one by one
+    std::string upperCaseText = text;
+    std::transform(upperCaseText.cbegin(),
+                   upperCaseText.cend(),
+                   upperCaseText.begin(),
+                   [](const char character) {
+                       // convert one letter of the ASCII range
+                       return static_cast<char>(std::toupper(static_cast<uint8_t>(character)));
+                   });
+
+    // expose the text
+    return upperCaseText;
+}
+
+/*
+ * Get the control command that a text names, the text may be in lower case.
+ */
+[[nodiscard]] ControlMessages::ControlCommandType getControlCommandTypeWithText(
+    const std::string &commandText)
+{
+    // compare with the names of the commands
+    static const std::vector<ControlMessages::ControlCommandType> controlCommandTypes
+        = {ControlMessages::ControlCommandType::STATUS,
+           ControlMessages::ControlCommandType::STATISTICS,
+           ControlMessages::ControlCommandType::STOP};
+    const std::string upperCaseText = getUpperCaseText(commandText);
+    const std::vector<ControlMessages::ControlCommandType>::const_iterator iterator
+        = std::find_if(controlCommandTypes.cbegin(),
+                       controlCommandTypes.cend(),
+                       [&upperCaseText](
+                           const ControlMessages::ControlCommandType controlCommandType) {
+                           // compare with the name of the command
+                           return ControlMessages::getControlCommandTypeText(controlCommandType)
+                                  == upperCaseText;
+                       });
+
+    // a text that names no command gets the unknown command
+    if (iterator == controlCommandTypes.cend()) {
+        return ControlMessages::ControlCommandType::UNKNOWN;
+    }
+
+    // expose the command
+    return *iterator;
+}
+
+/*
+ * Get the count of a second, zero for a second without a count.
+ */
+[[nodiscard]] uint64_t getCountWithSecond(const std::map<uint64_t, uint64_t> &counts,
+                                          const uint64_t second)
+{
+    // the second must have a count
+    const std::map<uint64_t, uint64_t>::const_iterator iterator = counts.find(second);
+    if (iterator == counts.cend()) {
+        return 0;
+    }
+
+    // expose the count
+    return iterator->second;
+}
+
+/*
+ * Print the reason of a refused command line on the standard error.
+ */
+void printMisuse(const std::string &reason)
+{
+    // name the reason, the caller ends with the exit code of a wrong command line
+    Utils::printErrorLine("netcom_cli: " + reason);
+}
+
+} // namespace
+
+void addOptions(CommandLine::CommandLine &commandLine)
+{
+    // the command comes first, its arguments follow
+    static constexpr size_t minimumArgumentCount = 1;
+    static constexpr size_t maximumArgumentCount = 4;
+    commandLine.setArguments("COMMAND [ARGUMENT...]", minimumArgumentCount, maximumArgumentCount);
+
+    // options of keygen
+    commandLine.addTextOption("--directory",
+                              "DIR",
+                              "directory of the key files that keygen writes, it must exist",
+                              ".");
+    commandLine
+        .addTextOption("--name",
+                       "NAME",
+                       "name of the key pair that keygen writes, NAME.key and NAME.key_secret",
+                       "netcom");
+
+    // options of send
+    static constexpr uint64_t maximumCount = 100000;
+    static constexpr uint64_t maximumWait = 60000;
+    commandLine.addTextOption("--topic", "TOPIC", "topic of the publications of send pub", "cli");
+    commandLine.addNumberOption("--count", "N", "messages that send sends", 1, 1, maximumCount);
+    commandLine.addNumberOption("--wait",
+                                "MSEC",
+                                "time that send pub waits for the first subscription",
+                                static_cast<uint64_t>(Settings::REQUEST_TIMEOUT_MSEC.count()),
+                                0,
+                                maximumWait);
+
+    // options of ping and control
+    static constexpr uint64_t maximumAttemptCount = 100;
+    commandLine
+        .addNumberOption("--attempts", "N", "requests that ping sends", 3, 1, maximumAttemptCount);
+    commandLine.addNumberOption("--timeout",
+                                "MSEC",
+                                "time that ping and control wait for each answer",
+                                static_cast<uint64_t>(
+                                    CommonSettings::DEFAULT_CONTROL_TIMEOUT_MSEC.count()),
+                                1,
+                                maximumWait);
+
+    // options of listen
+    static constexpr uint64_t maximumLimitCount = 1000000;
+    static constexpr uint64_t maximumSeconds = 86400;
+    static constexpr uint64_t maximumDelay = 10000;
+    commandLine
+        .addNumberOption("--limit",
+                         "N",
+                         "publications after which listen ends, 0 listens until it is stopped",
+                         0,
+                         0,
+                         maximumLimitCount);
+    commandLine.addNumberOption("--seconds",
+                                "N",
+                                "seconds after which listen ends, 0 listens until it is stopped",
+                                0,
+                                0,
+                                maximumSeconds);
+    commandLine.addNumberOption("--delay",
+                                "MSEC",
+                                "pause of listen after every publication, a slow consumer",
+                                0,
+                                0,
+                                maximumDelay);
+    commandLine.addTextOption("--csv",
+                              "FILE",
+                              "file that listen writes with the counts of every second",
+                              "");
+
+    // option of dump
+    commandLine.addFlag("--envelope", "read the file of dump as an envelope and print its fields");
+
+    // the commands
+    commandLine.addNote("commands:");
+    commandLine.addNote("  capabilities                     print what the linked libzmq supports");
+    commandLine.addNote(
+        "  keygen                           write a CURVE key pair, print its public key");
+    commandLine.addNote("  ping ENDPOINT                    ask a control endpoint for its status");
+    commandLine.addNote(
+        "  control ENDPOINT COMMAND         send status, statistics or stop to a control endpoint");
+    commandLine.addNote(
+        "  send TYPE ENDPOINT TEXT          send heartbeat messages, TYPE is pub or push");
+    commandLine.addNote(
+        "  listen TYPE ENDPOINT [PREFIX]    print publications, TYPE is sub or pull");
+    commandLine.addNote("  dump FILE                        print a MessagePack file as text");
+}
+
+CliApplication::CliApplication(Context::Context &context, const Clock::Clock &clock)
+    : SubscriberHandler::SubscriberHandler()
+    , context(context)
+    , clock(clock)
+    , outputLines()
+    , receivedCount(0)
+    , missedCount(0)
+    , delay(std::chrono::milliseconds::zero())
+    , listenStartTime(std::chrono::milliseconds::zero())
+    , receivedPerSecond()
+    , missedPerSecond()
+{}
+
+CliApplication::~CliApplication() {}
+
+int CliApplication::run(const CommandLine::CommandLine &commandLine)
+{
+    // the first argument is the command, the rest are its arguments
+    const std::vector<std::string> &arguments = commandLine.getArguments();
+    if (arguments.empty()) {
+        printMisuse("a command is needed");
+        return CommonSettings::INVALID_COMMAND_LINE_EXIT_CODE;
+    }
+    const std::string &command = arguments.front();
+    const size_t argumentCount = arguments.size() - 1;
+
+    // capabilities takes no argument
+    if (command == "capabilities" && argumentCount == 0) {
+        return this->runCapabilities();
+    }
+
+    // keygen takes no argument
+    if (command == "keygen" && argumentCount == 0) {
+        return this->runKeygen(commandLine.getText("--directory"), commandLine.getText("--name"));
+    }
+
+    // ping takes the control endpoint
+    if (command == "ping" && argumentCount == 1) {
+        return this->runPing(arguments.at(1),
+                             commandLine.getNumber("--attempts"),
+                             std::chrono::milliseconds(commandLine.getNumber("--timeout")));
+    }
+
+    // control takes the control endpoint and the command
+    if (command == "control" && argumentCount == 2) {
+        return this->runControl(arguments.at(1),
+                                arguments.at(2),
+                                std::chrono::milliseconds(commandLine.getNumber("--timeout")));
+    }
+
+    // send takes the type, the endpoint and the text
+    if (command == "send" && argumentCount == 3) {
+        SendOptions sendOptions;
+        sendOptions.typeText = arguments.at(1);
+        sendOptions.endpoint = arguments.at(2);
+        sendOptions.text = arguments.at(3);
+        sendOptions.topic = commandLine.getText("--topic");
+        sendOptions.count = commandLine.getNumber("--count");
+        sendOptions.wait = std::chrono::milliseconds(commandLine.getNumber("--wait"));
+        return this->runSend(sendOptions);
+    }
+
+    // listen takes the type, the endpoint and an optional prefix
+    if (command == "listen" && (argumentCount == 2 || argumentCount == 3)) {
+        ListenOptions listenOptions;
+        listenOptions.typeText = arguments.at(1);
+        listenOptions.endpoint = arguments.at(2);
+        listenOptions.prefix = argumentCount == 3 ? arguments.at(3) : std::string();
+        listenOptions.limitCount = commandLine.getNumber("--limit");
+        listenOptions.seconds = commandLine.getNumber("--seconds");
+        listenOptions.delay = std::chrono::milliseconds(commandLine.getNumber("--delay"));
+        listenOptions.csvPath = commandLine.getText("--csv");
+        return this->runListen(listenOptions);
+    }
+
+    // dump takes the file
+    if (command == "dump" && argumentCount == 1) {
+        return this->runDump(arguments.at(1), commandLine.getFlag("--envelope"));
+    }
+
+    // any other command or argument count is a wrong command line
+    static const std::vector<std::pair<std::string, std::string>> commandUsages
+        = {{"capabilities", ""},
+           {"keygen", ""},
+           {"ping", "ENDPOINT"},
+           {"control", "ENDPOINT COMMAND"},
+           {"send", "TYPE ENDPOINT TEXT"},
+           {"listen", "TYPE ENDPOINT [PREFIX]"},
+           {"dump", "FILE"}};
+    const std::vector<std::pair<std::string, std::string>>::const_iterator commandUsage
+        = std::find_if(commandUsages.cbegin(),
+                       commandUsages.cend(),
+                       [&command](const std::pair<std::string, std::string> &usage) {
+                           // compare with the name of the command
+                           return usage.first == command;
+                       });
+    if (commandUsage == commandUsages.cend()) {
+        printMisuse("unknown command " + command);
+    } else {
+        printMisuse(
+            "the command " + command + " takes "
+            + (commandUsage->second.empty() ? std::string("no argument") : commandUsage->second));
+    }
+    Utils::printErrorLine(commandLine.getUsageText());
+    return CommonSettings::INVALID_COMMAND_LINE_EXIT_CODE;
+}
+
+int CliApplication::runCapabilities()
+{
+    // print the capability text of the linked libzmq
+    const Capability::CapabilityReport capabilityReport = Capability::getCapabilityReport();
+    this->addOutputLine(Capability::getCapabilityText(capabilityReport));
+
+    // command succeeded
+    return CommonSettings::SUCCEEDED_EXIT_CODE;
+}
+
+int CliApplication::runKeygen(const std::string &directory, const std::string &name)
+{
+    // generate the key pair
+    CurveKeyPair::CurveKeyPair curveKeyPair;
+    const CurveKeys::KeyStatusType generateStatusType = CurveKeys::generate(curveKeyPair);
+    if (generateStatusType != CurveKeys::KeyStatusType::VALID) {
+        const std::string warningMessage = "The key pair can not be generated: "
+                                           + std::string(
+                                               CurveKeys::fromKeyStatusType(generateStatusType));
+        Utils::logWarning(warningMessage);
+        return CommonSettings::FAILED_EXIT_CODE;
+    }
+
+    // store it in the directory, the directory must exist
+    const KeyStore::KeyStore keyStore(directory);
+    const CurveKeys::KeyStatusType saveStatusType = keyStore.saveKeyPair(name, curveKeyPair);
+    if (saveStatusType != CurveKeys::KeyStatusType::VALID) {
+        const std::string warningMessage = "The key pair " + name + " can not be stored in "
+                                           + directory + ": "
+                                           + std::string(
+                                               CurveKeys::fromKeyStatusType(saveStatusType))
+                                           + ", the directory must exist";
+        Utils::logWarning(warningMessage);
+        return CommonSettings::FAILED_EXIT_CODE;
+    }
+
+    // print the public key and the files, the secret key is never printed
+    this->addOutputLine("public key: " + curveKeyPair.publicKey);
+    this->addOutputLine("wrote " + keyStore.getPublicKeyPath(name));
+    this->addOutputLine("wrote " + keyStore.getSecretKeyPath(name));
+
+    // command succeeded
+    return CommonSettings::SUCCEEDED_EXIT_CODE;
+}
+
+int CliApplication::runPing(const std::string &endpoint,
+                            const uint64_t attemptCount,
+                            const std::chrono::milliseconds timeout)
+{
+    // the control client connects from this thread
+    ControlClient::ControlClient controlClient(this->context, this->clock, "cli ping");
+    if (controlClient.open(endpoint) != Definitions::SocketStatusType::CONNECTED) {
+        const std::string warningMessage = "The endpoint " + endpoint + " can not be connected";
+        Utils::logWarning(warningMessage);
+        return CommonSettings::FAILED_EXIT_CODE;
+    }
+
+    // ask for the status the attempt count of times
+    uint64_t answeredCount = 0;
+    uint64_t sentCount = 0;
+    while (sentCount < attemptCount && Utils::getRunning()) {
+        ControlMessages::ControlResponse controlResponse;
+        const std::chrono::milliseconds startTime = this->clock.getTime();
+        const Definitions::RequestStatusType requestStatusType
+            = controlClient.sendControlRequest(ControlMessages::ControlCommandType::STATUS,
+                                               controlResponse,
+                                               timeout);
+        ++sentCount;
+        if (requestStatusType == Definitions::RequestStatusType::ANSWERED) {
+            const std::chrono::milliseconds elapsedTime = this->clock.getTime() - startTime;
+            ++answeredCount;
+            this->addOutputLine("reply from " + endpoint + ": " + controlResponse.getStatusText()
+                                + " time=" + std::to_string(elapsedTime.count()) + " ms");
+            continue;
+        }
+        this->addOutputLine("no reply from " + endpoint + " within "
+                            + std::to_string(timeout.count()) + " ms: "
+                            + std::string(Definitions::fromRequestStatusType(requestStatusType)));
+    }
+
+    // print the summary
+    this->addOutputLine(std::to_string(sentCount) + " sent, " + std::to_string(answeredCount)
+                        + " answered");
+
+    // every request must be answered
+    return answeredCount == attemptCount ? CommonSettings::SUCCEEDED_EXIT_CODE
+                                         : CommonSettings::FAILED_EXIT_CODE;
+}
+
+int CliApplication::runControl(const std::string &endpoint,
+                               const std::string &commandText,
+                               const std::chrono::milliseconds timeout)
+{
+    // the command must be one of the three
+    const ControlMessages::ControlCommandType controlCommandType = getControlCommandTypeWithText(
+        commandText);
+    if (controlCommandType == ControlMessages::ControlCommandType::UNKNOWN) {
+        printMisuse("the control command " + commandText
+                    + " is unknown, use status, statistics or stop");
+        return CommonSettings::INVALID_COMMAND_LINE_EXIT_CODE;
+    }
+
+    // the control client connects from this thread
+    ControlClient::ControlClient controlClient(this->context, this->clock, "cli control");
+    if (controlClient.open(endpoint) != Definitions::SocketStatusType::CONNECTED) {
+        const std::string warningMessage = "The endpoint " + endpoint + " can not be connected";
+        Utils::logWarning(warningMessage);
+        return CommonSettings::FAILED_EXIT_CODE;
+    }
+
+    // send the request with bounded retries and an exponential backoff, the first attempt is attempt 0
+    RetryPolicy::RetryPolicy retryPolicy(static_cast<uint32_t>(this->clock.getTime().count()));
+    RetryReport::RetryReport retryReport;
+    retryReport.firstAttemptTime = this->clock.getTime();
+    retryReport.endpoints.push_back(endpoint);
+    ControlMessages::ControlResponse controlResponse;
+    Definitions::RequestStatusType requestStatusType = Definitions::RequestStatusType::UNKNOWN;
+    uint32_t attempt = 0;
+    while (Utils::getRunning()) {
+        requestStatusType = controlClient.sendControlRequest(controlCommandType,
+                                                             controlResponse,
+                                                             timeout);
+        ++retryReport.attemptCount;
+        retryReport.lastAttemptTime = this->clock.getTime();
+        if (requestStatusType == Definitions::RequestStatusType::ANSWERED
+            || retryPolicy.getExhausted(attempt)) {
+            break;
+        }
+
+        // wait before the next attempt
+        std::this_thread::sleep_for(retryPolicy.getDelay(attempt));
+        ++attempt;
+    }
+
+    // an unanswered request ends with one report
+    if (requestStatusType != Definitions::RequestStatusType::ANSWERED) {
+        retryReport.waitedTime = this->clock.getTime() - retryReport.firstAttemptTime;
+        retryReport.lastRequestStatusType = requestStatusType
+                                                    == Definitions::RequestStatusType::TIMED_OUT
+                                                ? Definitions::RequestStatusType::EXHAUSTED
+                                                : requestStatusType;
+        Utils::logWarning(RetryReport::getRetryReportText(retryReport));
+        return CommonSettings::FAILED_EXIT_CODE;
+    }
+
+    // print the answer with its counters as a table
+    this->addOutputLine(std::string(ControlMessages::getControlCommandTypeText(controlCommandType))
+                        + ": " + controlResponse.getStatusText());
+    const std::vector<ControlMessages::ControlStatistic> &controlStatistics
+        = controlResponse.getControlStatistics();
+    if (!controlStatistics.empty()) {
+        TextTable::TextTable textTable;
+        [[maybe_unused]] const bool counterAdded
+            = textTable.addColumn("counter", TextTable::AlignmentType::LEFT);
+        [[maybe_unused]] const bool valueAdded
+            = textTable.addColumn("value", TextTable::AlignmentType::RIGHT);
+        std::for_each(controlStatistics.cbegin(),
+                      controlStatistics.cend(),
+                      [&textTable](const ControlMessages::ControlStatistic &controlStatistic) {
+                          // add a row for the counter
+                          [[maybe_unused]] const bool rowAdded = textTable.addRow(
+                              {controlStatistic.name, std::to_string(controlStatistic.value)});
+                      });
+        const std::vector<std::string> tableLines = textTable.getLines();
+        std::for_each(tableLines.cbegin(), tableLines.cend(), [this](const std::string &line) {
+            // print the line of the table
+            this->addOutputLine(line);
+        });
+    }
+
+    // command succeeded
+    return CommonSettings::SUCCEEDED_EXIT_CODE;
+}
+
+int CliApplication::runSend(const SendOptions &sendOptions)
+{
+    // the type must be pub or push
+    const bool publishing = sendOptions.typeText == "pub";
+    if (!publishing && sendOptions.typeText != "push") {
+        printMisuse("the send type " + sendOptions.typeText + " is unknown, use pub or push");
+        return CommonSettings::INVALID_COMMAND_LINE_EXIT_CODE;
+    }
+
+    // a pusher connects and sends
+    if (!publishing) {
+        Socket::Socket socket(this->context, Definitions::SocketType::PUSH, "cli pusher");
+        if (socket.open() != Definitions::SocketStatusType::OPENED
+            || socket.connect(sendOptions.endpoint) != Definitions::SocketStatusType::CONNECTED) {
+            const std::string warningMessage = "The endpoint " + sendOptions.endpoint
+                                               + " can not be connected";
+            Utils::logWarning(warningMessage);
+            return CommonSettings::FAILED_EXIT_CODE;
+        }
+        for (uint64_t counter = 1; counter <= sendOptions.count; ++counter) {
+            // the envelope carries the counter as its request id and a heartbeat as its body
+            const ControlMessages::HeartbeatMessage heartbeatMessage(sendOptions.text, counter);
+            const Envelope::Envelope envelope(Definitions::fromMessageType(
+                                                  Definitions::MessageType::HEARTBEAT),
+                                              counter,
+                                              this->clock.getWallTime(),
+                                              heartbeatMessage.getBytes());
+            std::vector<zmq::message_t> frames;
+            frames.emplace_back(envelope.getBytes().data(), envelope.getBytes().size());
+            if (socket.send(frames, true) != Definitions::SocketStatusType::SENT) {
+                const std::string warningMessage = "Message " + std::to_string(counter)
+                                                   + " can not be queued for "
+                                                   + sendOptions.endpoint;
+                Utils::logWarning(warningMessage);
+                return CommonSettings::FAILED_EXIT_CODE;
+            }
+        }
+        this->addOutputLine("sent " + std::to_string(sendOptions.count) + " messages to "
+                            + sendOptions.endpoint);
+        return CommonSettings::SUCCEEDED_EXIT_CODE;
+    }
+
+    // a publisher binds an XPUB socket, so it sees the subscriptions
+    Publisher::Publisher publisher(this->context,
+                                   this->clock,
+                                   "cli publisher",
+                                   Definitions::SocketType::XPUB,
+                                   false);
+    if (publisher.open(sendOptions.endpoint) != Definitions::SocketStatusType::BOUND) {
+        const std::string warningMessage = "The endpoint " + sendOptions.endpoint
+                                           + " can not be bound";
+        Utils::logWarning(warningMessage);
+        return CommonSettings::FAILED_EXIT_CODE;
+    }
+    this->addOutputLine("Started Publisher on " + publisher.getEndpoint());
+
+    // wait for the first subscription, a message to nobody is lost
+    Poller::Poller poller;
+    const size_t publisherIndex = poller.add(publisher.getSocket(), Poller::PollEventType::READABLE);
+    const std::chrono::milliseconds endTime = this->clock.getTime() + sendOptions.wait;
+    while (sendOptions.wait > std::chrono::milliseconds::zero() && Utils::getRunning()
+           && publisher.getSubscriptionCount() == 0 && this->clock.getTime() < endTime) {
+        // receive the subscription messages for one poll period
+        [[maybe_unused]] const Poller::PollStatusType pollStatusType = poller.poll(
+            std::min(Settings::POLL_PERIOD_MSEC, endTime - this->clock.getTime()));
+        if (!poller.getReadable(publisherIndex)) {
+            continue;
+        }
+        std::vector<zmq::message_t> frames;
+        if (publisher.getSocket().receive(frames, true) == Definitions::SocketStatusType::RECEIVED) {
+            publisher.onReceivedMessage(frames);
+        }
+    }
+    if (sendOptions.wait > std::chrono::milliseconds::zero()
+        && publisher.getSubscriptionCount() == 0) {
+        const std::string warningMessage = "No subscription arrived within "
+                                           + std::to_string(sendOptions.wait.count())
+                                           + " ms, nothing was sent";
+        Utils::logWarning(warningMessage);
+        return CommonSettings::FAILED_EXIT_CODE;
+    }
+
+    // publish the heartbeats
+    for (uint64_t counter = 1; counter <= sendOptions.count; ++counter) {
+        const ControlMessages::HeartbeatMessage heartbeatMessage(sendOptions.text, counter);
+        if (publisher.publish(sendOptions.topic,
+                              Definitions::fromMessageType(Definitions::MessageType::HEARTBEAT),
+                              heartbeatMessage.getBytes())
+            != Definitions::SocketStatusType::SENT) {
+            const std::string warningMessage = "Publication " + std::to_string(counter)
+                                               + " can not be sent";
+            Utils::logWarning(warningMessage);
+            return CommonSettings::FAILED_EXIT_CODE;
+        }
+    }
+    this->addOutputLine("sent " + std::to_string(sendOptions.count) + " publications of "
+                        + sendOptions.topic + " to "
+                        + std::to_string(publisher.getSubscriptionCount()) + " subscriptions");
+
+    // command succeeded
+    return CommonSettings::SUCCEEDED_EXIT_CODE;
+}
+
+int CliApplication::runListen(const ListenOptions &listenOptions)
+{
+    // the type must be sub or pull
+    const bool subscribing = listenOptions.typeText == "sub";
+    if (!subscribing && listenOptions.typeText != "pull") {
+        printMisuse("the listen type " + listenOptions.typeText + " is unknown, use sub or pull");
+        return CommonSettings::INVALID_COMMAND_LINE_EXIT_CODE;
+    }
+
+    // start counting
+    this->receivedCount = 0;
+    this->missedCount = 0;
+    this->receivedPerSecond.clear();
+    this->missedPerSecond.clear();
+    this->delay = listenOptions.delay;
+
+    // the file of the counts must be writable before the listener runs
+    if (!listenOptions.csvPath.empty() && !this->writeCsv(listenOptions.csvPath)) {
+        return CommonSettings::FAILED_EXIT_CODE;
+    }
+
+    // a subscriber connects and a puller binds
+    Subscriber::Subscriber subscriber(this->context, *this, "cli subscriber", false);
+    Socket::Socket pullSocket(this->context, Definitions::SocketType::PULL, "cli puller");
+    Socket::Socket *socket = &pullSocket;
+    if (subscribing) {
+        if (subscriber.open(listenOptions.endpoint) != Definitions::SocketStatusType::CONNECTED
+            || subscriber.subscribe(listenOptions.prefix) != Definitions::SocketStatusType::OPENED) {
+            const std::string warningMessage = "The endpoint " + listenOptions.endpoint
+                                               + " can not be connected";
+            Utils::logWarning(warningMessage);
+            return CommonSettings::FAILED_EXIT_CODE;
+        }
+        socket = &subscriber.getSocket();
+        this->addOutputLine("Started Subscriber on " + listenOptions.endpoint);
+    } else {
+        if (pullSocket.open() != Definitions::SocketStatusType::OPENED
+            || pullSocket.bind(listenOptions.endpoint) != Definitions::SocketStatusType::BOUND) {
+            const std::string warningMessage = "The endpoint " + listenOptions.endpoint
+                                               + " can not be bound";
+            Utils::logWarning(warningMessage);
+            return CommonSettings::FAILED_EXIT_CODE;
+        }
+        this->addOutputLine("Started Puller on " + pullSocket.getLastEndpoint());
+    }
+
+    // receive until the limit, the time or a stop
+    Poller::Poller poller;
+    const size_t socketIndex = poller.add(*socket, Poller::PollEventType::READABLE);
+    this->listenStartTime = this->clock.getTime();
+    const std::chrono::milliseconds listenTime = std::chrono::seconds(listenOptions.seconds);
+    while (Utils::getRunning()
+           && (listenOptions.limitCount == 0 || this->receivedCount < listenOptions.limitCount)
+           && (listenOptions.seconds == 0
+               || this->clock.getTime() - this->listenStartTime < listenTime)) {
+        // wait for a message for one poll period
+        [[maybe_unused]] const Poller::PollStatusType pollStatusType = poller.poll(
+            Settings::POLL_PERIOD_MSEC);
+        if (!poller.getReadable(socketIndex)) {
+            continue;
+        }
+
+        // hand the waiting messages over
+        std::vector<zmq::message_t> frames;
+        while (socket->receive(frames, true) == Definitions::SocketStatusType::RECEIVED) {
+            if (subscribing) {
+                [[maybe_unused]] const Definitions::MessageStatusType messageStatusType
+                    = subscriber.onReceivedMessage(frames);
+                continue;
+            }
+
+            // a pushed message is one envelope
+            Envelope::Envelope envelope;
+            const Definitions::MessageStatusType messageStatusType
+                = frames.size() == 1 ? Envelope::readEnvelope(frames.at(0).data<uint8_t>(),
+                                                              frames.at(0).size(),
+                                                              envelope)
+                                     : Definitions::MessageStatusType::MALFORMED_PAYLOAD;
+            if (messageStatusType != Definitions::MessageStatusType::DECODED) {
+                const std::string warningMessage = "A message was dropped: "
+                                                   + std::string(
+                                                       Definitions::getMessageStatusTypeText(
+                                                           messageStatusType));
+                Utils::logWarning(warningMessage);
+                continue;
+            }
+            this->addReceived(std::string(), envelope);
+        }
+    }
+
+    // print the summary and write the counts of every second
+    this->addOutputLine("received " + std::to_string(this->receivedCount) + ", missed "
+                        + std::to_string(this->missedCount));
+    if (!listenOptions.csvPath.empty() && !this->writeCsv(listenOptions.csvPath)) {
+        return CommonSettings::FAILED_EXIT_CODE;
+    }
+
+    // command succeeded
+    return CommonSettings::SUCCEEDED_EXIT_CODE;
+}
+
+int CliApplication::runDump(const std::string &path, const bool envelopeWanted)
+{
+    // read the file, never more than a message of this build holds
+    std::ifstream stream(path, std::ios::in | std::ios::binary);
+    if (!stream.is_open()) {
+        const std::string warningMessage = "The file " + path + " can not be read";
+        Utils::logWarning(warningMessage);
+        return CommonSettings::FAILED_EXIT_CODE;
+    }
+    std::vector<char> characters(Settings::MaximumMessageSize + 1);
+    stream.read(characters.data(), static_cast<std::streamsize>(characters.size()));
+    const size_t readSize = static_cast<size_t>(stream.gcount());
+    const std::vector<uint8_t> bytes(characters.cbegin(),
+                                     characters.cbegin() + static_cast<std::ptrdiff_t>(readSize));
+
+    // an envelope is printed with its fields
+    if (envelopeWanted) {
+        Envelope::Envelope envelope;
+        const Definitions::MessageStatusType messageStatusType
+            = Envelope::readEnvelope(bytes.data(), bytes.size(), envelope);
+        if (messageStatusType != Definitions::MessageStatusType::DECODED) {
+            this->addOutputLine(
+                std::string(Definitions::getMessageStatusTypeText(messageStatusType)));
+            return CommonSettings::FAILED_EXIT_CODE;
+        }
+        this->addEnvelopeLines(std::string(), envelope);
+        return CommonSettings::SUCCEEDED_EXIT_CODE;
+    }
+
+    // any other file is printed as the text of one MessagePack object
+    std::string text;
+    const Definitions::MessageStatusType messageStatusType
+        = MessageInspector::getMessageText(bytes.data(), bytes.size(), text);
+    if (messageStatusType != Definitions::MessageStatusType::DECODED) {
+        this->addOutputLine(std::string(Definitions::getMessageStatusTypeText(messageStatusType)));
+        return CommonSettings::FAILED_EXIT_CODE;
+    }
+    const std::vector<std::string> lines = getTextLines(text);
+    std::for_each(lines.cbegin(), lines.cend(), [this](const std::string &line) {
+        // print the line of the text
+        this->addOutputLine(line);
+    });
+
+    // command succeeded
+    return CommonSettings::SUCCEEDED_EXIT_CODE;
+}
+
+void CliApplication::onReceivedPublication(const std::string &topic,
+                                           const Envelope::Envelope &envelope)
+{
+    // count and print the publication
+    this->addReceived(topic, envelope);
+
+    // a slow consumer pauses after every publication
+    if (this->delay > std::chrono::milliseconds::zero()) {
+        std::this_thread::sleep_for(this->delay);
+    }
+}
+
+void CliApplication::onReceivedGap(const std::string &topic,
+                                   const uint64_t firstMissing,
+                                   const uint64_t lastMissing)
+{
+    // count the missing publications at the second of the run
+    const uint64_t second = static_cast<uint64_t>(
+        (this->clock.getTime() - this->listenStartTime).count() / 1000);
+    const uint64_t missingCount = lastMissing - firstMissing + 1;
+    this->missedCount += missingCount;
+    this->missedPerSecond[second] += missingCount;
+
+    // print the gap
+    this->addOutputLine("gap topic=" + topic + " first=" + std::to_string(firstMissing)
+                        + " last=" + std::to_string(lastMissing));
+}
+
+const std::vector<std::string> &CliApplication::getOutputLines() const
+{
+    // expose the lines
+    return this->outputLines;
+}
+
+uint64_t CliApplication::getReceivedCount() const
+{
+    // expose the counter
+    return this->receivedCount;
+}
+
+uint64_t CliApplication::getMissedCount() const
+{
+    // expose the counter
+    return this->missedCount;
+}
+
+void CliApplication::addOutputLine(const std::string &line)
+{
+    // keep the line and print it
+    this->outputLines.push_back(line);
+    Utils::printLine(line);
+}
+
+void CliApplication::addEnvelopeLines(const std::string &prefix, const Envelope::Envelope &envelope)
+{
+    // print the fields of the envelope
+    this->addOutputLine(prefix + "version=" + std::to_string(envelope.getVersion()) + " type="
+                        + std::string(Definitions::getMessageTypeText(
+                            Definitions::toMessageType(envelope.getMessageType())))
+                        + " request=" + std::to_string(envelope.getRequestId())
+                        + " sent=" + std::to_string(envelope.getSentTime().count())
+                        + " bytes=" + std::to_string(envelope.getBody().size()));
+
+    // print the body as the text of its MessagePack object
+    std::string text;
+    const Definitions::MessageStatusType messageStatusType
+        = MessageInspector::getMessageText(envelope.getBody().data(),
+                                           envelope.getBody().size(),
+                                           text);
+    if (messageStatusType != Definitions::MessageStatusType::DECODED) {
+        this->addOutputLine(
+            "  body " + std::string(Definitions::getMessageStatusTypeText(messageStatusType)));
+        return;
+    }
+    const std::vector<std::string> lines = getTextLines(text);
+    std::for_each(lines.cbegin(), lines.cend(), [this](const std::string &line) {
+        // print the line of the body
+        this->addOutputLine("  " + line);
+    });
+}
+
+void CliApplication::addReceived(const std::string &topic, const Envelope::Envelope &envelope)
+{
+    // count the publication at the second of the run
+    const uint64_t second = static_cast<uint64_t>(
+        (this->clock.getTime() - this->listenStartTime).count() / 1000);
+    ++this->receivedCount;
+    ++this->receivedPerSecond[second];
+
+    // print the publication with its topic
+    this->addEnvelopeLines(topic.empty() ? std::string() : "topic=" + topic + " ", envelope);
+}
+
+bool CliApplication::writeCsv(const std::string &path) const
+{
+    // open the file
+    std::ofstream stream(path, std::ios::out | std::ios::trunc);
+    if (!stream.is_open()) {
+        const std::string warningMessage = "The file " + path + " can not be written";
+        Utils::logWarning(warningMessage);
+        return false;
+    }
+
+    // write one line per second from the first to the last second that counted something
+    stream << "second,received,missed\n";
+    uint64_t lastSecond = 0;
+    if (!this->receivedPerSecond.empty()) {
+        lastSecond = this->receivedPerSecond.crbegin()->first;
+    }
+    if (!this->missedPerSecond.empty()) {
+        lastSecond = std::max(lastSecond, this->missedPerSecond.crbegin()->first);
+    }
+    const bool counted = !this->receivedPerSecond.empty() || !this->missedPerSecond.empty();
+    for (uint64_t second = 0; counted && second <= lastSecond; ++second) {
+        stream << second << "," << getCountWithSecond(this->receivedPerSecond, second) << ","
+               << getCountWithSecond(this->missedPerSecond, second) << "\n";
+    }
+
+    // every buffered byte must reach the file
+    stream.close();
+    if (stream.fail()) {
+        const std::string warningMessage = "The file " + path + " can not be written";
+        Utils::logWarning(warningMessage);
+        return false;
+    }
+
+    // file written successfully
+    return true;
+}
+
+} // namespace netcom::CliApplication
