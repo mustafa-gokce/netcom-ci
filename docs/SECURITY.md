@@ -269,3 +269,49 @@ read before any of it counts, so a reload that fails keeps the policy that was l
   a trusted network, and a quota keyed by the routing id does not stop a client that changes its routing id.
 - Revoking a key: remove its line and its `.key` file and restart the broker. ZAP decides at the handshake, so only a
   restart ends the open connections of the revoked key.
+
+## 7. The fleet case study
+
+The fleet of lecture L092 runs every device under its own CURVE key. `FleetSecurity` turns one allow-list file into the
+`AccessPolicy` of the `ZapHandler` and the `TopicAccessTable` of the proxy, and `netcom_fleet_admin` enrols, rotates
+and revokes the keys. The grammar of the file is in `docs/FLEETSCOPE.md` section 9.
+
+| Line | ZAP domains of its key | Topics |
+|---|---|---|
+| `device NAME KEY` | `fleet-devices`, `fleet-live`, `fleet-rollout` | publishes its own prefix `siteN.devNNNN.` only, subscribes to `rollout.siteN` of its site only |
+| `gateway NAME KEY PREFIX...` | `fleet-devices` | publishes its prefixes |
+| `consumer NAME dashboard\|analytics KEY [PREFIX...]` | `fleet-live` | subscribes to its prefixes, `""` is every topic |
+| `consumer NAME alerter KEY [PREFIX...]` | `fleet-alerter` | subscribes to its prefixes |
+| `consumer NAME recorder KEY` | `fleet-recorder` | pulls the durable batches |
+
+- The name of a line is the ZAP User-Id of its key. A device name is the key name with `.` in the place of `_`, so
+  `site1.dev0042` holds the key files `site1_dev0042.key` and `site1_dev0042.key_secret`.
+- One key belongs to one line, one name to one kind and class. A key on two lines, a key that is not valid Z85, an
+  unknown class or a device name of the wrong form refuses the whole file, and the last good configuration stays. A file
+  above `MAXIMUM_ALLOW_LIST_SIZE` is refused before it is parsed. A refused text is reported once, and again only when
+  the file changes.
+- `netcom_fleet_admin enrol DEVICE` needs the public key of the proxy, `netcom_cli keygen --name fleet-proxy` in the
+  key directory. It writes the key pair of the device first and the allow-list line after it, so the file never names
+  a key whose files are missing. The printed record holds the device, the key name, the public keys of the device and
+  of the proxy, the proxy endpoint and the time; the secret file goes to the device by the deploy path, never in the
+  record or a log.
+- A rotation enrols the device again. Its second line keeps the old key valid until `revoke DEVICE --public-key OLD`
+  removes it. `revoke DEVICE` removes every line of the device and keeps the other lines byte for byte.
+- Every rewrite of the file writes `FILE.tmp` and renames it over the file with `std::rename`, so a reader sees the old
+  or the new text and never a half. Windows does not rename over an existing file, so there the old file is removed
+  first; a crash between the two steps leaves the whole new text in `FILE.tmp`.
+- The proxy and the admin check the file every `ALLOW_LIST_RELOAD_PERIOD_MSEC` and hand a changed policy to
+  `reloadAccessPolicy()`. A revoked key fails its next handshake, `tests/test_FleetSecurity.cpp` proves it with real
+  CURVE sockets. Its open connection to the proxy loses its topics with the next table. Its open connection to the
+  rollout ROUTER stays until it closes: the image is not secret, and the User-Id check below still binds it to its own
+  device.
+- The rollout server compares the User-Id of every status and chunk request with the device that the request names. A
+  device can not fetch, report or fail for another one; such a request is refused with `MALFORMED_PAYLOAD`, logged and
+  counted as stale.
+- The key pair `fleet-proxy` is the server key of the proxy and of the secured rollout ROUTER, and the client key with
+  which the legacy gateway and the rollout announcements publish into the ingest XSUB. A secured fleet gives it a line
+  such as `gateway fleet-proxy KEY rollout. site9.`, with the prefixes of its legacy sites.
+- The legacy gateway speaks plain TCP and has no mechanism of its own. Its STREAM endpoint belongs on a private
+  interface or behind a VPN. Its limits are its defence: one device per connection, a frame rate, an idle timeout, a
+  frame and buffer size and a connection count, see `docs/FLEETSCOPE.md` section 5. Its samples carry `CLOCK_UNSYNCED`
+  and the gateway line limits the topics that it may publish.
