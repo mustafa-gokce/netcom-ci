@@ -16,6 +16,7 @@
 #include "../apps/fleet/include/FleetSettings.h"
 #include "../apps/fleet/include/IngestProxy.h"
 #include "../apps/fleet/include/TopicAccessTable.h"
+#include "../core/include/Settings.h"
 #include "../message/include/Envelope.h"
 #include "../security/include/AccessPolicy.h"
 #include "../security/include/CurveKeyPair.h"
@@ -816,6 +817,12 @@ TEST_CASE_METHOD(TestIngestProxy,
                  "A publish outside the prefix of its User-Id is dropped and counted",
                  "[IngestProxy][testForgedTopic]")
 {
+    // a ZAP request has more frames than the small-limit build lets a socket receive
+    static constexpr size_t zapRequestFrameCount = 7;
+    if (Settings::MaximumFrameCount < zapRequestFrameCount) {
+        SKIP("The maximum frame count of this build is below the frames of a ZAP request");
+    }
+
     // a device of the first site and a dashboard of that site, each with its own key
     REQUIRE(CurveKeys::generate(proxyKeys) == CurveKeys::KeyStatusType::VALID);
     CurveKeyPair::CurveKeyPair deviceKeys;
@@ -874,6 +881,12 @@ TEST_CASE_METHOD(TestIngestProxy,
                  "A subscription outside its User-Id prefixes is not applied, not forwarded",
                  "[IngestProxy][testForeignSubscription]")
 {
+    // a ZAP request has more frames than the small-limit build lets a socket receive
+    static constexpr size_t zapRequestFrameCount = 7;
+    if (Settings::MaximumFrameCount < zapRequestFrameCount) {
+        SKIP("The maximum frame count of this build is below the frames of a ZAP request");
+    }
+
     // a gateway of both sites, a dashboard of each site
     REQUIRE(CurveKeys::generate(proxyKeys) == CurveKeys::KeyStatusType::VALID);
     CurveKeyPair::CurveKeyPair gatewayKeys;
@@ -998,6 +1011,12 @@ TEST_CASE_METHOD(TestIngestProxy,
                  "A revoked device loses its rights on its open connection with the next table",
                  "[IngestProxy][testRevokedConnection]")
 {
+    // a ZAP request has more frames than the small-limit build lets a socket receive
+    static constexpr size_t zapRequestFrameCount = 7;
+    if (Settings::MaximumFrameCount < zapRequestFrameCount) {
+        SKIP("The maximum frame count of this build is below the frames of a ZAP request");
+    }
+
     // a device and a dashboard of the first site
     REQUIRE(CurveKeys::generate(proxyKeys) == CurveKeys::KeyStatusType::VALID);
     CurveKeyPair::CurveKeyPair deviceKeys;
