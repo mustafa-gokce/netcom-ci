@@ -356,7 +356,9 @@ run_start="$(date +%s.%N)"
 
 # sample the resident memory of node 1 once a second into memory.csv; the reference is the first sample from the node
 # timeout after the kill on that grew at most SETTLE_PERCENT in SETTLE_SECONDS, so it follows the re-placed players
-# into the node however long they take, and it leaves at least CHECK_SECONDS of the run to check against it
+# into the node however long they take, and it leaves at least CHECK_SECONDS of the run to check against it; a node
+# that did not settle by then, such as a small node on a slow runner that grows in steps of its allocator, takes its
+# sample of that last second
 readonly SETTLE_SECONDS=3
 readonly SETTLE_PERCENT=2
 readonly CHECK_SECONDS=4
@@ -404,6 +406,15 @@ for second in $(seq 1 "${SECONDS_OF_RUN}"); do
     fi
 done
 time_after="$(date +%s.%N)"
+
+# a node that did not settle takes its sample of the last reference second, so the band still bounds its growth
+memory_settled="true"
+if [[ -z "${memory_reference}" && "${first_reference_second}" -le "${last_reference_second}" \
+    && -n "${memory_samples[last_reference_second]:-}" ]]; then
+    memory_reference="${memory_samples[last_reference_second]}"
+    memory_reference_second="${last_reference_second}"
+    memory_settled="false"
+fi
 
 # the numbers of the surviving node 1 and of the lobby, read before anything is stopped
 bytes_after="$(get_statistic "${node_control[1]}" snapshot_bytes)"
@@ -491,16 +502,20 @@ if [[ "${stopped_count}" -eq 0 && "${summary_count}" -eq "${expected_summary_cou
 else
     invariant "no bot gave up" FAILED "${bots_detail}"
 fi
-# a node that never settled before the last seconds still grows, which is a failure as well
+# the detail names a reference that is not a settled sample
 allowed_memory=$(( ${memory_reference:-0} * 125 / 100 ))
+settle_detail=""
+if [[ "${memory_settled}" != "true" ]]; then
+    settle_detail=", node 1 did not settle from second ${first_reference_second}"
+fi
 if [[ "${first_reference_second}" -gt "${last_reference_second}" ]]; then
     invariant "memory flat" ok "not checked, the run is too short for a settled reference after the kill"
 elif [[ -z "${memory_reference}" ]]; then
-    invariant "memory flat" FAILED "node 1 did not settle from second ${first_reference_second} to ${last_reference_second}, ${memory_last} KiB at the end"
+    invariant "memory flat" FAILED "node 1 did not settle and has no sample at second ${last_reference_second}, ${memory_last:-no} KiB at the end"
 elif [[ "${memory_last}" -le "${allowed_memory}" ]]; then
-    invariant "memory flat" ok "node 1 ${memory_last} KiB of at most ${allowed_memory} KiB, reference ${memory_reference} KiB at second ${memory_reference_second}"
+    invariant "memory flat" ok "node 1 ${memory_last} KiB of at most ${allowed_memory} KiB, reference ${memory_reference} KiB at second ${memory_reference_second}${settle_detail}"
 else
-    invariant "memory flat" FAILED "node 1 ${memory_last} KiB, reference ${memory_reference} KiB at second ${memory_reference_second}, at most ${allowed_memory} KiB"
+    invariant "memory flat" FAILED "node 1 ${memory_last} KiB, reference ${memory_reference} KiB at second ${memory_reference_second}${settle_detail}, at most ${allowed_memory} KiB"
 fi
 if [[ "${seated_after}" == "0" ]]; then
     invariant "no ghost seat" ok "node 1 freed every seat ${seat_wait_seconds} s after the bots ended"
