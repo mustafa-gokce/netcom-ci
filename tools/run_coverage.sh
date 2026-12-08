@@ -28,7 +28,6 @@ readonly LLVM_PROFDATA="${LLVM_PROFDATA:-llvm-profdata}"
 readonly LLVM_COV="${LLVM_COV:-llvm-cov}"
 readonly COVERAGE_FLAGS="-fprofile-instr-generate -fcoverage-mapping"
 readonly IGNORED_FILES='/dep/|/tests/|/fuzz/|/examples/|/build[^/]*/'
-
 readonly JOBS="${JOBS:-${CMAKE_BUILD_PARALLEL_LEVEL:-$(nproc)}}"
 
 # print the usage text
