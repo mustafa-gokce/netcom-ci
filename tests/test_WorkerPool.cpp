@@ -21,10 +21,13 @@
 #include "../message/include/Envelope.h"
 #include "../patterns/include/WorkerPool.h"
 #include "../patterns/include/WorkerSelector.h"
+#include "../security/include/CurveKeyPair.h"
+#include "../security/include/CurveKeys.h"
 #include "../tests/MockClock.h"
 #include "../tests/TestSupport.h"
 #include "../transport/include/Context.h"
 #include "../transport/include/Socket.h"
+#include "../transport/include/SocketOptions.h"
 
 using namespace std::chrono_literals;
 using namespace netcom;
@@ -255,10 +258,12 @@ public:
     /*
      * Create a pool without starting it, the pool before it stops first.
      */
-    void createPool(const std::string &poolName,
-                    const size_t workerCount,
-                    const WorkerSelector::SelectionStrategyType selectionStrategyType,
-                    const std::string &frontendEndpoint)
+    void createPool(
+        const std::string &poolName,
+        const size_t workerCount,
+        const WorkerSelector::SelectionStrategyType selectionStrategyType,
+        const std::string &frontendEndpoint,
+        const SocketOptions::SocketOptions &frontendOptions = SocketOptions::SocketOptions())
     {
         // the pool before this one stops first
         this->workerPool.reset(nullptr);
@@ -271,7 +276,8 @@ public:
                                                           frontendEndpoint,
                                                           workerCount,
                                                           selectionStrategyType,
-                                                          TestSeed));
+                                                          TestSeed,
+                                                          frontendOptions));
     }
 
     /*
@@ -992,4 +998,46 @@ TEST_CASE_METHOD(TestWorkerPool,
             == Definitions::MessageStatusType::DECODED);
     REQUIRE_FALSE(getErrorStatus(response) == Definitions::MessageStatusType::UNKNOWN);
     REQUIRE(serverHandler.getArrivedCount() == static_cast<size_t>(2));
+}
+
+TEST_CASE_METHOD(TestWorkerPool,
+                 "Pool opens its frontend with the socket options of its owner",
+                 "[WorkerPool][testFrontendOptions]")
+{
+    // the frontend is a CURVE server, a client without the server key would fail its handshake
+    CurveKeyPair::CurveKeyPair serverPair;
+    CurveKeyPair::CurveKeyPair clientPair;
+    REQUIRE(CurveKeys::generate(serverPair) == CurveKeys::KeyStatusType::VALID);
+    REQUIRE(CurveKeys::generate(clientPair) == CurveKeys::KeyStatusType::VALID);
+    SocketOptions::SocketOptions frontendOptions;
+    frontendOptions.mechanismType = Definitions::MechanismType::CURVE;
+    frontendOptions.curveServer = true;
+    frontendOptions.curveSecretKey = serverPair.secretKey;
+    serverHandler.setMode(PoolHandlerModeType::ECHO);
+    createPool("curve",
+               2,
+               WorkerSelector::SelectionStrategyType::ROUND_ROBIN,
+               TestSupport::getWildcardEndpoint(),
+               frontendOptions);
+    REQUIRE(workerPool->start());
+
+    // a CURVE client that pins the server key gets its answer through a worker
+    SocketOptions::SocketOptions clientOptions;
+    clientOptions.mechanismType = Definitions::MechanismType::CURVE;
+    clientOptions.curvePublicKey = clientPair.publicKey;
+    clientOptions.curveSecretKey = clientPair.secretKey;
+    clientOptions.curveServerKey = serverPair.publicKey;
+    Socket::Socket client(*context, Definitions::SocketType::DEALER, "client");
+    REQUIRE(client.open(clientOptions) == Definitions::SocketStatusType::OPENED);
+    REQUIRE(client.connect(workerPool->getFrontendEndpoint())
+            == Definitions::SocketStatusType::CONNECTED);
+    sendRequest(client, 7, std::vector<uint8_t>({0x2A}));
+    Envelope::Envelope response;
+    REQUIRE(receiveEnvelope(client, response));
+    REQUIRE(response.getRequestId() == static_cast<uint64_t>(7));
+    REQUIRE(response.getBody() == std::vector<uint8_t>({0x2A}));
+    REQUIRE(getAnsweredSum() == static_cast<uint64_t>(1));
+
+    // close the client before the pool and the context
+    client.close();
 }
