@@ -70,7 +70,7 @@ public:
     /*
      * Replay every remaining tick and get the result, false for a malformed record.
      */
-    [[nodiscard]] bool play(ReplayResult &replayResult);
+    [[nodiscard]] bool play(ReplayResult &playedResult);
 
 public:
     /*

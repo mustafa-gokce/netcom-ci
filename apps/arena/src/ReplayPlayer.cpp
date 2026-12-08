@@ -116,7 +116,7 @@ bool ReplayPlayer::stepTick()
     return tickRun;
 }
 
-bool ReplayPlayer::play(ReplayResult &replayResult)
+bool ReplayPlayer::play(ReplayResult &playedResult)
 {
     // replay every tick, a malformed record ends it
     bool tickRun = this->stepTick();
@@ -125,7 +125,7 @@ bool ReplayPlayer::play(ReplayResult &replayResult)
     }
 
     // expose the result so far
-    replayResult = this->getReplayResult();
+    playedResult = this->getReplayResult();
     return this->loaded && !this->failed;
 }
 
@@ -178,7 +178,10 @@ bool ReplayPlayer::readNextRecord()
             if (this->file.bad()) {
                 return false;
             }
+
+            // the reader holds the rest, the file closes so that it can be removed or moved, also on Windows
             this->fileEnded = true;
+            this->file.close();
             this->messageStreamReader.endStream();
         }
         messageStatusType = this->messageStreamReader.next(this->nextRecord);
@@ -262,10 +265,10 @@ bool ReplayPlayer::applyRecord(const MessageJournal::JournalRecord &journalRecor
 
     // a join and a leave happen before the inputs of their tick
     uint64_t tick = 0;
-    uint16_t entityId = 0;
     if (replayRecordType == ArenaDefinitions::ReplayRecordType::PLAYER_JOINED
         || replayRecordType == ArenaDefinitions::ReplayRecordType::PLAYER_LEFT) {
         // get join or leave arguments
+        uint16_t entityId = 0;
         std::string name;
         const bool joined = replayRecordType == ArenaDefinitions::ReplayRecordType::PLAYER_JOINED;
         const size_t minimumCount = joined ? 3 : 2;
@@ -283,10 +286,10 @@ bool ReplayPlayer::applyRecord(const MessageJournal::JournalRecord &journalRecor
             return false;
         }
 
-        // the world must give the recorded id, otherwise the replay parted from the match
-        if (joined && this->world.addPlayer() != entityId) {
-            this->addMismatch(tick);
-        } else if (!joined && !this->world.removePlayer(entityId)) {
+        // the world must give the recorded id or remove it, otherwise the replay parted from the match
+        const bool matched = joined ? this->world.addPlayer() == entityId
+                                    : this->world.removePlayer(entityId);
+        if (!matched) {
             this->addMismatch(tick);
         }
         return true;
