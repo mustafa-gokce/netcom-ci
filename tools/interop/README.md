@@ -1,4 +1,4 @@
-# Interop test
+# Interop test and the Python fleet subscriber
 
 `interop_test.py` checks the bytes of netcom against the two Python packages that other programs use to talk to it:
 [msgpack](https://pypi.org/project/msgpack/) for MessagePack and [pyzmq](https://pypi.org/project/pyzmq/) for ZeroMQ.
@@ -61,6 +61,36 @@ proves that pip msgpack does.
 - `ExtType` holds only the types 0 to 127. A reserved type other than the timestamp `-1` needs an `ext_hook`.
 - A map with a duplicate key is not an error, the last value wins.
 - An integer above 64 bits can not be written, `packb` raises `OverflowError`.
+
+## The fleet subscriber
+
+`fleet_subscriber.py` is a client of another language for the fleet case study: it subscribes to the public XPUB of
+`netcom_fleet_proxy` or to the last value cache of `netcom_fleet_cache` with pyzmq and reads every message with pip
+msgpack alone, no netcom code involved:
+
+```
+build/venv/bin/python tools/interop/fleet_subscriber.py tcp://127.0.0.1:5562 site1.
+build/venv/bin/python tools/interop/fleet_subscriber.py tcp://127.0.0.1:5564 site1.dev0001. --count 20
+build/venv/bin/python tools/interop/fleet_subscriber.py tcp://127.0.0.1:5562 --seconds 10
+```
+
+The first argument is the endpoint, the second the topic prefix (empty for every topic). The script decodes the topic
+frame, the envelope array `[version, type, request id, sent time, body]` and the body of a `SAMPLE` as
+`[sensor kind, sample time as timestamp extension -1, value, quality flags]`, where an integer value is divided by the
+factor of its sensor kind. It prints one line per sample with the topic, the UTC time, the sensor, the value and the
+flags.
+
+The request id of a publication is the sequence of its topic, so the script counts the gaps of every topic like
+netcom's `SequenceTracker`: a jump forward is a gap, sequence 1 after a later one is a restarted publisher, an older one
+is a duplicate and is dropped. An envelope of another message type, an unknown sensor kind or a body that does not read
+is counted as skipped and never stops the script.
+
+The decoder has the default message limits of netcom (`max_str_len`, `max_bin_len`, `max_array_len`, `max_map_len`,
+`max_ext_len` and `MAXMSGSIZE` on the socket), so a hostile peer can not make it allocate more than a netcom program.
+
+It stops after `--count` samples, after `--seconds`, or on Ctrl-C, and then prints the counts: `samples`, `skipped`,
+`gaps`, `duplicates`, `restarts` and one `gaps <topic>` line per topic that missed messages. The exit code is `0` when at
+least one sample arrived and `1` when none did, the endpoint can not be used or the packages are missing.
 
 ## Update a pin
 
