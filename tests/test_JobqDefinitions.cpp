@@ -614,7 +614,8 @@ TEST_CASE_METHOD(TestJobqDefinitions,
                  "[JobqDefinitions][constants]")
 {
     // check the field counts of the bodies of the protocol
-    REQUIRE(JobqDefinitions::SUBMIT_FIELD_COUNT == static_cast<uint64_t>(3));
+    REQUIRE(JobqDefinitions::SUBMIT_FIELD_COUNT == static_cast<uint64_t>(4));
+    REQUIRE(JobqDefinitions::UNNAMED_SUBMIT_FIELD_COUNT == static_cast<uint64_t>(3));
     REQUIRE(JobqDefinitions::ACCEPTED_FIELD_COUNT == static_cast<uint64_t>(2));
     REQUIRE(JobqDefinitions::REJECTED_FIELD_COUNT == static_cast<uint64_t>(3));
     REQUIRE(JobqDefinitions::READY_FIELD_COUNT == static_cast<uint64_t>(4));
