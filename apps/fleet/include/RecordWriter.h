@@ -33,6 +33,8 @@ public:
      * The index is saved at every rotation and with every flush.
      * The journal is flushed every recorder flush period and when the writer stops.
      * A record that cannot be written is counted and the writer opens the next file, it never stops in silence.
+     * The stop flag of the process does not end the writer, its owner stops it after the last record was handed over.
+     * At the stop the records that still wait in the input are written before the journal closes.
      */
     explicit RecordWriter(Context::Context &context,
                           const Clock::Clock &clock,
@@ -49,6 +51,12 @@ public:
     // delete move constructor and move assignment operator
     RecordWriter(RecordWriter &&) = delete;
     RecordWriter &operator=(RecordWriter &&) = delete;
+
+public:
+    /*
+     * Stop the loop of the writer through its flag and join the thread.
+     */
+    void stop() final;
 
 public:
     /*
@@ -73,9 +81,14 @@ protected:
     [[nodiscard]] bool openSockets(Reactor::Reactor &reactor) final;
 
     /*
-     * Flush and close the journal, save the index and close the socket.
+     * Write the records that wait in the input, flush and close the journal, save the index and close the socket.
      */
     void closeSockets() final;
+
+    /*
+     * Run the reactor until the owner stops the writer, the stop flag of the process does not end it.
+     */
+    void runLoop(Reactor::Reactor &reactor) final;
 
     /*
      * Append one batch to the journal and rotate it when it is full.
@@ -90,8 +103,15 @@ protected:
 private:
     /*
      * Close the current journal file and open the next one in the index.
+     * A file that did not open stays the next one, so a failing disk never fills the index with names.
+     * Get false when the next file did not open, the maintenance tries again in its period.
      */
     [[nodiscard]] bool rotate();
+
+    /*
+     * Write the records that wait in the input without waiting for more, up to the queues of both ends.
+     */
+    void receiveRecords();
 
 private:
     const std::string inputEndpoint;               // inproc endpoint of the receiving thread
@@ -99,11 +119,13 @@ private:
     Socket::Socket inputSocket;                    // inproc PULL
     RecordingIndex::RecordingIndex recordingIndex; // index of the directory
     std::unique_ptr<MessageJournal::MessageJournal> journal; // current journal file
-    uint64_t fileSize;                                       // bytes of the current journal file
-    std::chrono::milliseconds nextFlushTime;                 // steady time of the next flush
-    std::atomic<uint64_t> recordCount;                       // records written
-    std::atomic<uint64_t> failedCount;                       // records that failed
-    std::atomic<uint64_t> fileCount;                         // journal files of this run
+    std::string openingFileName; // file of the index that did not open yet, empty for none
+    uint64_t fileSize;           // bytes of the current journal file
+    std::chrono::milliseconds nextFlushTime; // steady time of the next flush
+    std::atomic<uint64_t> recordCount;       // records written
+    std::atomic<uint64_t> failedCount;       // records that failed
+    std::atomic<uint64_t> fileCount;         // journal files of this run
+    std::atomic<bool> stopRequested;         // stop flag of the loop
 };
 
 } // namespace netcom::RecordWriter
