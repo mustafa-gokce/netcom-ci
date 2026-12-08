@@ -35,6 +35,7 @@ struct LedgerServerOptions
     std::string keyDirectory; // directory of the key files, the allow-list and the session key
     std::string keyName;      // name of the key pair of the server
     uint32_t seed = 0;        // seed of the worker selection
+    size_t shardCount = 0;    // shards of the service, 0 for the shards up to this one
 };
 
 class LedgerServer final
