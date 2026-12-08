@@ -49,6 +49,9 @@ MAXIMUM_HEADER_KEY_COUNT = 8
 MAXIMUM_WORKER_CREDIT = 64
 MAXIMUM_LISTED_DEAD_LETTER_COUNT = 100
 
+# fields of the older layout of SUBMIT, before the client name was appended (apps/jobq/include/JobqDefinitions.h)
+UNNAMED_SUBMIT_FIELD_COUNT = 3
+
 # integer ranges
 UINT8 = (1 << 8) - 1
 UINT32 = (1 << 32) - 1
@@ -69,7 +72,7 @@ HIGHEST_EVENT = 10
 
 # fields of every message in wire order: the name and the kind of its value
 FIELDS = {
-    'submit': (('jobId', 'u64'), ('header', 'header'), ('payload', 'payload')),
+    'submit': (('jobId', 'u64'), ('header', 'header'), ('payload', 'payload'), ('clientName', 'peer')),
     'accepted': (('jobId', 'u64'), ('queuedCount', 'u64')),
     'rejected': (('jobId', 'u64'), ('status', 'status'), ('limit', 'u64')),
     'ready': (('protocolVersion', 'u8'), ('workerName', 'peer'), ('service', 'service'), ('credit', 'credit')),
@@ -147,11 +150,18 @@ def encode_field(kind, value):
     return value
 
 
+def get_written_fields(name, values):
+    """Return the fields that a writer writes: a submission without a client name has the older layout."""
+    if name == 'submit' and not values.get('clientName'):
+        return FIELDS[name][:UNNAMED_SUBMIT_FIELD_COUNT]
+    return FIELDS[name]
+
+
 def encode_body(name, values):
     """Return the MessagePack bytes of the body of a message from the dict of its fields."""
     if name == 'dead_letters':
         return mp.encode([get_row(DEAD_LETTER_FIELDS, letter) for letter in values])
-    return mp.encode(get_row(FIELDS[name], values))
+    return mp.encode(get_row(get_written_fields(name, values), values))
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -345,14 +355,19 @@ def decode_body(name, data):
             raise Malformed('array of at most %d dead letters expected' % MAXIMUM_LISTED_DEAD_LETTER_COUNT)
         return [read_record(DEAD_LETTER_FIELDS, letter) for letter in value]
     fields = FIELDS[name]
-    if not isinstance(value, list) or len(value) < len(fields):
-        raise Malformed('array of %d fields expected' % len(fields))
+    required = UNNAMED_SUBMIT_FIELD_COUNT if name == 'submit' else len(fields)
+    if not isinstance(value, list) or len(value) < required:
+        raise Malformed('array of %d fields expected' % required)
     result = {}
     for (field, kind), element in zip(fields, value):
         if kind in ('header', 'job_header'):
             result[field] = read_header(element, kind == 'job_header')
         else:
             result[field] = read_field(kind, element)
+
+    # a submission of the older layout names no client
+    if name == 'submit' and len(value) < len(fields):
+        result['clientName'] = ''
     return result
 
 
@@ -361,8 +376,13 @@ def decode_body(name, data):
 
 
 def get_job_fields(job_id, header, payload=b''):
-    """Return the fields of a SUBMIT or JOB."""
+    """Return the fields of a SUBMIT without a client name or of a JOB."""
     return {'jobId': job_id, 'header': header, 'payload': payload}
+
+
+def get_submit_fields(job_id, header, payload, client_name):
+    """Return the fields of a SUBMIT with a client name."""
+    return dict(get_job_fields(job_id, header, payload), clientName=client_name)
 
 
 def get_golden_entries():
@@ -378,6 +398,8 @@ def get_golden_entries():
     add('submit_minimal', 'submit', get_job_fields(1, get_header('a')))
     add('submit_limits', 'submit',
         get_job_fields(UINT64, get_header('s' * 32, 1, 1 << 40, UINT64), bytes(range(256)) * 4))
+    add('submit_named', 'submit', get_submit_fields(43, get_header('render'), b'named', 'client-0000002a'))
+    add('submit_named_limit', 'submit', get_submit_fields(44, get_header('render'), b'', 'c' * MAXIMUM_PEER_NAME_SIZE))
     add('submit_v1', 'submit', get_job_fields(5, mp.Map([('service', 'render')]), b'v1'))
     add('submit_extra_key', 'submit',
         get_job_fields(6, mp.Map([('service', 'render'), ('x-note', ['newer', {'writer': True}]), ('attempt', 9)]),
@@ -385,7 +407,8 @@ def get_golden_entries():
     nanoseconds_deadline = mp.Raw(bytes([0xC7, 12, 0xFF]) + (10 ** 9).to_bytes(4, 'big') + (5).to_bytes(8, 'big'), None)
     unread_header = mp.Map([('service', 'render'), ('x-text', mp.Raw(b'\xa2\xff\xfe', None)),
                             ('x-time', nanoseconds_deadline)])
-    add('submit_unread_values', 'submit', None, mp.encode([8, unread_header, b'unread', mp.Raw(b'\xa1\xff', None)]))
+    add('submit_unread_values', 'submit', None,
+        mp.encode([8, unread_header, b'unread', 'client-8', mp.Raw(b'\xa1\xff', None)]))
     add('job', 'job', get_job_fields((1 << 40) + 5, get_header('render', 2, 0, 0, 2), b'hello'))
     add('job_v1', 'job', get_job_fields(9, mp.Map([('service', 'render')]), b''))
     add('accepted', 'accepted', {'jobId': 42, 'queuedCount': 7})
@@ -455,6 +478,8 @@ def get_invalid_entries():
     submit('header_key_integer', mp.Map(good + [(1, 2)]))
     submit('attempt_text', mp.Map(good + [('attempt', 'two')]), 'job')
     submit('attempt_large', mp.Map(good + [('attempt', 1 << 32)]), 'job')
+    entries['invalid_submit_client_name_long'] = ('submit', mp.encode([1, mp.Map(good), b'x', 'c' * 33]))
+    entries['invalid_submit_client_name_binary'] = ('submit', mp.encode([1, mp.Map(good), b'x', b'client']))
     ready('credit_zero', credit=0)
     ready('credit_65', credit=65)
     ready('worker_name_long', name='w' * 33)
@@ -520,11 +545,15 @@ def get_spec_vectors():
         # SUBMIT with a header that holds the service and the priority 3 and a payload of two bytes
         ('submit', bytes.fromhex('93 07 82 a7 73 65 72 76 69 63 65 a1 73 a8 70 72 69 6f 72 69 74 79 03 c4 02 01 02'),
          {'jobId': 7, 'header': {'service': 's', 'priority': 3, 'deadline': 0, 'trace': 0, 'attempt': 1},
-          'payload': b'\x01\x02'}),
+          'payload': b'\x01\x02', 'clientName': ''}),
         # SUBMIT of version 1: the header holds the service only
         ('submit', bytes.fromhex('93 07 81 a7 73 65 72 76 69 63 65 a1 73 c4 00'),
          {'jobId': 7, 'header': {'service': 's', 'priority': 2, 'deadline': 0, 'trace': 0, 'attempt': 1},
-          'payload': b''}),
+          'payload': b'', 'clientName': ''}),
+        # SUBMIT with the appended client name "c"
+        ('submit', bytes.fromhex('94 07 81 a7 73 65 72 76 69 63 65 a1 73 c4 00 a1 63'),
+         {'jobId': 7, 'header': {'service': 's', 'priority': 2, 'deadline': 0, 'trace': 0, 'attempt': 1},
+          'payload': b'', 'clientName': 'c'}),
         # PEER_STATE: ACTIVE of broker "b"
         ('peer_state', bytes.fromhex('92 03 a1 62'), {'pairState': 3, 'brokerName': 'b'}),
         # CREDIT: job 5, attempt 1, 4 chunks
@@ -541,6 +570,11 @@ def get_encoded_vectors():
         ('accepted', {'jobId': UINT64, 'queuedCount': 0}, bytes.fromhex('92 cf ff ff ff ff ff ff ff ff 00')),
         ('credit', {'jobId': 256, 'attempt': 65536, 'credit': 4}, bytes.fromhex('93 cd 01 00 ce 00 01 00 00 04')),
         ('peer_state', {'pairState': 4, 'brokerName': 'b'}, bytes.fromhex('92 04 a1 62')),
+        # a submission with a client name appends it, one without writes the older layout of three fields
+        ('submit', {'jobId': 7, 'header': mp.Map([('service', 's')]), 'payload': b'', 'clientName': 'c'},
+         bytes.fromhex('94 07 81 a7 73 65 72 76 69 63 65 a1 73 c4 00 a1 63')),
+        ('submit', {'jobId': 7, 'header': mp.Map([('service', 's')]), 'payload': b'', 'clientName': ''},
+         bytes.fromhex('93 07 81 a7 73 65 72 76 69 63 65 a1 73 c4 00')),
     ]
 
 
