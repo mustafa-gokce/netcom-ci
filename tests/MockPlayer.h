@@ -16,6 +16,7 @@
 #include "../apps/arena/include/ArenaMessages.h"
 #include "../apps/arena/include/ArenaSettings.h"
 #include "../core/include/Definitions.h"
+#include "../core/include/Settings.h"
 #include "../message/include/ControlMessages.h"
 #include "../message/include/Envelope.h"
 #include "../security/include/CurveKeyPair.h"
@@ -31,7 +32,8 @@ class MockPlayer final
 {
 public:
     /*
-     * Player of the tests: a DEALER whose routing id is its session id, with the messages it received.
+     * Player of the tests: a DEALER whose joins carry its session id, with the messages it received.
+     * Two players of the same number are two connections of one session.
      */
     explicit MockPlayer(Context::Context &context, const uint8_t number)
         : sessionId(ArenaSettings::SESSION_ID_SIZE, number)
@@ -57,14 +59,15 @@ public:
 
 public:
     /*
-     * Open the DEALER with the session id as routing id and connect it, CURVE when a server key is given.
+     * Open the DEALER and connect it, CURVE when a server key is given, with a receive queue of the size.
      */
     [[nodiscard]] bool open(const std::string &endpoint,
-                            const std::string &serverKey = std::string())
+                            const std::string &serverKey = std::string(),
+                            const int receiveHighWaterMark = Settings::RECEIVE_HIGH_WATER_MARK)
     {
-        // the routing id is the session id
+        // libzmq gives the routing id, the joins carry the session id
         SocketOptions::SocketOptions socketOptions;
-        socketOptions.routingId = this->sessionId;
+        socketOptions.receiveHighWaterMark = receiveHighWaterMark;
         if (!serverKey.empty()) {
             CurveKeyPair::CurveKeyPair curveKeyPair;
             if (CurveKeys::generate(curveKeyPair) != CurveKeys::KeyStatusType::VALID) {
@@ -114,8 +117,8 @@ public:
                       const std::string &name,
                       const std::vector<uint8_t> &ticket = std::vector<uint8_t>())
     {
-        // the body is the join request
-        const ArenaMessages::JoinRequest joinRequest(version, roomId, name, ticket);
+        // the body is the join request with the session id
+        const ArenaMessages::JoinRequest joinRequest(version, roomId, name, ticket, this->sessionId);
         REQUIRE(joinRequest.getValid());
         return this->send(ArenaDefinitions::fromArenaMessageType(
                               ArenaDefinitions::ArenaMessageType::JOIN_REQUEST),
@@ -132,7 +135,8 @@ public:
         const ArenaMessages::JoinRequest joinRequest(ArenaDefinitions::ARENA_PROTOCOL_VERSION,
                                                      0,
                                                      name,
-                                                     std::vector<uint8_t>());
+                                                     std::vector<uint8_t>(),
+                                                     this->sessionId);
         REQUIRE(joinRequest.getValid());
         const Envelope::Envelope envelope(ArenaDefinitions::fromArenaMessageType(
                                               ArenaDefinitions::ArenaMessageType::JOIN_REQUEST),
@@ -388,7 +392,7 @@ private:
     }
 
 private:
-    const std::vector<uint8_t> sessionId;         // session id, the routing id of the DEALER
+    const std::vector<uint8_t> sessionId;         // session id that every join carries
     const std::chrono::milliseconds sentWallTime; // wall time of every envelope that the player sends
     Socket::Socket socket;                        // DEALER of the player
     std::deque<Envelope::Envelope> received;      // envelopes that nobody took yet
