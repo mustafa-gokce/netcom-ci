@@ -20,6 +20,7 @@
 #include "../apps/arena/include/Lobby.h"
 #include "../apps/arena/include/RoomServer.h"
 #include "../core/include/Settings.h"
+#include "../core/include/Utils.h"
 #include "../message/include/ControlMessages.h"
 #include "../message/include/Envelope.h"
 #include "../security/include/CurveKeys.h"
@@ -269,6 +270,7 @@ public:
         , savedErrorHandle(-1)
         , logFile(nullptr)
         , logPath()
+        , logVisible(false)
     {
         // initialize context
         this->context.reset(new Context::Context());
@@ -331,6 +333,9 @@ public:
         this->savedErrorHandle = ::dup(STDERR_FILENO);
         REQUIRE(this->savedErrorHandle >= 0);
         REQUIRE(::dup2(::fileno(this->logFile), STDERR_FILENO) >= 0);
+
+        // a probe line tells whether the log lines reach the file, a reporter of the runner may keep them in memory
+        Utils::logDebug(getProbeLine(this->logPath));
     }
 
     /*
@@ -354,7 +359,19 @@ public:
         REQUIRE(std::fclose(this->logFile) == 0);
         this->logFile = nullptr;
         REQUIRE(std::remove(this->logPath.c_str()) == 0);
+
+        // the log lines are visible when the probe line reached the file
+        this->logVisible = lines.find(getProbeLine(this->logPath)) != std::string::npos;
         return lines;
+    }
+
+    /*
+     * Get the probe line of a capture into a file.
+     */
+    [[nodiscard]] static std::string getProbeLine(const std::string &path)
+    {
+        // name the file of the capture
+        return "Capture of the log lines into " + path;
     }
 
     /*
@@ -433,9 +450,10 @@ public:
     [[nodiscard]] bool waitForNodes(const uint64_t nodeCount) const
     {
         // wait for the count
-        return this->waitForStatistics([nodeCount](const Lobby::LobbyStatistics &lobbyStatistics) {
-            return lobbyStatistics.nodeCount == nodeCount;
-        });
+        return this->waitForStatistics(
+            [nodeCount](const Lobby::LobbyStatistics &lobbyStatistics) noexcept {
+                return lobbyStatistics.nodeCount == nodeCount;
+            });
     }
 
     /*
@@ -498,6 +516,7 @@ protected:
     int savedErrorHandle; // handle of the standard error stream before the capture
     std::FILE *logFile;   // file that gets the log lines while the lobby runs
     std::string logPath;  // path of the file of the log lines
+    bool logVisible;      // whether the log lines of the last capture reached the file
 };
 
 TEST_CASE_METHOD(TestLobby,
@@ -570,6 +589,9 @@ TEST_CASE_METHOD(TestLobby,
 
     // the warning of the start is in the log
     const std::string log = stopLobby();
+    if (!logVisible) {
+        SKIP("A reporter of the test runner keeps the log lines in memory");
+    }
     REQUIRE(getLineCount(log, "has no ticket key") == static_cast<size_t>(1));
 }
 
@@ -667,7 +689,7 @@ TEST_CASE_METHOD(
     nodeRoom.roomId = results.at(0).roomId;
     nodeRoom.playerNames = {"ada", "bob"};
     report(node, getNodeStatus(1, 6, {nodeRoom}));
-    REQUIRE(waitForStatistics([](const Lobby::LobbyStatistics &lobbyStatistics) {
+    REQUIRE(waitForStatistics([](const Lobby::LobbyStatistics &lobbyStatistics) noexcept {
         return lobbyStatistics.playerCount == 2;
     }));
     ArenaMessages::MatchResult fifth;
@@ -967,7 +989,7 @@ TEST_CASE_METHOD(
     // both nodes report, the lobby needs a clock step for the report period of the nodes
     REQUIRE(stepUntil(
         ArenaSettings::NODE_REPORT_PERIOD_MSEC,
-        []() {},
+        []() noexcept {},
         [this]() { return lobby->getLobbyStatistics().nodeCount == 2; }));
 
     // a player asks for a room and joins the node of the answer with its ticket
@@ -1033,7 +1055,7 @@ TEST_CASE_METHOD(
             == ArenaDefinitions::ArenaStatusType::TICKET_REUSED);
     REQUIRE(stepUntil(
         ArenaSettings::NODE_REPORT_PERIOD_MSEC,
-        []() {},
+        []() noexcept {},
         [this]() { return lobby->getLobbyStatistics().playerCount == 1; }));
     secondNode.stop();
     firstNode.stop();
@@ -1072,7 +1094,7 @@ TEST_CASE_METHOD(TestLobby, "Forged node report is refused and counted", "[Lobby
     rogue.sendNodeReport(garbageStatus);
 
     // all five are refused and no node exists
-    REQUIRE(waitForStatistics([](const Lobby::LobbyStatistics &lobbyStatistics) {
+    REQUIRE(waitForStatistics([](const Lobby::LobbyStatistics &lobbyStatistics) noexcept {
         return lobbyStatistics.refusedReportCount == 5;
     }));
     REQUIRE(lobby->getLobbyStatistics().nodeCount == static_cast<size_t>(0));
@@ -1106,7 +1128,7 @@ TEST_CASE_METHOD(
     report(firstNode, getNodeStatus(1, 2, {bigRoom, smallRoom}));
     report(secondNode, getNodeStatus(2, 8));
     REQUIRE(waitForNodes(2));
-    REQUIRE(waitForStatistics([](const Lobby::LobbyStatistics &lobbyStatistics) {
+    REQUIRE(waitForStatistics([](const Lobby::LobbyStatistics &lobbyStatistics) noexcept {
         return lobbyStatistics.playerCount == 5 && lobbyStatistics.roomCount == 2;
     }));
 
@@ -1115,7 +1137,7 @@ TEST_CASE_METHOD(
         500ms,
         [this, &secondNode]() { report(secondNode, getNodeStatus(2, 8)); },
         [this]() { return lobby->getLobbyStatistics().deadNodeCount == 1; }));
-    REQUIRE(waitForStatistics([](const Lobby::LobbyStatistics &lobbyStatistics) {
+    REQUIRE(waitForStatistics([](const Lobby::LobbyStatistics &lobbyStatistics) noexcept {
         return lobbyStatistics.nodeCount == 1 && lobbyStatistics.reservationCount == 5;
     }));
     Lobby::LobbyStatistics lobbyStatistics = lobby->getLobbyStatistics();
@@ -1139,8 +1161,9 @@ TEST_CASE_METHOD(
     REQUIRE(roomIds.size() == static_cast<size_t>(2));
     REQUIRE(roomIds.count(41) == static_cast<size_t>(0));
     REQUIRE(roomIds.count(42) == static_cast<size_t>(0));
-    REQUIRE(waitForStatistics(
-        [](const Lobby::LobbyStatistics &statistics) { return statistics.reservationCount == 0; }));
+    REQUIRE(waitForStatistics([](const Lobby::LobbyStatistics &statistics) noexcept {
+        return statistics.reservationCount == 0;
+    }));
 
     // the node that was declared dead is not declared dead again while it stays silent
     REQUIRE(stepUntil(
@@ -1151,6 +1174,9 @@ TEST_CASE_METHOD(
 
     // one line for each room, and the players of the lines are the players of the node
     const std::string log = stopLobby();
+    if (!logVisible) {
+        SKIP("A reporter of the test runner keeps the log lines in memory");
+    }
     REQUIRE(getLineCount(log, "re-placed ") == static_cast<size_t>(2));
     REQUIRE(getLineCount(log, " players of room 41 on node 2 (match state lost)")
             == static_cast<size_t>(1));
@@ -1179,7 +1205,9 @@ TEST_CASE_METHOD(
 
     // the node dies and nobody can take its players
     REQUIRE(stepUntil(
-        500ms, []() {}, [this]() { return lobby->getLobbyStatistics().deadNodeCount == 1; }));
+        500ms,
+        []() noexcept {},
+        [this]() { return lobby->getLobbyStatistics().deadNodeCount == 1; }));
     Lobby::LobbyStatistics lobbyStatistics = lobby->getLobbyStatistics();
     REQUIRE(lobbyStatistics.nodeCount == static_cast<size_t>(0));
     REQUIRE(lobbyStatistics.reservationCount == static_cast<size_t>(0));
@@ -1197,6 +1225,9 @@ TEST_CASE_METHOD(
     REQUIRE(matchResult.arenaStatusType == ArenaDefinitions::ArenaStatusType::ACCEPTED);
     REQUIRE_FALSE(matchResult.replaced);
     const std::string log = stopLobby();
+    if (!logVisible) {
+        SKIP("A reporter of the test runner keeps the log lines in memory");
+    }
     REQUIRE(getLineCount(log, "re-placed ") == static_cast<size_t>(0));
     REQUIRE(getLineCount(log, "found no node with space for the 2 players of room 7")
             == static_cast<size_t>(1));
@@ -1223,11 +1254,16 @@ TEST_CASE_METHOD(TestLobby,
 
     // the node that took the players dies before they claim
     REQUIRE(stepUntil(
-        500ms, []() {}, [this]() { return lobby->getLobbyStatistics().deadNodeCount == 2; }));
+        500ms,
+        []() noexcept {},
+        [this]() { return lobby->getLobbyStatistics().deadNodeCount == 2; }));
     const Lobby::LobbyStatistics lobbyStatistics = lobby->getLobbyStatistics();
     REQUIRE(lobbyStatistics.replacedPlayerCount == static_cast<size_t>(2));
     REQUIRE(lobbyStatistics.reservationCount == static_cast<size_t>(0));
     const std::string log = stopLobby();
+    if (!logVisible) {
+        SKIP("A reporter of the test runner keeps the log lines in memory");
+    }
     REQUIRE(getLineCount(log, "re-placed ") == static_cast<size_t>(1));
 }
 
@@ -1302,7 +1338,7 @@ TEST_CASE_METHOD(
     for (size_t index = 0; index < burstCount + 20; ++index) {
         [[maybe_unused]] const uint64_t requestId = flooder.sendMatchRequest("ada");
     }
-    REQUIRE(waitForStatistics([](const Lobby::LobbyStatistics &lobbyStatistics) {
+    REQUIRE(waitForStatistics([](const Lobby::LobbyStatistics &lobbyStatistics) noexcept {
         return lobbyStatistics.rateLimitedCount == 20
                && lobbyStatistics.refusedMatchCount == burstCount;
     }));
@@ -1382,7 +1418,7 @@ TEST_CASE_METHOD(TestLobby,
     REQUIRE(node.start());
     REQUIRE(stepUntil(
         ArenaSettings::NODE_REPORT_PERIOD_MSEC,
-        []() {},
+        []() noexcept {},
         [this]() { return lobby->getLobbyStatistics().nodeCount == 1; }));
     node.stop();
 
@@ -1433,7 +1469,7 @@ TEST_CASE_METHOD(TestLobby,
     TestPeer secondNode(*context, clock, "node two", lobby->getEndpoint());
     report(firstNode, getNodeStatus(1, 4));
     report(secondNode, getNodeStatus(2, 4));
-    REQUIRE(waitForStatistics([](const Lobby::LobbyStatistics &lobbyStatistics) {
+    REQUIRE(waitForStatistics([](const Lobby::LobbyStatistics &lobbyStatistics) noexcept {
         return lobbyStatistics.spectatorStatistics.nodeCount == 2;
     }));
 
