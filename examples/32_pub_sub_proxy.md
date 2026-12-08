@@ -93,6 +93,17 @@ every step behaved as expected
 
 The log lines of the sockets go to standard error, so `build/netcom_example_32_pub_sub_proxy 2>/dev/null` prints only these lines. Then run `echo $?`. It prints `0`.
 
+## Step 9: Ask for the usage
+
+Run `build/netcom_example_32_pub_sub_proxy --help`. It prints the usage on the standard output and ends with the exit code `0`:
+
+```
+usage: netcom_example_32_pub_sub_proxy [options]
+  --help  print this usage text and exit
+```
+
+An unknown option or argument, such as `build/netcom_example_32_pub_sub_proxy --unknown-option`, prints its reason and the same usage on the standard error and ends with the exit code `64`.
+
 ## Try it yourself
 
 1. Change the subscription from `"temp."` to `""`. The subscriber now also hears `humidity.room`, and the frontend counter after the first publications is 8 frames. Adjust the expected numbers and run again.

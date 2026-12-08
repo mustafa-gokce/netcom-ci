@@ -9,6 +9,7 @@
 
 #include <zmq.hpp>
 
+#include "../apps/common/include/CommandLine.h"
 #include "../core/include/Definitions.h"
 #include "../core/include/Endpoint.h"
 #include "../core/include/HostClock.h"
@@ -119,11 +120,18 @@ void printCheck(const std::string &text, bool correct, size_t &mismatchCount);
 /*
  * Main entry point of the executable.
  */
-int main();
+int main(int argc, char *argv[]);
 
-int main()
+int main(int argc, char *argv[])
 {
     using namespace netcom;
+
+    // the command line answers --help and a wrong command line by itself
+    CommandLine::CommandLine commandLine("netcom_example_32_pub_sub_proxy", "");
+    int commandLineExitCode = 0;
+    if (!commandLine.parse(argc, argv, commandLineExitCode)) {
+        return commandLineExitCode;
+    }
 
     // the proxy of the example forwards from XSUB to XPUB and copies every message to a capture socket
     HostClock::HostClock hostClock;
