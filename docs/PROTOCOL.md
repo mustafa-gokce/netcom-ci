@@ -512,3 +512,123 @@ A statement line is 37 to 41 bytes (entry ids below 128, amounts of two or three
 so a full page of 16 lines is 662 bytes and fits the small-limit build (message 1024, array 16, binary 768, depth 4),
 and the default page of 100 lines is about 4.1 kB. A page of audit records is the size of its entries: with 64 records of
 about 150 bytes it is above 9 kB, the server shortens it until it fits the message size of the build.
+
+## 10. jobq, the job broker (`0x0200` to `0x02FF`)
+
+The job broker of `apps/jobq` (`docs/JOBQ.md`) owns the message types `0x0200` to `0x02FF`. Its body layouts are arrays
+like the generic messages, the field counts are constants of `apps/jobq/include/JobqDefinitions.h`, and its statuses
+are the `JobqStatusType` of section 10.4, which travel inside the bodies; a message that can not be decoded is still
+answered with the generic error response of section 3.2. The jobq protocol version of a worker is a field of `READY`;
+version 2 is the protocol of this section, version 1 is the same without the header keys other than `service`, and a
+broker accepts both. `tools/jobq_reference.py` writes the golden files of `tests/test_data/jobq/` from this section.
+
+### 10.1 Message types
+
+| Value | Name | From, to | Body |
+|------:|------|----------|------|
+| `0x0201` | `SUBMIT` | client, broker | `jobId` (unsigned 64), `header` (map, 10.2), `payload` (`bin`, at most `MaximumPayloadSize`) |
+| `0x0202` | `ACCEPTED` | broker, client | `jobId`, `queuedCount` (unsigned 64): jobs queued for the service, this one included |
+| `0x0203` | `REJECTED` | broker, client | `jobId`, `status` (10.4), `limit` (unsigned 64, `0` when the status has none) |
+| `0x0204` | `READY` | worker, broker | `protocolVersion` (unsigned 8), `workerName` (`str`, at most 32 bytes), `service` (`str`, at most 32 bytes), `credit` (unsigned 32, 1 to 64) |
+| `0x0205` | `JOB` | broker, worker | as `SUBMIT`, the header carries the `attempt` of this run |
+| `0x0206` | `RESULT` | worker, broker, client | `jobId`, `attempt` (unsigned 32), `status`, `payload` (`bin`, inline result, empty for a chunked one), `chunkCount` (unsigned 64, `0` inline), `resultSize` (unsigned 64), `resultChecksum` (CRC32, unsigned 32) |
+| `0x0207` | `FAILED` | broker, client | `jobId`, `status`, `attemptCount` (unsigned 32), `reasonText` (`str`) |
+| `0x0208` | `DISCONNECT` | broker or worker | `status`, `reasonText` (`str`) |
+| `0x0209` | `CHUNK` | worker, broker, client | `jobId`, `attempt`, `chunkIndex` (unsigned 64, from `0`), `chunkCount` (unsigned 64); the bytes follow in a second frame |
+| `0x020A` | `CREDIT` | client, broker, worker | `jobId`, `attempt`, `credit` (unsigned 32): further chunks that the client accepts |
+| `0x020B` | `STATISTICS` | broker, monitor | `brokerName` (`str`), `pairState` (10.4), `draining` (`bool`), `counters` (array of `[name, value]` as in 3.4), `services` (array of service rows, 10.3) |
+| `0x020C` | `TRACE` | broker, monitor | `jobId`, `traceId` (unsigned 64), `event` (10.4), `service` (`str`), `workerName` (`str`, empty without one), `attempt`, `status` |
+| `0x020D` | `PEER_STATE` | broker, broker | `pairState`, `brokerName` (`str`) |
+
+`HEARTBEAT` is the generic heartbeat of section 3.1 (`0x0001`) between broker and worker in both directions, and the
+request of a client with unfinished jobs, which the broker answers with a heartbeat of the same request id.
+
+### 10.2 The job header
+
+The header is a map, so that a newer writer can add keys that an older reader skips. The keys are text:
+
+| Key | Type | Default | Meaning |
+|-----|------|---------|---------|
+| `service` | `str`, 1 to 32 bytes | required | Service of the job; names that start with `mmi.` belong to the broker |
+| `priority` | unsigned 8: `1` low, `2` normal, `3` high | `2` | Lane of the job |
+| `deadline` | timestamp extension (`-1`) | none | Wall time by which the job must end |
+| `trace` | unsigned 64 | `0` | Trace id, `0` for a job without a trace |
+| `attempt` | unsigned 32 | `1` | Attempt of the run, written by the broker into `JOB` |
+
+A reader skips a key that it does not know, refuses a header without `service`, with a duplicate key, with more than
+`MAXIMUM_HEADER_KEY_COUNT` (8) keys or with a known key of the wrong type, as `MALFORMED_PAYLOAD`. The broker converts the
+wall-time deadline to its steady clock on receipt and refuses a deadline that has passed with `REJECTED`
+`DEADLINE_EXPIRED`; the deadline therefore depends on the clocks of client and broker agreeing to within the
+deadlines that are used.
+
+The broker answers two services itself, with a `RESULT` that carries the request id of the `SUBMIT`:
+
+| Service | Payload of the `SUBMIT` | Payload of the `RESULT` |
+|---------|-------------------------|-------------------------|
+| `mmi.service` | the name of a service | `200` when a worker serves it, `404` otherwise |
+| `mmi.deadletters` | the name of a service | an array of at most 100 dead letters, each `[jobId, clientName, service, status, attemptCount, failedTime]`, the newest first, never a payload |
+
+### 10.3 Service rows of `STATISTICS`
+
+Each row is an array of 7 fields: `service` (`str`), `queuedCount`, `runningCount`, `workerCount`, `deadLetterCount`
+(unsigned 64 each), `medianWait` and `tailWait` (unsigned 64, milliseconds from acceptance to dispatch, p50 and p99
+of the newest 1024 waits).
+
+### 10.4 Numbers
+
+| `status` | Name | `pairState` | Name | `event` | Name |
+|---:|---|---:|---|---:|---|
+| 1 | `DONE` | 1 | `PRIMARY` | 1 | `SUBMITTED` |
+| 2 | `QUEUE_FULL` | 2 | `BACKUP` | 2 | `JOURNALED` |
+| 3 | `QUOTA_EXCEEDED` | 3 | `ACTIVE` | 3 | `QUEUED` |
+| 4 | `PAYLOAD_TOO_LARGE` | 4 | `PASSIVE` | 4 | `DISPATCHED` |
+| 5 | `DEADLINE_EXPIRED` | | | 5 | `REQUEUED` |
+| 6 | `DEAD_LETTERED` | | | 6 | `FINISHED` |
+| 7 | `WORKER_FAILED` | | | 7 | `DELIVERED` |
+| 8 | `NOT_AUTHORISED` | | | 8 | `FAILED` |
+| 9 | `DRAINING` | | | 9 | `DEAD_LETTERED` |
+| 10 | `NOT_ACTIVE` | | | 10 | `RECOVERED` |
+| 11 | `UNSUPPORTED_VERSION` | | | | |
+| 12 | `UNKNOWN_WORKER` | | | | |
+| 13 | `TOO_MANY_SERVICES` | | | | |
+| 14 | `INVALID_HEADER` | | | | |
+| 15 | `CANCELLED` | | | | |
+| 16 | `CORRUPT_RESULT` | | | | |
+
+`0` is unknown in every column and never sent. A reader treats a number that it does not know as `MALFORMED_PAYLOAD`.
+
+### 10.5 Framing
+
+| Hop | Frames |
+|-----|--------|
+| client to broker | routing id (added by the `ROUTER`), envelope; a `CHUNK` never goes this way |
+| client to broker through the tap | routing id of the tap `DEALER`, routing id of the client, envelope |
+| broker to client | the routing frames of the client, envelope, and for `CHUNK` the data frame |
+| worker to broker | routing id, envelope, and for `CHUNK` the data frame |
+| broker to worker | routing id of the worker, envelope |
+| statistics and traces | topic `jobq.statistics` or `jobq.trace`, envelope, as in 8.3 |
+| peer state | topic `jobq.peer`, envelope, as in 8.3 |
+
+The data frame of a `CHUNK` holds at most `ResultChunkSize` bytes, the maximum message size, so it passes every
+`ZMQ_MAXMSGSIZE` on its way; the broker forwards it without a copy. Up to `CHUNK_CREDIT_WINDOW` (8) chunks of an
+attempt may be in flight before the first `CREDIT`, every `CREDIT` adds its credit, and a `CHUNK` or `CREDIT` of an
+older attempt is dropped. The trailing `RESULT` of a chunked result carries the chunk count, the size and the CRC32 of
+the whole result; a client that sees another size or CRC32 ends the job with `CORRUPT_RESULT`.
+
+### 10.6 Journal records of the broker
+
+The broker journal is a journal of section 7. Its record types:
+
+| Record type | Name | Payload |
+|------------:|------|---------|
+| 1 | `JOB_ACCEPTED` | `[clientName, submit]`: the client identity (`str`) and the bytes of the `SUBMIT` body (`bin`) |
+| 2 | `JOB_DISPATCHED` | `[clientName, jobId, attempt, workerName]` |
+| 3 | `JOB_REQUEUED` | `[clientName, jobId, attempt]` |
+| 4 | `JOB_FINISHED` | `[clientName, jobId, status]` |
+| 5 | `SNAPSHOT_STARTED` | `[jobCount]`: a compacted journal starts, its `JOB_ACCEPTED` records follow |
+| 6 | `SNAPSHOT_FINISHED` | `[jobCount]`: the compacted journal holds every unfinished job |
+
+A replay keeps every accepted job that did not finish, with its attempt count, as `QUEUED`; the header of a record of
+a snapshot carries the attempt count in its `attempt` key. A compaction writes the snapshot to the file with the suffix
+`.compact` and renames it over the journal; a `.compact` file without a `SNAPSHOT_FINISHED` record is discarded, and a
+complete one without a journal beside it is the end of an interrupted compaction and becomes the journal.
