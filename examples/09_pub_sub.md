@@ -74,6 +74,17 @@ Then run `echo $?` to see the exit code. It prints `0`. A wrong command line end
 
 The probe messages and the end marker are not part of the output, the helpers remove them.
 
+## Step 7: Ask for the usage
+
+Run `build/netcom_example_09_pub_sub --help`. It prints the usage on the standard output and ends with the exit code `0`:
+
+```
+usage: netcom_example_09_pub_sub [options]
+  --help  print this usage text and exit
+```
+
+An unknown option or argument, such as `build/netcom_example_09_pub_sub --unknown-option`, prints its reason and the same usage on the standard error and ends with the exit code `64`.
+
 ## Try it yourself
 
 1. Subscribe by a longer prefix. Change `"weather.london"` to `"weather.london."` in `checkTopics()`. The first subscriber now receives only `weather.london.heathrow fog`, and the check of its two updates says `no`.
