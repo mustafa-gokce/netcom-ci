@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -17,6 +18,7 @@
 #include "../../../patterns/include/HeartbeatTracker.h"
 #include "../../../patterns/include/Publisher.h"
 #include "../../../patterns/include/WorkerSelector.h"
+#include "../../../security/include/CurveKeyPair.h"
 #include "../../../security/include/ZapHandler.h"
 #include "../../../transport/include/Context.h"
 #include "../../../transport/include/Reactor.h"
@@ -83,6 +85,15 @@ struct ClientRecord
     std::string userId; // ZAP user id of the client, empty without CURVE
     std::chrono::milliseconds seenTime
         = std::chrono::milliseconds::zero(); // steady time of the last message of the client
+};
+
+/*
+ * Response that waits for the flush of the journal batch before it goes to its client.
+ */
+struct PendingResponse
+{
+    std::string clientName;             // identity of the client that gets the response
+    std::vector<uint8_t> envelopeBytes; // bytes of the response envelope
 };
 
 class Broker final : public ReactorHandler::ReactorHandler
@@ -237,8 +248,10 @@ private:
 
     /*
      * Forget a worker, requeue its jobs or quarantine the ones at their maximum attempts.
+     * Get the number of requeued jobs, a drain without a journal fails the jobs instead.
      */
-    void removeWorker(const std::string &workerName, std::chrono::milliseconds currentTime);
+    [[nodiscard]] size_t removeWorker(const std::string &workerName,
+                                      std::chrono::milliseconds currentTime);
 
     /*
      * Fail the queued jobs whose deadline passed and tell their clients.
@@ -263,6 +276,211 @@ private:
     void publishTrace(const JobTable::Job &job,
                       JobqDefinitions::JobEventType jobEventType,
                       JobqDefinitions::JobqStatusType jobqStatusType);
+
+    /*
+     * Load the policy, start the ZAP handler and load the key pair of the broker, true without keys.
+     * The ZAP handler runs before any secured socket binds, because libzmq lets every CURVE peer in without one.
+     */
+    [[nodiscard]] bool openSecurity(CurveKeyPair::CurveKeyPair &brokerKeys);
+
+    /*
+     * Open the client ROUTER, the worker ROUTER, the statistics PUB and the pair and add the ROUTERs to the reactor.
+     */
+    [[nodiscard]] bool openSockets(Reactor::Reactor &reactor,
+                                   const CurveKeyPair::CurveKeyPair &brokerKeys);
+
+    /*
+     * Open the journal and bring its unfinished jobs back into the table and the queues.
+     */
+    [[nodiscard]] bool openJournal();
+
+    /*
+     * Get the options of a server socket of the broker with its ZAP domain, CURVE with keys only.
+     */
+    [[nodiscard]] SocketOptions::SocketOptions getServerOptions(
+        const std::string &zapDomain, const CurveKeyPair::CurveKeyPair &brokerKeys) const;
+
+    /*
+     * Put the jobs of a journal replay into the table and the queues, or quarantine them at their last attempt.
+     */
+    void recoverJobs(const BrokerJournal::JournalReplay &journalReplay,
+                     std::chrono::milliseconds currentTime);
+
+    /*
+     * Answer a heartbeat request of a client with a heartbeat of the same request id.
+     */
+    void onHeartbeatRequest(const std::string &clientName, const Envelope::Envelope &envelope);
+
+    /*
+     * Pass the credit of a client for a large result to the worker that runs the job.
+     */
+    void onCreditRequest(const std::string &clientName, const Envelope::Envelope &envelope);
+
+    /*
+     * Answer a request of the mmi namespace: the discovery of a service and the dead letters of a service.
+     */
+    void onMmiRequest(const std::string &clientName,
+                      const std::string &userId,
+                      uint64_t requestId,
+                      const JobqMessages::SubmitRequest &submitRequest);
+
+    /*
+     * Forward a chunk of a large result to its client with the job id of the client, its data frame without a copy.
+     */
+    void onChunkMessage(const std::string &workerName,
+                        const Envelope::Envelope &envelope,
+                        std::vector<zmq::message_t> &frames);
+
+    /*
+     * Send an envelope with a body to a client.
+     */
+    [[nodiscard]] bool sendClientMessage(const std::string &clientName,
+                                         uint16_t messageType,
+                                         uint64_t requestId,
+                                         const std::vector<uint8_t> &body);
+
+    /*
+     * Send an envelope with a body to a worker.
+     */
+    [[nodiscard]] bool sendWorkerMessage(const std::vector<uint8_t> &routingId,
+                                         uint16_t messageType,
+                                         const std::vector<uint8_t> &body);
+
+    /*
+     * Send REJECTED to a client and count the refusal.
+     */
+    void sendRejected(const std::string &clientName,
+                      uint64_t requestId,
+                      uint64_t jobId,
+                      JobqDefinitions::JobqStatusType jobqStatusType,
+                      uint64_t limit);
+
+    /*
+     * Send ACCEPTED to a client, or hold it until the journal batch is flushed.
+     */
+    void sendAccepted(const std::string &clientName,
+                      uint64_t requestId,
+                      uint64_t jobId,
+                      uint64_t queuedCount);
+
+    /*
+     * Send the responses that waited for a flush.
+     */
+    void sendPendingResponses();
+
+    /*
+     * Send DISCONNECT to a worker.
+     */
+    void sendDisconnect(const std::vector<uint8_t> &routingId,
+                        JobqDefinitions::JobqStatusType jobqStatusType,
+                        std::string_view reasonText);
+
+    /*
+     * Run the pair check of a client request, false when the request must be dropped.
+     */
+    [[nodiscard]] bool getClientAdmitted(std::chrono::milliseconds currentTime);
+
+    /*
+     * Get whether the broker may take workers, a passive broker or a backup that waits does not.
+     */
+    [[nodiscard]] bool getWorkersAdmitted() const;
+
+    /*
+     * Find the queue and the selector of a service and make them when the service is new and the maximum allows.
+     */
+    [[nodiscard]] bool addService(const std::string &service);
+
+    /*
+     * End a queued or running job without a result: state, journal, FAILED to its client, counter and trace.
+     */
+    void failJob(const JobTable::Job &job,
+                 JobqDefinitions::JobqStatusType jobqStatusType,
+                 std::string_view reasonText,
+                 std::chrono::milliseconds currentTime);
+
+    /*
+     * Quarantine a job that used its attempts: state, dead letter, journal, FAILED to its client, counter and trace.
+     */
+    void quarantineJob(const JobTable::Job &job, std::chrono::milliseconds currentTime);
+
+    /*
+     * Keep the job id of a result or a failure that did not reach its client for the next message of the client.
+     */
+    void holdResult(const std::string &clientName, uint64_t jobId);
+
+    /*
+     * Send the results and failures that waited for a client, the ones that still can not go out wait again.
+     */
+    void sendHeldResults(const std::string &clientName);
+
+    /*
+     * Forget the held results whose jobs left the table.
+     */
+    void removeHeldResults();
+
+    /*
+     * Give a worker the credit of a dispatched job back when the job still holds it.
+     */
+    void returnCredit(const std::string &workerName, uint64_t dispatchId);
+
+    /*
+     * Keep track of the deadline of a running job.
+     */
+    void addRunningDeadline(const JobTable::Job &job);
+
+    /*
+     * Forget the deadline of a job that is no longer running.
+     */
+    void removeRunningDeadline(const JobTable::Job &job);
+
+    /*
+     * Append a dispatch to the journal, a failed append makes the broker fatal.
+     */
+    void journalDispatched(const JobTable::JobKey &jobKey,
+                           uint32_t attempt,
+                           const std::string &workerName);
+
+    /*
+     * Append a requeue to the journal, a failed append makes the broker fatal.
+     */
+    void journalRequeued(const JobTable::JobKey &jobKey, uint32_t attempt);
+
+    /*
+     * Append the end of a job to the journal, a failed append makes the broker fatal.
+     */
+    void journalFinished(const JobTable::JobKey &jobKey,
+                         JobqDefinitions::JobqStatusType jobqStatusType);
+
+    /*
+     * Flush the journal batch when it is due or a drain runs, then send the responses that waited for it.
+     */
+    void flushJournal(std::chrono::milliseconds currentTime, bool forced);
+
+    /*
+     * Send the heartbeats to the workers, mark the silent ones and expire the ones silent for too long.
+     */
+    void maintainWorkers(std::chrono::milliseconds currentTime);
+
+    /*
+     * Remove retained jobs, idle clients, idle services and compact a long journal.
+     */
+    void maintainTables(std::chrono::milliseconds currentTime);
+
+    /*
+     * Publish the statistics when their period passed.
+     */
+    void publishStatistics(std::chrono::milliseconds currentTime);
+
+    /*
+     * Get the queued and running jobs of the clients that share a ZAP user id, or of one client without it.
+     */
+    [[nodiscard]] size_t getUnfinishedCount(const std::string &clientName,
+                                            const std::string &userId) const;
+
+    /*
+     * Close the sockets and the journal in any state of the broker.
+     */
+    void cleanUp();
 
 private:
     Context::Context &context;                     // reference to context
@@ -290,6 +508,21 @@ private:
     std::chrono::milliseconds drainStartTime;    // steady time at which the drain started
     std::chrono::milliseconds lastHeartbeatTime; // steady time of the last heartbeats to the workers
     uint64_t heartbeatCounter;                   // heartbeats sent to the workers
+    std::chrono::milliseconds lastTableTime;     // steady time of the last run of the housekeeping
+    std::map<std::vector<uint8_t>, std::string> workerNames; // worker name of every routing id
+    std::map<std::string, std::map<size_t, std::string>>
+        selectorWorkers; // worker name by selector index of every service
+    std::map<std::string, std::set<uint64_t>>
+        outstandingDispatchIds; // dispatch ids that hold credit of every worker
+    std::map<std::string, std::chrono::milliseconds>
+        workerSeenTimes; // steady time of the last message of every worker
+    std::multimap<std::chrono::milliseconds, JobTable::JobKey>
+        runningDeadlines;                   // running jobs by their deadline
+    std::set<std::string> contestedClients; // clients whose routing id another key tried to take
+    std::map<std::string, std::set<std::string>> userClients; // client identities of every user id
+    std::vector<PendingResponse> pendingResponses; // responses that wait for the journal flush
+    std::map<std::string, std::set<uint64_t>>
+        heldJobIds; // finished jobs of every client whose result did not reach it
 };
 
 } // namespace netcom::Broker
