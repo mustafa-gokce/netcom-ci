@@ -1192,10 +1192,10 @@ void LedgerWorker::handleAuditRange(const std::string &userId,
     LedgerDatabase::LedgerDatabase &ledgerDatabase = this->acquireDatabase();
     std::vector<LedgerMessages::AuditRecord> auditRecords;
     uint64_t headSequence = 0;
-    std::vector<uint8_t> headHash;
     LedgerDatabase::DatabaseStatusType databaseStatusType
         = ledgerDatabase.getAuditRecords(ledgerRequest.firstSequence, recordCount, auditRecords);
     if (databaseStatusType == LedgerDatabase::DatabaseStatusType::SUCCEEDED) {
+        std::vector<uint8_t> headHash;
         databaseStatusType = ledgerDatabase.getAuditHead(headSequence, headHash);
     }
     this->releaseDatabase(ledgerDatabase);
