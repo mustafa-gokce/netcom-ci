@@ -77,6 +77,17 @@ Then run `echo $?` to see the exit code. It prints `0`.
 - `Money of 2 bytes is refused`, `ModeType 4 is refused  04` and `Command tag 2 is refused  92 02 01` show the refusals.
 - `object_with_zone UserId 7` builds the object of a strong id in a zone.
 
+## Step 8: Ask for the usage
+
+Run `build/netcom_example_27_msgpack_custom_adaptor --help`. It prints the usage on the standard output and ends with the exit code `0`:
+
+```
+usage: netcom_example_27_msgpack_custom_adaptor [options]
+  --help  print this usage text and exit
+```
+
+An unknown option or argument, such as `build/netcom_example_27_msgpack_custom_adaptor --unknown-option`, prints its reason and the same usage on the standard error and ends with the exit code `64`.
+
 ## Try it yourself
 
 1. Allow the mode 4: change `static_cast<uint64_t>(ModeType::FAILED)` in the range check of `convert<ModeType>` to `4`. The line `ModeType 4 is refused` becomes `FAIL` and the exit code is `1`.
