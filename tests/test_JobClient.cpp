@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <set>
 #include <string>
 #include <string_view>
@@ -34,7 +35,7 @@ namespace {
 
 struct BrokerMessage
 {
-    std::string routingId;     // routing id of the client that sent the message
+    std::string clientName;    // name of the client in the message, else the name of its connection
     uint16_t messageType = 0;  // message type of the envelope
     uint64_t requestId = 0;    // request id of the envelope
     std::vector<uint8_t> body; // body of the envelope
@@ -67,6 +68,8 @@ public:
         , socket(context, Definitions::SocketType::ROUTER, name)
         , messages()
         , autoResult(false)
+        , clientNames()
+        , routingIds()
     {}
     ~MockBroker() = default;
 
@@ -80,13 +83,12 @@ public:
 
 public:
     /*
-     * Open the socket and bind it, a client that connects again with its routing id takes over.
+     * Open the socket and bind it, a client that connects again is found by the name in its messages.
      */
     [[nodiscard]] bool open(const std::string &endpoint)
     {
-        // a client keeps its routing id over a failover
+        // libzmq gives the routing ids
         SocketOptions::SocketOptions socketOptions;
-        socketOptions.routerHandover = true;
         socketOptions.lingerTimeout = std::chrono::milliseconds::zero();
 
         // expose whether the broker listens
@@ -114,11 +116,12 @@ public:
                 continue;
             }
             BrokerMessage brokerMessage;
-            brokerMessage.routingId = std::string(static_cast<const char *>(frames.at(0).data()),
-                                                  frames.at(0).size());
+            const std::string routingId(static_cast<const char *>(frames.at(0).data()),
+                                        frames.at(0).size());
             brokerMessage.messageType = envelope.getMessageType();
             brokerMessage.requestId = envelope.getRequestId();
             brokerMessage.body = envelope.getBody();
+            brokerMessage.clientName = this->getClientName(routingId, brokerMessage);
             this->messages.push_back(brokerMessage);
 
             // the automatic mode accepts a submission and answers it with its payload
@@ -128,7 +131,7 @@ public:
                 const JobqMessages::SubmitRequest submitRequest(brokerMessage.body.data(),
                                                                 brokerMessage.body.size());
                 const JobqMessages::AcceptedResponse acceptedResponse(submitRequest.getJobId(), 1);
-                this->sendMessage(brokerMessage.routingId,
+                this->sendMessage(brokerMessage.clientName,
                                   JobqDefinitions::fromMessageType(
                                       JobqDefinitions::MessageType::ACCEPTED),
                                   brokerMessage.requestId,
@@ -142,7 +145,7 @@ public:
                                   submitRequest.getPayload().size(),
                                   CRC32::getCRC32(submitRequest.getPayload().data(),
                                                   submitRequest.getPayload().size()));
-                this->sendMessage(brokerMessage.routingId,
+                this->sendMessage(brokerMessage.clientName,
                                   JobqDefinitions::fromMessageType(
                                       JobqDefinitions::MessageType::RESULT),
                                   0,
@@ -154,13 +157,14 @@ public:
     /*
      * Send an envelope to a client.
      */
-    void sendMessage(const std::string &routingId,
+    void sendMessage(const std::string &clientName,
                      const uint16_t messageType,
                      const uint64_t requestId,
                      const std::vector<uint8_t> &body)
     {
-        // build the frames: routing id and envelope
+        // build the frames: routing id of the latest connection of the client and envelope
         const Envelope::Envelope envelope(messageType, requestId, this->clock.getWallTime(), body);
+        const std::string routingId = this->getRoutingId(clientName);
         std::vector<zmq::message_t> frames;
         frames.emplace_back(routingId.data(), routingId.size());
         frames.emplace_back(envelope.getBytes().data(), envelope.getBytes().size());
@@ -170,7 +174,7 @@ public:
     /*
      * Send a chunk, an envelope and a data frame, to a client.
      */
-    void sendChunk(const std::string &routingId,
+    void sendChunk(const std::string &clientName,
                    const JobqMessages::ChunkMessage &chunkMessage,
                    const std::vector<uint8_t> &data)
     {
@@ -180,6 +184,7 @@ public:
                                           0,
                                           this->clock.getWallTime(),
                                           chunkMessage.getBytes());
+        const std::string routingId = this->getRoutingId(clientName);
         std::vector<zmq::message_t> frames;
         frames.emplace_back(routingId.data(), routingId.size());
         frames.emplace_back(envelope.getBytes().data(), envelope.getBytes().size());
@@ -188,17 +193,76 @@ public:
     }
 
     /*
-     * Send raw frames to a client after its routing id.
+     * Send raw frames to a client after the routing id of its latest connection.
      */
-    void sendFrames(const std::string &routingId, const std::vector<std::vector<uint8_t>> &parts)
+    void sendFrames(const std::string &clientName, const std::vector<std::vector<uint8_t>> &parts)
     {
         // build the frames: routing id and the parts
+        const std::string routingId = this->getRoutingId(clientName);
         std::vector<zmq::message_t> frames;
         frames.emplace_back(routingId.data(), routingId.size());
         std::for_each(parts.cbegin(), parts.cend(), [&frames](const std::vector<uint8_t> &part) {
             frames.emplace_back(part.data(), part.size());
         });
         REQUIRE(this->socket.send(frames, true) == Definitions::SocketStatusType::SENT);
+    }
+
+    /*
+     * Get the name of the client of a message: the name of a SUBMIT or a HEARTBEAT, else the name of its connection.
+     * A named message gives the connection to its name, as the broker does.
+     */
+    [[nodiscard]] std::string getClientName(const std::string &routingId,
+                                            const BrokerMessage &brokerMessage)
+    {
+        // the name in the message
+        std::string clientName;
+        if (brokerMessage.messageType
+            == JobqDefinitions::fromMessageType(JobqDefinitions::MessageType::SUBMIT)) {
+            clientName = JobqMessages::SubmitRequest(brokerMessage.body.data(),
+                                                     brokerMessage.body.size())
+                             .getClientName();
+        }
+        if (brokerMessage.messageType
+            == Definitions::fromMessageType(Definitions::MessageType::HEARTBEAT)) {
+            clientName = ControlMessages::HeartbeatMessage(brokerMessage.body.data(),
+                                                           brokerMessage.body.size())
+                             .getName();
+        }
+
+        // a named message moves the name to its connection, any other one keeps the name of the connection
+        if (clientName.empty()) {
+            const std::map<std::string, std::string>::const_iterator iterator
+                = this->clientNames.find(routingId);
+            if (iterator != this->clientNames.cend()) {
+                return iterator->second;
+            }
+            this->routingIds[routingId] = routingId;
+            return routingId;
+        }
+        this->clientNames[routingId] = clientName;
+        this->routingIds[clientName] = routingId;
+        return clientName;
+    }
+
+    /*
+     * Get the routing id of the latest connection of a client name, the name itself for a connection without one.
+     */
+    [[nodiscard]] std::string getRoutingId(const std::string &clientName)
+    {
+        // a client that named itself since the last pump is known after one more
+        if (this->routingIds.count(clientName) == 0) {
+            this->pump();
+        }
+
+        // name must be found, else it is the routing id of a connection without a name
+        const std::map<std::string, std::string>::const_iterator iterator = this->routingIds.find(
+            clientName);
+        if (iterator == this->routingIds.cend()) {
+            return clientName;
+        }
+
+        // expose the routing id
+        return iterator->second;
     }
 
     /*
@@ -248,10 +312,12 @@ public:
     }
 
 private:
-    const Clock::Clock &clock;           // reference for clock
-    Socket::Socket socket;               // ROUTER socket of the broker
-    std::vector<BrokerMessage> messages; // messages in their order
-    bool autoResult;                     // broker accepts and answers every submission
+    const Clock::Clock &clock;                      // reference for clock
+    Socket::Socket socket;                          // ROUTER socket of the broker
+    std::vector<BrokerMessage> messages;            // messages in their order
+    bool autoResult;                                // broker accepts and answers every submission
+    std::map<std::string, std::string> clientNames; // name of every connection by its routing id
+    std::map<std::string, std::string> routingIds; // routing id of the latest connection of every name
 };
 
 class MockJobClientHandler final : public JobClientHandler::JobClientHandler
@@ -536,7 +602,7 @@ public:
                                                         submission.body.size());
         REQUIRE(submitRequest.getValid());
         const JobqMessages::AcceptedResponse acceptedResponse(submitRequest.getJobId(), queuedCount);
-        broker.sendMessage(submission.routingId,
+        broker.sendMessage(submission.clientName,
                            getType(JobqDefinitions::MessageType::ACCEPTED),
                            submission.requestId,
                            acceptedResponse.getBytes());
@@ -556,7 +622,7 @@ public:
         const JobqMessages::RejectedResponse rejectedResponse(submitRequest.getJobId(),
                                                               jobqStatusType,
                                                               100);
-        broker.sendMessage(submission.routingId,
+        broker.sendMessage(submission.clientName,
                            getType(JobqDefinitions::MessageType::REJECTED),
                            submission.requestId,
                            rejectedResponse.getBytes());
@@ -566,7 +632,7 @@ public:
      * Send the inline RESULT of a job to the client.
      */
     void sendResult(MockBroker &broker,
-                    const std::string &routingId,
+                    const std::string &clientName,
                     const uint64_t jobId,
                     const std::vector<uint8_t> &payload)
     {
@@ -579,7 +645,7 @@ public:
                                                         payload.size(),
                                                         CRC32::getCRC32(payload.data(),
                                                                         payload.size()));
-        broker.sendMessage(routingId,
+        broker.sendMessage(clientName,
                            getType(JobqDefinitions::MessageType::RESULT),
                            0,
                            resultMessage.getBytes());
@@ -589,7 +655,7 @@ public:
      * Send the trailer RESULT of a large result to the client.
      */
     void sendTrailer(MockBroker &broker,
-                     const std::string &routingId,
+                     const std::string &clientName,
                      const uint64_t jobId,
                      const uint32_t attempt,
                      const uint64_t chunkCount,
@@ -604,7 +670,7 @@ public:
                                                         chunkCount,
                                                         resultSize,
                                                         resultChecksum);
-        broker.sendMessage(routingId,
+        broker.sendMessage(clientName,
                            getType(JobqDefinitions::MessageType::RESULT),
                            0,
                            resultMessage.getBytes());
@@ -614,13 +680,13 @@ public:
      * Send the FAILED of a job to the client.
      */
     void sendFailed(MockBroker &broker,
-                    const std::string &routingId,
+                    const std::string &clientName,
                     const uint64_t jobId,
                     const JobqDefinitions::JobqStatusType jobqStatusType)
     {
         // build the failure
         const JobqMessages::FailedMessage failedMessage(jobId, jobqStatusType, 3, "gave up");
-        broker.sendMessage(routingId,
+        broker.sendMessage(clientName,
                            getType(JobqDefinitions::MessageType::FAILED),
                            0,
                            failedMessage.getBytes());
@@ -630,7 +696,7 @@ public:
      * Send one chunk to the client.
      */
     void sendChunk(MockBroker &broker,
-                   const std::string &routingId,
+                   const std::string &clientName,
                    const uint64_t jobId,
                    const uint32_t attempt,
                    const uint64_t chunkIndex,
@@ -639,7 +705,7 @@ public:
     {
         // build the chunk
         const JobqMessages::ChunkMessage chunkMessage(jobId, attempt, chunkIndex, chunkCount);
-        broker.sendChunk(routingId, chunkMessage, data);
+        broker.sendChunk(clientName, chunkMessage, data);
     }
 
     /*
@@ -682,15 +748,16 @@ TEST_CASE_METHOD(TestJobClient,
             == JobqDefinitions::JobqStatusType::DONE);
     REQUIRE(client.getUnfinishedCount() == static_cast<size_t>(1));
 
-    // the broker sees the routing id of the client and the whole job
+    // the broker sees the routing name of the client and the whole job
     REQUIRE(waitForCount(reactor, firstBroker, getType(JobqDefinitions::MessageType::SUBMIT), 1));
     const std::vector<BrokerMessage> submissions = firstBroker.getMessages(
         getType(JobqDefinitions::MessageType::SUBMIT));
-    REQUIRE(submissions.at(0).routingId == client.getRoutingName());
+    REQUIRE(submissions.at(0).clientName == client.getRoutingName());
     REQUIRE_FALSE(submissions.at(0).requestId == static_cast<uint64_t>(0));
     const JobqMessages::SubmitRequest submitRequest = getSubmission(firstBroker, 0);
     REQUIRE(submitRequest.getValid());
     REQUIRE(submitRequest.getJobId() == jobId);
+    REQUIRE(submitRequest.getClientName() == client.getRoutingName());
     REQUIRE(submitRequest.getJobHeader().service == "checksum");
     REQUIRE(submitRequest.getJobHeader().priorityType == JobqDefinitions::PriorityType::HIGH);
     REQUIRE(submitRequest.getJobHeader().traceId == static_cast<uint64_t>(99));
@@ -706,7 +773,7 @@ TEST_CASE_METHOD(TestJobClient,
     REQUIRE(client.getUnfinishedCount() == static_cast<size_t>(1));
 
     // the result ends the job exactly once
-    sendResult(firstBroker, submissions.at(0).routingId, jobId, getBytes("12345"));
+    sendResult(firstBroker, submissions.at(0).clientName, jobId, getBytes("12345"));
     REQUIRE(waitUntil(reactor, [this]() noexcept {
         return handler.results.size() == static_cast<size_t>(1);
     }));
@@ -744,7 +811,7 @@ TEST_CASE_METHOD(TestJobClient,
     REQUIRE(firstJobIds.at(1) == firstJobIds.at(0) + 1);
     REQUIRE(firstJobIds.at(2) == firstJobIds.at(0) + 2);
 
-    // the routing id is the name, a dash and eight hexadecimal digits
+    // the routing name is the name, a dash and eight hexadecimal digits
     REQUIRE(firstRoutingName.size() == std::string("client-").size() + 8);
     REQUIRE(firstRoutingName.compare(0, 7, "client-") == 0);
     REQUIRE(firstRoutingName.size() <= JobqSettings::MAXIMUM_PEER_NAME_SIZE);
@@ -1207,7 +1274,7 @@ TEST_CASE_METHOD(
                                                   0,
                                                   3,
                                                   0);
-    firstBroker.sendMessage(submissions.at(0).routingId,
+    firstBroker.sendMessage(submissions.at(0).clientName,
                             getType(JobqDefinitions::MessageType::RESULT),
                             submissions.at(0).requestId,
                             foundResult.getBytes());
@@ -1234,7 +1301,7 @@ TEST_CASE_METHOD(
                                                  0,
                                                  0,
                                                  0);
-    firstBroker.sendMessage(submissions.at(1).routingId,
+    firstBroker.sendMessage(submissions.at(1).clientName,
                             getType(JobqDefinitions::MessageType::RESULT),
                             submissions.at(1).requestId,
                             listResult.getBytes());
@@ -1283,13 +1350,13 @@ TEST_CASE_METHOD(TestJobClient,
     REQUIRE(handler.failures.at(0).jobqStatusType == JobqDefinitions::JobqStatusType::CANCELLED);
     REQUIRE(client.getUnfinishedCount() == static_cast<size_t>(0));
 
-    // later time and a late result change nothing for the handler
-    mockClock.advanceTime(10s);
-    step(reactor);
+    // a late result on the connection that the client named last and later time change nothing for the handler
     REQUIRE(waitUntil(reactor, [this, &client, jobId]() {
         sendResult(firstBroker, client.getRoutingName(), jobId, getBytes("late"));
         return client.getDuplicateCount() >= static_cast<uint64_t>(1);
     }));
+    mockClock.advanceTime(10s);
+    step(reactor);
     REQUIRE(handler.callCount == static_cast<size_t>(1));
 }
 
@@ -1363,9 +1430,9 @@ TEST_CASE_METHOD(TestJobClient,
     mockClock.advanceTime(1ms);
     REQUIRE(waitForCount(reactor, firstBroker, getHeartbeatType(), 1));
 
-    // the ping is a request with a heartbeat body, from the routing id of the client
+    // the ping is a request with a heartbeat body, named by the routing name of the client
     const BrokerMessage ping = firstBroker.getMessages(getHeartbeatType()).at(0);
-    REQUIRE(ping.routingId == client.getRoutingName());
+    REQUIRE(ping.clientName == client.getRoutingName());
     REQUIRE_FALSE(ping.requestId == static_cast<uint64_t>(0));
     const ControlMessages::HeartbeatMessage heartbeatMessage(ping.body.data(), ping.body.size());
     REQUIRE(heartbeatMessage.getValid());
@@ -1378,7 +1445,7 @@ TEST_CASE_METHOD(TestJobClient,
 
     // the broker answers with the same request id, the client stays on the first broker
     const ControlMessages::HeartbeatMessage pong("broker", 1);
-    firstBroker.sendMessage(ping.routingId, getHeartbeatType(), ping.requestId, pong.getBytes());
+    firstBroker.sendMessage(ping.clientName, getHeartbeatType(), ping.requestId, pong.getBytes());
     for (size_t index = 0; index < 20; ++index) {
         // let the pong arrive before time moves on
         step(reactor);
@@ -1423,11 +1490,11 @@ TEST_CASE_METHOD(TestJobClient,
     REQUIRE(client.getFailoverCount() >= static_cast<uint64_t>(1));
     REQUIRE(client.getResubmittedCount() >= static_cast<uint64_t>(2));
 
-    // the second broker sees every unfinished job with its id, from the same routing id
+    // the second broker sees every unfinished job with its id, under the same routing name
     std::set<uint64_t> resubmittedJobIds;
     const std::vector<BrokerMessage> resubmissions = secondBroker.getMessages(submitType);
     for (size_t index = 0; index < resubmissions.size(); ++index) {
-        REQUIRE(resubmissions.at(index).routingId == routingName);
+        REQUIRE(resubmissions.at(index).clientName == routingName);
         resubmittedJobIds.insert(getSubmission(secondBroker, index).getJobId());
     }
     REQUIRE(resubmittedJobIds == std::set<uint64_t>(jobIds.cbegin(), jobIds.cend()));
@@ -1568,7 +1635,7 @@ TEST_CASE_METHOD(TestJobClient,
         REQUIRE(creditMessage.getJobId() == jobId);
         REQUIRE(creditMessage.getAttempt() == static_cast<uint32_t>(1));
         REQUIRE(creditMessage.getCredit() == JobqSettings::CHUNK_CREDIT_STEP);
-        REQUIRE(credits.at(index).routingId == routingName);
+        REQUIRE(credits.at(index).clientName == routingName);
         REQUIRE(credits.at(index).requestId == static_cast<uint64_t>(0));
     }
     REQUIRE(credits.size() == static_cast<size_t>(2));
