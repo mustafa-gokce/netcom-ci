@@ -69,6 +69,18 @@ Then run `echo $?` to see the exit code. It prints `0`. A wrong command line end
 - `every subscriber received all 3 updates: yes` is the result: nothing was lost.
 - `subscription message 00 6E 65 77 73: unsubscribe from the prefix "news"` is the unsubscription.
 
+## Step 8: Ask for the usage
+
+Run `build/netcom_example_10_xpub_sync_start --help`. It prints the usage on the standard output and ends with the exit code `0`:
+
+```
+usage: netcom_example_10_xpub_sync_start [options] [subscribers COUNT]
+  --help  print this usage text and exit
+  subscribers COUNT sets the number of subscribers, the publisher waits for each.
+```
+
+An unknown option or argument, such as `build/netcom_example_10_xpub_sync_start --unknown-option`, prints its reason and the same usage on the standard error and ends with the exit code `64`.
+
 ## Try it yourself
 
 1. Run with more subscribers: `build/netcom_example_10_xpub_sync_start subscribers 8`. The publisher waits for eight subscription messages and every subscriber gets all three updates.

@@ -9,16 +9,10 @@
 #include <zmq.h>
 #include <zmq.hpp>
 
+#include "../apps/common/include/CommandLine.h"
 #include "../core/include/Endpoint.h"
 #include "../core/include/Settings.h"
 #include "../core/include/Utils.h"
-
-/*
- * Print the usage text.
- */
-void printUsage(std::string_view programName,
-                uint32_t defaultSubscriberCount,
-                uint32_t maximumSubscriberCount);
 
 /*
  * Parse the command line, warn the user and get false on any error.
@@ -102,6 +96,16 @@ int main(int argc, char *argv[])
 {
     using namespace netcom;
 
+    // the command line answers --help and a wrong command line by itself
+    CommandLine::CommandLine commandLine("netcom_example_10_xpub_sync_start", "");
+    commandLine.setArguments("[subscribers COUNT]", 0, 2);
+    commandLine.addNote(
+        "subscribers COUNT sets the number of subscribers, the publisher waits for each.");
+    int commandLineExitCode = 0;
+    if (!commandLine.parse(argc, argv, commandLineExitCode)) {
+        return commandLineExitCode;
+    }
+
     // settings of the example
     static constexpr int invalidCommandLineExitCode = 64;
     static constexpr uint32_t defaultSubscriberCount = 3;
@@ -110,7 +114,7 @@ int main(int argc, char *argv[])
     // command line must be valid
     uint32_t subscriberCount = defaultSubscriberCount;
     if (!parseCommandLine(argc, argv, maximumSubscriberCount, subscriberCount)) {
-        printUsage(argv[0], defaultSubscriberCount, maximumSubscriberCount);
+        Utils::printErrorLine(commandLine.getUsageText());
         return invalidCommandLineExitCode;
     }
 
@@ -121,21 +125,6 @@ int main(int argc, char *argv[])
 
     // expose whether every check ended as expected
     return firstChecked && synchronizedChecked ? 0 : 1;
-}
-
-void printUsage(const std::string_view programName,
-                const uint32_t defaultSubscriberCount,
-                const uint32_t maximumSubscriberCount)
-{
-    using namespace netcom;
-
-    // print the usage text
-    const std::string usage = std::string("Usage: ") + std::string(programName)
-                              + " [subscribers <count>]\nStarts publishing to 1 to "
-                              + std::to_string(maximumSubscriberCount)
-                              + " subscribers once each subscription arrived, "
-                              + std::to_string(defaultSubscriberCount) + " by default.";
-    Utils::printLine(usage);
 }
 
 bool parseCommandLine(const int argc,
