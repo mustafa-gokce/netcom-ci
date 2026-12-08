@@ -6,7 +6,8 @@
 # The PowerShell twin of tools/run_load_test.sh for Windows.
 # The driver is the program netcom_<study>_load of the build directory; it takes --size smoke|full|soak and --seed N
 # and prints the invariant and measured lines that tools/load_report.py reads.
-# This script adds the machine lines and, once a second, the working set of the driver from Get-Process.
+# This script adds the machine lines and samples the working set of the driver from Get-Process every
+# SAMPLE_PERIOD_MSEC, so a smoke run of less than a second is measured too.
 # The soak size also checks that the working set stays within SOAK_BAND_PERCENT of its sample after
 # SOAK_WARM_UP_SECONDS, because a driver builds its tables and fills its queues first.
 # A study that runs several programs has the script tests/e2e/<study>_load_test.ps1 as its driver instead: it gets the
@@ -31,6 +32,7 @@ $BUILD_DIRECTORY = if ($env:BUILD_DIRECTORY) { $env:BUILD_DIRECTORY } else { Joi
 $SEED = if ($env:SEED) { $env:SEED } else { '1' }
 $SOAK_BAND_PERCENT = if ($env:SOAK_BAND_PERCENT) { [int]$env:SOAK_BAND_PERCENT } else { 25 }
 $SOAK_WARM_UP_SECONDS = if ($env:SOAK_WARM_UP_SECONDS) { [int]$env:SOAK_WARM_UP_SECONDS } else { 60 }
+$SAMPLE_PERIOD_MSEC = if ($env:SAMPLE_PERIOD_MSEC) { [int]$env:SAMPLE_PERIOD_MSEC } else { 200 }
 $EXECUTABLE_SUFFIX = if ($IsWindows) { '.exe' } else { '' }
 
 # print the usage text
@@ -43,6 +45,7 @@ function print_usage {
     Write-Output '  driver options   further --name VALUE pairs for a script driver, such as --strategy all for jobq'
     Write-Output "  SOAK_BAND_PERCENT is the allowed growth of the working set in a soak run (default $SOAK_BAND_PERCENT)"
     Write-Output "  SOAK_WARM_UP_SECONDS is the time before the base sample of the band (default $SOAK_WARM_UP_SECONDS)"
+    Write-Output "  SAMPLE_PERIOD_MSEC is the time between two working set samples (default $SAMPLE_PERIOD_MSEC)"
 }
 
 # parse the arguments, the options that this script does not know go to a script driver
@@ -128,7 +131,7 @@ Set-Content -Path $REPORT_FILE -Value @(
     "machine,build type,$buildType"
 )
 
-# run the driver and sample its working set once a second
+# run the driver and sample its working set every sample period
 $outputFile = "$REPORT_FILE.out"
 $process = Start-Process -FilePath $DRIVER -ArgumentList $driverArguments -NoNewWindow -PassThru `
                          -RedirectStandardOutput $outputFile -RedirectStandardError "$outputFile.err"
@@ -137,7 +140,7 @@ $firstMemory = 0
 $warmMemory = 0
 $lastMemory = 0
 $peakMemory = 0
-$sampleCount = 0
+$stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
 while (-not $process.HasExited) {
     if (Test-Path $DRIVER_SCRIPT) {
         Start-Sleep -Seconds 1
@@ -148,14 +151,13 @@ while (-not $process.HasExited) {
         if ($firstMemory -eq 0) {
             $firstMemory = [int64]($process.WorkingSet64 / 1024)
         }
-        $sampleCount += 1
-        if ($sampleCount -gt $SOAK_WARM_UP_SECONDS -and $warmMemory -eq 0) {
+        if ($stopwatch.Elapsed.TotalSeconds -ge $SOAK_WARM_UP_SECONDS -and $warmMemory -eq 0) {
             $warmMemory = [int64]($process.WorkingSet64 / 1024)
         }
         $lastMemory = [int64]($process.WorkingSet64 / 1024)
         $peakMemory = [int64]($process.PeakWorkingSet64 / 1024)
     }
-    Start-Sleep -Seconds 1
+    Start-Sleep -Milliseconds $SAMPLE_PERIOD_MSEC
 }
 $process.WaitForExit()
 Get-Content $outputFile, "$outputFile.err" -ErrorAction SilentlyContinue | Add-Content -Path $REPORT_FILE
