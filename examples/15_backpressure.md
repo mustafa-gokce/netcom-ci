@@ -68,6 +68,17 @@ Run `echo $?`. It prints `0`.
 - `ROUTER: 100 sent, 0 WOULD_BLOCK`: a ROUTER never blocks and never tells. Its caller learns about the lost messages only by counting, which is why a protocol needs sequence numbers (L022).
 - `conflate: 10 sent, 1 received`: nine were replaced. Conflate is per socket and for single-frame messages, so it is the wrong tool for several topics on one socket: the newest message of *any* topic wins.
 
+## Step 6: Ask for the usage
+
+Run `build/netcom_example_15_backpressure --help`. It prints the usage on the standard output and ends with the exit code `0`:
+
+```
+usage: netcom_example_15_backpressure [options]
+  --help  print this usage text and exit
+```
+
+An unknown option or argument, such as `build/netcom_example_15_backpressure --unknown-option`, prints its reason and the same usage on the standard error and ends with the exit code `64`.
+
 ## Try it yourself
 
 1. Change `highWaterMark = 5` to `50` in `main`. The queue now holds 100 messages: PUSH takes every send and none blocks, and PUB and ROUTER lose nothing or almost nothing. The program says `A pattern did not behave as expected` and ends with the exit code `1`, because its table expects a flood that is larger than the queue.

@@ -8,6 +8,7 @@
 
 #include <zmq.hpp>
 
+#include "../apps/common/include/CommandLine.h"
 #include "../core/include/Clock.h"
 #include "../core/include/Definitions.h"
 #include "../core/include/Endpoint.h"
@@ -114,9 +115,16 @@ void printFlood(const std::string &pattern,
  */
 int main(int argc, char *argv[]);
 
-int main([[maybe_unused]] int argc, [[maybe_unused]] char *argv[])
+int main(int argc, char *argv[])
 {
     using namespace netcom;
+
+    // the command line answers --help and a wrong command line by itself
+    CommandLine::CommandLine commandLine("netcom_example_15_backpressure", "");
+    int commandLineExitCode = 0;
+    if (!commandLine.parse(argc, argv, commandLineExitCode)) {
+        return commandLineExitCode;
+    }
 
     // settings of the example, a queue of 5 messages on each side and 100 messages to send
     static constexpr int highWaterMark = 5;
