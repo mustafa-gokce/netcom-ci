@@ -620,15 +620,28 @@ bool getDatagramSizeAllowed(const size_t groupSize, const size_t payloadSize)
 JoinRequest::JoinRequest(const uint8_t version,
                          const uint32_t roomId,
                          const std::string_view name,
-                         const std::vector<uint8_t> &ticket)
+                         const std::vector<uint8_t> &ticket,
+                         const std::vector<uint8_t> &sessionId)
     : GenericMessage()
     , version(version)
     , roomId(roomId)
     , name(name)
     , ticket(ticket)
+    , sessionId(sessionId)
 {
+    // session id must have the size of a session id
+    if (this->sessionId.size() != ArenaSettings::SESSION_ID_SIZE) {
+        this->messageStatusType = Definitions::MessageStatusType::MALFORMED_PAYLOAD;
+        this->version = 0;
+        this->roomId = 0;
+        this->name.clear();
+        this->ticket.clear();
+        this->sessionId.clear();
+        return;
+    }
+
     // write the keys and the fields in wire order
-    static constexpr uint32_t keyCount = 4; // keys of a join request map
+    static constexpr uint32_t keyCount = 5; // keys of a join request map
     MessageWriter::MessageWriter messageWriter;
     messageWriter.writeMap(keyCount);
     messageWriter.writeString(ArenaDefinitions::VERSION_FIELD);
@@ -639,6 +652,8 @@ JoinRequest::JoinRequest(const uint8_t version,
     messageWriter.writeString(this->name);
     messageWriter.writeString(ArenaDefinitions::TICKET_FIELD);
     messageWriter.writeBinary(this->ticket.data(), this->ticket.size());
+    messageWriter.writeString(ArenaDefinitions::SESSION_FIELD);
+    messageWriter.writeBinary(this->sessionId.data(), this->sessionId.size());
 
     // keep the bytes and drop the fields of a message that is not built
     this->messageStatusType = getBuiltMessageStatusType(messageWriter, this->bytes);
@@ -647,6 +662,7 @@ JoinRequest::JoinRequest(const uint8_t version,
         this->roomId = 0;
         this->name.clear();
         this->ticket.clear();
+        this->sessionId.clear();
     }
 }
 
@@ -656,6 +672,7 @@ JoinRequest::JoinRequest(const uint8_t *data, const size_t size)
     , roomId(0)
     , name()
     , ticket()
+    , sessionId()
 {
     // decode the bytes, a version of another arena still decodes so the room can answer it
     MessageReader::MessageReader messageReader;
@@ -665,22 +682,26 @@ JoinRequest::JoinRequest(const uint8_t *data, const size_t size)
                                                      {ArenaDefinitions::VERSION_FIELD,
                                                       ArenaDefinitions::ROOM_FIELD,
                                                       ArenaDefinitions::NAME_FIELD,
-                                                      ArenaDefinitions::TICKET_FIELD},
+                                                      ArenaDefinitions::TICKET_FIELD,
+                                                      ArenaDefinitions::SESSION_FIELD},
                                                      values,
                                                      messageReader);
     if (!this->getValid()) {
         return;
     }
 
-    // read the fields
+    // read the fields, the session id must have the size of a session id
     uint8_t readVersion = 0;
     uint32_t readRoomId = 0;
     std::string readName;
     std::vector<uint8_t> readTicket;
+    std::vector<uint8_t> readSessionId;
     if (!MessageReader::readUint8(values[0], readVersion)
         || !MessageReader::readUint32(values[1], readRoomId)
         || !MessageReader::readString(values[2], Settings::MaximumStringSize, readName)
-        || !MessageReader::readBinary(values[3], Settings::MaximumBinarySize, readTicket)) {
+        || !MessageReader::readBinary(values[3], Settings::MaximumBinarySize, readTicket)
+        || !MessageReader::readBinary(values[4], ArenaSettings::SESSION_ID_SIZE, readSessionId)
+        || readSessionId.size() != ArenaSettings::SESSION_ID_SIZE) {
         this->messageStatusType = Definitions::MessageStatusType::MALFORMED_PAYLOAD;
         return;
     }
@@ -690,6 +711,7 @@ JoinRequest::JoinRequest(const uint8_t *data, const size_t size)
     this->roomId = readRoomId;
     this->name = readName;
     this->ticket = readTicket;
+    this->sessionId = readSessionId;
     this->bytes.assign(data, data + size);
 }
 
@@ -715,6 +737,12 @@ const std::vector<uint8_t> &JoinRequest::getTicket() const
 {
     // expose the ticket
     return this->ticket;
+}
+
+const std::vector<uint8_t> &JoinRequest::getSessionId() const
+{
+    // expose the session id
+    return this->sessionId;
 }
 
 JoinResponse::JoinResponse(const JoinResult &joinResult)

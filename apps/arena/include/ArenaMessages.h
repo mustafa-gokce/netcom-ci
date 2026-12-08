@@ -191,14 +191,16 @@ class JoinRequest final : public ControlMessages::GenericMessage
 {
 public:
     /*
-     * Request of a player for a seat in a room, in map form: arena version, room id, name and ticket.
+     * Request of a player for a seat in a room, in map form: arena version, room id, name, ticket and session id.
+     * The session id is the secret of the session, a join with it moves the session to the connection of the join.
      * A request of another arena version is still read, so the room can answer UNSUPPORTED_VERSION.
-     * Unknown keys are ignored for later versions, a missing key makes the request malformed.
+     * Unknown keys are ignored for later versions, a missing key or a session id of another size is malformed.
      */
     explicit JoinRequest(uint8_t version,
                          uint32_t roomId,
                          std::string_view name,
-                         const std::vector<uint8_t> &ticket);
+                         const std::vector<uint8_t> &ticket,
+                         const std::vector<uint8_t> &sessionId = std::vector<uint8_t>());
     explicit JoinRequest(const uint8_t *data, size_t size);
     ~JoinRequest() = default;
 
@@ -231,11 +233,17 @@ public:
      */
     [[nodiscard]] const std::vector<uint8_t> &getTicket() const;
 
+    /*
+     * Get the session id, never logged or published.
+     */
+    [[nodiscard]] const std::vector<uint8_t> &getSessionId() const;
+
 private:
-    uint8_t version;             // arena version of the player
-    uint32_t roomId;             // room id
-    std::string name;            // name of the player
-    std::vector<uint8_t> ticket; // ticket bytes, empty for none
+    uint8_t version;                // arena version of the player
+    uint32_t roomId;                // room id
+    std::string name;               // name of the player
+    std::vector<uint8_t> ticket;    // ticket bytes, empty for none
+    std::vector<uint8_t> sessionId; // session id of SESSION_ID_SIZE random bytes
 };
 
 class JoinResponse final : public ControlMessages::GenericMessage
