@@ -233,6 +233,7 @@ class JobMessage final : public ControlMessages::GenericMessage
 public:
     /*
      * Job that the broker hands to a worker, the header carries the attempt of this run.
+     * Its job id is the dispatch id of the broker, which the worker sends back in RESULT and CHUNK.
      */
     explicit JobMessage(uint64_t jobId,
                         const JobHeader &jobHeader,
@@ -265,7 +266,7 @@ public:
     [[nodiscard]] const std::vector<uint8_t> &getPayload() const;
 
 private:
-    uint64_t jobId;               // job id of the client
+    uint64_t jobId;               // dispatch id of the broker
     JobHeader jobHeader;          // header of the job
     std::vector<uint8_t> payload; // opaque payload of the job
 };
@@ -277,6 +278,7 @@ public:
      * Answer of a worker to one attempt of a job, which the broker forwards to the client.
      * A small result travels inline in the payload with a chunk count of zero.
      * A large result announces its chunk count, size and CRC32, its chunks follow under the credit of the client.
+     * Between worker and broker the job id is the dispatch id, the broker puts the job id of the client in its place.
      */
     explicit ResultMessage(uint64_t jobId,
                            uint32_t attempt,
@@ -333,7 +335,7 @@ public:
     [[nodiscard]] uint32_t getResultChecksum() const;
 
 private:
-    uint64_t jobId;                                 // job id of the client
+    uint64_t jobId;                                 // job id of the client, or the dispatch id
     uint32_t attempt;                               // attempt that produced the result
     JobqDefinitions::JobqStatusType jobqStatusType; // outcome of the job
     std::vector<uint8_t> payload;                   // inline result
@@ -431,6 +433,7 @@ class ChunkMessage final : public ControlMessages::GenericMessage
 public:
     /*
      * Header of one chunk of a large result, the bytes of the chunk travel in the next frame without a copy.
+     * Between worker and broker the job id is the dispatch id, the broker puts the job id of the client in its place.
      */
     explicit ChunkMessage(uint64_t jobId,
                           uint32_t attempt,
@@ -469,7 +472,7 @@ public:
     [[nodiscard]] uint64_t getChunkCount() const;
 
 private:
-    uint64_t jobId;      // job id of the client
+    uint64_t jobId;      // job id of the client, or the dispatch id
     uint32_t attempt;    // attempt that produced the chunk
     uint64_t chunkIndex; // index of the chunk
     uint64_t chunkCount; // chunks of the result
@@ -480,6 +483,7 @@ class CreditMessage final : public ControlMessages::GenericMessage
 public:
     /*
      * Chunks of a large result that the client is ready to receive, the broker passes them to the worker.
+     * The client sends its job id, the broker passes the dispatch id to the worker.
      */
     explicit CreditMessage(uint64_t jobId, uint32_t attempt, uint32_t credit);
     explicit CreditMessage(const uint8_t *data, size_t size);
@@ -510,7 +514,7 @@ public:
     [[nodiscard]] uint32_t getCredit() const;
 
 private:
-    uint64_t jobId;   // job id of the client
+    uint64_t jobId;   // job id of the client, or the dispatch id
     uint32_t attempt; // attempt whose chunks the credit is for
     uint32_t credit;  // further chunks that the client accepts
 };
