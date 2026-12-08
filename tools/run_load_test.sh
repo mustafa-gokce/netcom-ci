@@ -9,10 +9,14 @@
 # and prints the invariant and measured lines that tools/load_report.py reads.
 # This script adds the machine lines and, once a second, the resident memory of the driver from /proc/<pid>/status.
 # The soak size also checks that the resident memory stays within SOAK_BAND_PERCENT of its first sample.
+# A study that runs several programs has the script tests/e2e/<study>_load_test.sh as its driver instead: it gets the
+# build directory first, then --size, --seed and every further option of this command line, and it samples the
+# memory of its own programs, so this script samples nothing for it.
 # The report lands in the build directory, the exit code is 1 when an invariant failed; numbers never gate.
 # A study whose apps directory does not exist yet is skipped with a line.
 #
 # usage: tools/run_load_test.sh <ledger|arena|jobq|fleet> --size smoke|full|soak [--seed N] [--build-dir DIR]
+#            [driver options]
 #
 
 set -euo pipefail
@@ -28,21 +32,32 @@ readonly SOAK_BAND_PERCENT="${SOAK_BAND_PERCENT:-25}"
 # print the usage text
 print_usage() {
     echo "usage: tools/run_load_test.sh <ledger|arena|jobq|fleet> --size smoke|full|soak [--seed N] [--build-dir DIR]"
+    echo "           [driver options]"
     echo "  --size SIZE      size of the run: smoke for every push, full and soak for the nightly runs"
     echo "  --seed N         seed of the driver (default ${SEED})"
     echo "  --build-dir DIR  build directory with the load driver (default ${BUILD_DIRECTORY})"
+    echo "  driver options   further --name VALUE pairs for a script driver, such as --strategy all for jobq"
     echo "  SOAK_BAND_PERCENT is the allowed growth of the resident memory in a soak run (default ${SOAK_BAND_PERCENT})"
 }
 
-# parse the arguments
+# parse the arguments, the options that this script does not know go to a script driver
 STUDY=""
+DRIVER_OPTIONS=()
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --size) SIZE="$2"; shift 2 ;;
         --seed) SEED="$2"; shift 2 ;;
         --build-dir) BUILD_DIRECTORY="$2"; shift 2 ;;
         --help) print_usage; exit 0 ;;
-        -*) echo "unknown option: $1" >&2; print_usage >&2; exit 64 ;;
+        -*)
+            if [[ $# -lt 2 ]]; then
+                echo "option without a value: $1" >&2
+                print_usage >&2
+                exit 64
+            fi
+            DRIVER_OPTIONS+=("$1" "$2")
+            shift 2
+            ;;
         *)
             if [[ -n "${STUDY}" ]]; then
                 echo "unexpected argument: $1" >&2
@@ -79,8 +94,19 @@ if [[ ! -d "${SOURCE_DIRECTORY}/apps/${STUDY}" ]]; then
     exit 0
 fi
 
-# driver must be built
-readonly DRIVER="${BUILD_DIRECTORY}/netcom_${STUDY}_load"
+# driver must be built, or be a script of the study that takes the further options
+DRIVER_SCRIPT="false"
+DRIVER="${BUILD_DIRECTORY}/netcom_${STUDY}_load"
+if [[ -x "${SOURCE_DIRECTORY}/tests/e2e/${STUDY}_load_test.sh" ]]; then
+    DRIVER_SCRIPT="true"
+    DRIVER="${SOURCE_DIRECTORY}/tests/e2e/${STUDY}_load_test.sh"
+elif [[ ${#DRIVER_OPTIONS[@]} -gt 0 ]]; then
+    echo "unknown option: ${DRIVER_OPTIONS[0]}, the driver of ${STUDY} is a program" >&2
+    print_usage >&2
+    exit 64
+fi
+readonly DRIVER_SCRIPT
+readonly DRIVER
 if [[ ! -x "${DRIVER}" ]]; then
     echo "${DRIVER} is not found or not executable" >&2
     exit 66
@@ -102,13 +128,17 @@ get_memory_value() {
     echo "machine,build type,$(grep -E '^CMAKE_BUILD_TYPE:' "${BUILD_DIRECTORY}/CMakeCache.txt" | cut -d= -f2)"
 } > "${REPORT_FILE}"
 
-# run the driver and sample its resident memory once a second
-"${DRIVER}" --size "${SIZE}" --seed "${SEED}" >> "${REPORT_FILE}" 2>&1 &
+# run the driver and sample the resident memory of a program driver once a second
+if [[ "${DRIVER_SCRIPT}" == "true" ]]; then
+    "${DRIVER}" "${BUILD_DIRECTORY}" --size "${SIZE}" --seed "${SEED}" "${DRIVER_OPTIONS[@]}" >> "${REPORT_FILE}" 2>&1 &
+else
+    "${DRIVER}" --size "${SIZE}" --seed "${SEED}" >> "${REPORT_FILE}" 2>&1 &
+fi
 readonly DRIVER_PROCESS_ID=$!
 first_memory=""
 last_memory=""
 peak_memory=""
-while kill -0 "${DRIVER_PROCESS_ID}" 2>/dev/null; do
+while [[ "${DRIVER_SCRIPT}" == "false" ]] && kill -0 "${DRIVER_PROCESS_ID}" 2>/dev/null; do
     memory="$(get_memory_value "${DRIVER_PROCESS_ID}" VmRSS)"
     peak="$(get_memory_value "${DRIVER_PROCESS_ID}" VmHWM)"
     if [[ -n "${memory}" ]]; then
@@ -129,7 +159,7 @@ if [[ -n "${first_memory}" ]]; then
         echo "measured,${STUDY},size=${SIZE},rss_peak,${peak_memory},KiB"
     } >> "${REPORT_FILE}"
 fi
-if [[ "${SIZE}" == "soak" ]]; then
+if [[ "${SIZE}" == "soak" && "${DRIVER_SCRIPT}" == "false" ]]; then
     allowed_memory=$(( ${first_memory:-0} * (100 + SOAK_BAND_PERCENT) / 100 ))
     if [[ -n "${last_memory}" && "${last_memory}" -le "${allowed_memory}" ]]; then
         echo "invariant,${STUDY},memory flat,ok,${last_memory} KiB of at most ${allowed_memory} KiB" >> "${REPORT_FILE}"
