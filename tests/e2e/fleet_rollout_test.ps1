@@ -179,18 +179,18 @@ function run_rollout([string] $name, [string] $relayProfile, [string] $rolloutId
     $commandPort = pick_port
 
     # the admin binds the ROUTER and announces through the proxy
-    $admin = start_program $ADMIN @('rollout', '--image', $IMAGE, '--firmware', $version, '--plan', $PLAN, '--halt-at', $haltAt,
+    $adminProcess = start_program $ADMIN @('rollout', '--image', $IMAGE, '--firmware', $version, '--plan', $PLAN, '--halt-at', $haltAt,
                                    '--rollout-id', $rolloutId, '--rollout', "tcp://${LOOPBACK}:$rolloutPort",
                                    '--announce', "tcp://${LOOPBACK}:$script:proxyIngest", '--wave-timeout', $waveTimeout,
                                    '--control', "tcp://${LOOPBACK}:*") "$name-admin"
     if (-not (started_endpoint "$name-admin" 'RolloutServer')) { throw "the $name admin did not start" }
 
     # the devices fetch through the hostile relay, the samples and the announcements take the proxy
-    $relay = start_program $PYTHON @('-u', $RELAY, '--target', "${LOOPBACK}:$rolloutPort", '--listen', "${LOOPBACK}:0",
+    $relayProcess = start_program $PYTHON @('-u', $RELAY, '--target', "${LOOPBACK}:$rolloutPort", '--listen', "${LOOPBACK}:0",
                                      '--profile', $relayProfile, '--seed', $SEED, '--log', (Join-Path $WORK_DIRECTORY "$name-relay.log")) "$name-relay"
     $relayEndpoint = started_endpoint "$name-relay" 'HostileRelay'
     if (-not $relayEndpoint) { throw "the $name relay did not start" }
-    $devices = start_program $DEVICES @('--devices', $DEVICE_COUNT, '--sensors', '1', '--sites', "$SITE_COUNT", '--rate', '1',
+    $devicesProcess = start_program $DEVICES @('--devices', $DEVICE_COUNT, '--sensors', '1', '--sites', "$SITE_COUNT", '--rate', '1',
                                        '--seed', $SEED, '--dropout-chance', '0', '--firmware', '1.0.0',
                                        '--live', "tcp://${LOOPBACK}:$script:proxyIngest", '--bind', $EMPTY, '--durable', $EMPTY,
                                        '--presence', $EMPTY, '--command', "tcp://${LOOPBACK}:$commandPort", '--rollout', $relayEndpoint,
@@ -201,14 +201,14 @@ function run_rollout([string] $name, [string] $relayProfile, [string] $rolloutId
     # the admin ends the rollout on its own, complete or halted, within the time that is left
     $leftMilliseconds = [math]::Max(0, $TIMEOUT_SECONDS * 1000 - [int64]$stopwatch.ElapsedMilliseconds)
     $exitCode = -1
-    if ($admin.WaitForExit([int]$leftMilliseconds)) {
-        $exitCode = $admin.ExitCode
+    if ($adminProcess.WaitForExit([int]$leftMilliseconds)) {
+        $exitCode = $adminProcess.ExitCode
     } else {
         [Console]::Error.WriteLine("fleet_rollout_test: timeout after $TIMEOUT_SECONDS s")
-        Stop-Process -Id $admin.Id -Force -ErrorAction SilentlyContinue
+        Stop-Process -Id $adminProcess.Id -Force -ErrorAction SilentlyContinue
     }
-    stop_program $devicesControl $devices
-    Stop-Process -Id $relay.Id -Force -ErrorAction SilentlyContinue
+    stop_program $devicesControl $devicesProcess
+    Stop-Process -Id $relayProcess.Id -Force -ErrorAction SilentlyContinue
     return $exitCode
 }
 
@@ -241,7 +241,7 @@ try {
     # the proxy carries the samples of the devices and the announcements of the rollouts
     $proxyIngest = pick_port
     $proxyPublic = pick_port
-    $proxy = start_program $PROXY @('--mode', 'metrics', '--ingest', "tcp://${LOOPBACK}:$proxyIngest", '--public', "tcp://${LOOPBACK}:$proxyPublic",
+    $proxyProcess = start_program $PROXY @('--mode', 'metrics', '--ingest', "tcp://${LOOPBACK}:$proxyIngest", '--public', "tcp://${LOOPBACK}:$proxyPublic",
                                     '--alerter', $EMPTY, '--capture', $EMPTY, '--durable-input', $EMPTY, '--durable-output', $EMPTY,
                                     '--control', "tcp://${LOOPBACK}:*") 'proxy'
     $proxyControl = started_endpoint 'proxy' 'ControlServer'
@@ -252,7 +252,7 @@ try {
 
     # the forced halt: the slow link starves the canary, its devices count as failed at the short wave timeout
     $haltExit = run_rollout 'halt' 'slow' '2' '2.1.0' '5%' "$HALT_WAVE_TIMEOUT_SECONDS"
-    stop_program $proxyControl $proxy
+    stop_program $proxyControl $proxyProcess
 
     # the numbers of the runs
     $flakyLines = @(Get-Content (Join-Path $WORK_DIRECTORY 'flaky-admin.out') -ErrorAction SilentlyContinue)
