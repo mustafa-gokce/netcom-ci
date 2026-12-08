@@ -735,7 +735,7 @@ void Broker::onWorkerMessage(std::vector<zmq::message_t> &frames)
         // warn the user
         const std::string warningMessage = "Broker " + this->brokerConfiguration.brokerName
                                            + " dropped a message of the worker " + workerName
-                                           + " from a key that does not own the routing id";
+                                           + " from a key that does not own the worker name";
         Utils::logWarning(warningMessage);
         return;
     }
