@@ -1,6 +1,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <thread>
@@ -130,7 +131,7 @@ public:
     [[nodiscard]] std::unique_ptr<Publisher::Publisher> createPublisher(
         const std::string &name, const Definitions::SocketType socketType, const bool conflated)
     {
-        // expose the publisher to its owner
+        // expose the object under test to its owner
         return std::unique_ptr<Publisher::Publisher>(
             new Publisher::Publisher(*this->context, this->mockClock, name, socketType, conflated));
     }
@@ -141,13 +142,51 @@ public:
     [[nodiscard]] std::unique_ptr<LastValueCache::LastValueCache> createCache(
         const std::string &upstream, const std::string &downstream)
     {
-        // expose the cache to its owner
+        // expose a cache with room for every topic of the tests and without an age limit
+        return this->createBoundedCache(upstream, downstream, MaximumTopicCount, 0ms);
+    }
+
+    /*
+     * Create a cache with a topic limit and an age limit and a name that no other cache of the test uses.
+     */
+    [[nodiscard]] std::unique_ptr<LastValueCache::LastValueCache> createBoundedCache(
+        const std::string &upstream,
+        const std::string &downstream,
+        const size_t maximumTopicCount,
+        const std::chrono::milliseconds maximumTopicAge)
+    {
+        // expose the object under test to its owner
         return std::unique_ptr<LastValueCache::LastValueCache>(
             new LastValueCache::LastValueCache(*this->context,
                                                this->mockClock,
                                                "cache" + std::to_string(++this->cacheCounter),
                                                upstream,
-                                               downstream));
+                                               downstream,
+                                               maximumTopicCount,
+                                               maximumTopicAge));
+    }
+
+    /*
+     * Replace the cache of the fixture by a cache with a topic limit and an age limit.
+     */
+    void useBoundedCache(const size_t maximumTopicCount,
+                         const std::chrono::milliseconds maximumTopicAge)
+    {
+        // the old cache never started, so the endpoints are free
+        this->cache = this->createBoundedCache(this->upstreamEndpoint,
+                                               this->downstreamEndpoint,
+                                               maximumTopicCount,
+                                               maximumTopicAge);
+    }
+
+    /*
+     * Publish a topic and wait until the cache handled it, seen in the given counter of the cache.
+     */
+    void publishAndWait(const std::string &topic, const std::function<bool()> &condition)
+    {
+        // publish and wait for the condition
+        this->publish(topic);
+        REQUIRE(TestSupport::waitFor(condition));
     }
 
     /*
@@ -245,6 +284,8 @@ public:
     TestLastValueCache &operator=(TestLastValueCache &&other) noexcept = delete;
 
 protected:
+    static constexpr size_t MaximumTopicCount = 1000; // topic limit of the unbounded tests
+
     MockClock::MockClock mockClock;                  // clock of the publisher and the cache
     std::unique_ptr<Context::Context> context;       // context of the sockets
     std::string upstreamEndpoint;                    // endpoint of the publisher
@@ -729,4 +770,122 @@ TEST_CASE_METHOD(TestLastValueCache,
     REQUIRE(cache->start());
     REQUIRE(cache->getDownstreamEndpoint() == downstreamEndpoint);
     REQUIRE(cache->getTopicCount() == static_cast<size_t>(0));
+}
+
+TEST_CASE_METHOD(TestLastValueCache,
+                 "The limits of a cache are kept and a zero topic limit becomes one",
+                 "[LastValueCache][testLimits]")
+{
+    // the limits of the constructor
+    useBoundedCache(3, 2000ms);
+    REQUIRE(cache->getMaximumTopicCount() == static_cast<size_t>(3));
+    REQUIRE(cache->getMaximumTopicAge() == 2000ms);
+    REQUIRE(cache->getEvictedCount() == static_cast<uint64_t>(0));
+    REQUIRE(cache->getExpiredCount() == static_cast<uint64_t>(0));
+
+    // a zero topic limit holds one topic and a negative age is no age limit
+    useBoundedCache(0, -5ms);
+    REQUIRE(cache->getMaximumTopicCount() == static_cast<size_t>(1));
+    REQUIRE(cache->getMaximumTopicAge() == 0ms);
+}
+
+TEST_CASE_METHOD(TestLastValueCache,
+                 "A new topic at the topic limit replaces the topic updated longest ago",
+                 "[LastValueCache][testTopicLimit]")
+{
+    // three topics fill a cache of three, each one a step later than the one before
+    useBoundedCache(3, 0ms);
+    startAll();
+    publishAndWait("a", [this]() { return cache->getTopicCount() == static_cast<size_t>(1); });
+    mockClock.advanceTime(10ms);
+    publishAndWait("b", [this]() { return cache->getTopicCount() == static_cast<size_t>(2); });
+    mockClock.advanceTime(10ms);
+    publishAndWait("c", [this]() { return cache->getTopicCount() == static_cast<size_t>(3); });
+
+    // a newer value of "a" makes "b" the oldest topic, so the new topic "d" replaces it
+    mockClock.advanceTime(10ms);
+    publish("a");
+    mockClock.advanceTime(10ms);
+    publishAndWait("d", [this]() { return cache->getEvictedCount() == static_cast<uint64_t>(1); });
+    REQUIRE(cache->getTopicCount() == static_cast<size_t>(3));
+    REQUIRE(cache->getExpiredCount() == static_cast<uint64_t>(0));
+
+    // a late subscriber gets the three topics that stayed (in the order of the names)
+    MockSubscriberHandler subscriberHandler;
+    std::unique_ptr<Subscriber::Subscriber> subscriber = openSubscriber(subscriberHandler, "late");
+    REQUIRE(subscriber->subscribe("") == Definitions::SocketStatusType::OPENED);
+    REQUIRE(waitForEvents(*subscriber, subscriberHandler, 3));
+    REQUIRE(subscriberHandler.getEvents()
+            == std::vector<std::string>({"Publication a 2", "Publication c 1", "Publication d 1"}));
+    REQUIRE(cache->getReplayCount() == static_cast<uint64_t>(3));
+}
+
+TEST_CASE_METHOD(TestLastValueCache,
+                 "A topic without a publication for the maximum age is forgotten and not replayed",
+                 "[LastValueCache][testTopicAge]")
+{
+    // two topics at the start time
+    useBoundedCache(MaximumTopicCount, 1000ms);
+    startAll();
+    publish("old");
+    publishAndWait("young", [this]() { return cache->getTopicCount() == static_cast<size_t>(2); });
+
+    // "young" gets a new value half way, a third topic shows that the cache handled it, then "old" ages out
+    mockClock.advanceTime(600ms);
+    publish("young");
+    publishAndWait("sync", [this]() { return cache->getTopicCount() == static_cast<size_t>(3); });
+    mockClock.advanceTime(400ms);
+    REQUIRE(TestSupport::waitFor(
+        [this]() { return cache->getExpiredCount() == static_cast<uint64_t>(1); }));
+    REQUIRE(cache->getTopicCount() == static_cast<size_t>(2));
+    REQUIRE(cache->getEvictedCount() == static_cast<uint64_t>(0));
+
+    // a late subscriber gets the young topic and nothing of the old one
+    MockSubscriberHandler subscriberHandler;
+    std::unique_ptr<Subscriber::Subscriber> subscriber = openSubscriber(subscriberHandler, "late");
+    REQUIRE(subscriber->subscribe("old") == Definitions::SocketStatusType::OPENED);
+    REQUIRE(subscriber->subscribe("young") == Definitions::SocketStatusType::OPENED);
+    REQUIRE(waitForEvents(*subscriber, subscriberHandler, 1));
+    REQUIRE(subscriberHandler.getEvents() == std::vector<std::string>({"Publication young 2"}));
+
+    // the other topics expire too once their own age passes, and a new value caches a topic again
+    mockClock.advanceTime(600ms);
+    REQUIRE(TestSupport::waitFor(
+        [this]() { return cache->getExpiredCount() == static_cast<uint64_t>(3); }));
+    REQUIRE(cache->getTopicCount() == static_cast<size_t>(0));
+    publishAndWait("old", [this]() { return cache->getTopicCount() == static_cast<size_t>(1); });
+}
+
+TEST_CASE_METHOD(TestLastValueCache,
+                 "A cache without an age limit keeps a topic however old it is",
+                 "[LastValueCache][testNoAgeLimit]")
+{
+    // one topic and a long time
+    useBoundedCache(MaximumTopicCount, 0ms);
+    startAll();
+    publishAndWait("a", [this]() { return cache->getTopicCount() == static_cast<size_t>(1); });
+    mockClock.advanceTime(24 * 3600 * 1000ms);
+
+    // the cache still holds the topic after a few maintain calls, seen through a later topic
+    publishAndWait("b", [this]() { return cache->getTopicCount() == static_cast<size_t>(2); });
+    REQUIRE(cache->getExpiredCount() == static_cast<uint64_t>(0));
+}
+
+TEST_CASE_METHOD(TestLastValueCache,
+                 "A stopped cache forgets the counters of the limits with its topics",
+                 "[LastValueCache][testLimitCountersRestart]")
+{
+    // one replaced topic
+    useBoundedCache(1, 0ms);
+    startAll();
+    publishAndWait("a", [this]() { return cache->getTopicCount() == static_cast<size_t>(1); });
+    mockClock.advanceTime(10ms);
+    publishAndWait("b", [this]() { return cache->getEvictedCount() == static_cast<uint64_t>(1); });
+
+    // the next run starts with empty counters
+    cache->stop();
+    REQUIRE(cache->getTopicCount() == static_cast<size_t>(0));
+    REQUIRE(cache->start());
+    REQUIRE(cache->getEvictedCount() == static_cast<uint64_t>(0));
+    REQUIRE(cache->getExpiredCount() == static_cast<uint64_t>(0));
 }
