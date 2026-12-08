@@ -211,36 +211,34 @@ if (NETCOM_BUILD_TESTS)
     add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/dep/Catch2)
 endif()
 
-# ZeroMQ headers as system includes
-add_library(${PROJECT_NAME}_zeromq INTERFACE)
-target_include_directories(${PROJECT_NAME}_zeromq SYSTEM INTERFACE
-    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/dep/libzmq/include>
-    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/dep/cppzmq>
-    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
-)
-target_link_libraries(${PROJECT_NAME}_zeromq INTERFACE
-    cppzmq-static
-)
+# function to create a wrapper target of a dependency library with its include directories as system includes
+function(add_wrapper_target NAME LIBRARY)
+    # create the interface target
+    add_library(${PROJECT_NAME}_${NAME} INTERFACE)
 
-# MessagePack headers as system includes
-add_library(${PROJECT_NAME}_messagepack INTERFACE)
-target_include_directories(${PROJECT_NAME}_messagepack SYSTEM INTERFACE
-    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/dep/msgpack-c/include>
-    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
-)
-target_link_libraries(${PROJECT_NAME}_messagepack INTERFACE
-    msgpack-cxx
-)
+    # add the include directories after the library for the build and the include directory of the installed package
+    foreach (DIRECTORY ${ARGN})
+        target_include_directories(${PROJECT_NAME}_${NAME} SYSTEM INTERFACE
+            $<BUILD_INTERFACE:${DIRECTORY}>
+        )
+    endforeach()
+    target_include_directories(${PROJECT_NAME}_${NAME} SYSTEM INTERFACE
+        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+    )
 
-# libsodium headers as system includes
-add_library(${PROJECT_NAME}_sodium INTERFACE)
-target_include_directories(${PROJECT_NAME}_sodium SYSTEM INTERFACE
-    $<BUILD_INTERFACE:${SODIUM_INCLUDE_DIRECTORY}>
-    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+    # link the dependency library
+    target_link_libraries(${PROJECT_NAME}_${NAME} INTERFACE
+        ${LIBRARY}
+    )
+endfunction()
+
+# ZeroMQ, MessagePack and libsodium headers as system includes
+add_wrapper_target(zeromq cppzmq-static
+    ${CMAKE_CURRENT_SOURCE_DIR}/dep/libzmq/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/dep/cppzmq
 )
-target_link_libraries(${PROJECT_NAME}_sodium INTERFACE
-    sodium
-)
+add_wrapper_target(messagepack msgpack-cxx ${CMAKE_CURRENT_SOURCE_DIR}/dep/msgpack-c/include)
+add_wrapper_target(sodium sodium ${SODIUM_INCLUDE_DIRECTORY})
 
 # privately reusable settings
 add_library(${PROJECT_NAME}_settings INTERFACE)
