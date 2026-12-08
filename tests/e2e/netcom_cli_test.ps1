@@ -130,13 +130,14 @@ try {
     $exitCode = run_cli @('--version')
     report 'version' ($exitCode -eq 0 -and $out -match '^netcom_cli [0-9]+\.[0-9]+\.[0-9]+ \(')
 
-    # a wrong command line names its reason on the standard error and ends with the exit code 64
+    # a wrong command line names its reason and prints the usage on the standard error and ends with the exit code 64
     foreach ($misuse in @('--bogus', 'bogus', 'ping', 'capabilities extra', 'send req tcp://127.0.0.1:1 text',
                           'control tcp://127.0.0.1:1 restart', '')) {
         $misuseArguments = @($misuse -split ' +' | Where-Object { $_ -ne '' })
         $exitCode = run_cli $misuseArguments
         $caseName = if ($misuse -eq '') { 'no arguments' } else { $misuse }
-        report "misuse: $caseName" ($exitCode -eq 64 -and $out -eq '' -and $err.StartsWith('netcom_cli: '))
+        report "misuse: $caseName" ($exitCode -eq 64 -and $out -eq '' -and $err.StartsWith('netcom_cli: ') `
+                                    -and $err -match '(?m)^usage: netcom_cli \[options\] COMMAND')
     }
 
     # capabilities prints the capability line
