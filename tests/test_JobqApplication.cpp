@@ -1491,7 +1491,8 @@ TEST_CASE_METHOD(TestJobqApplication,
     // the frames of a submission: the routing id of the client and an envelope
     const JobqMessages::SubmitRequest submitRequest(9,
                                                     JobqMessages::JobHeader(),
-                                                    std::vector<uint8_t>({1, 2, 3}));
+                                                    std::vector<uint8_t>({1, 2, 3}),
+                                                    "");
     const Envelope::Envelope envelope(JobqDefinitions::fromMessageType(
                                           JobqDefinitions::MessageType::SUBMIT),
                                       5,
