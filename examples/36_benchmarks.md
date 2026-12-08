@@ -107,6 +107,22 @@ build-release/netcom_example_36_benchmarks codec --sizes 16,1024,1048576 > build
 - The codec rows show that packing is cheap (the `sbuffer` appends) and unpacking costs more (the zone and the objects). A reused zone saves a fifth to a third of the time of a small message, while the allocation column does not change, because a zone takes its chunks with `malloc`, which the counter does not see.
 - With a blob of 1 MB the time is the cost of one copy, and all variants meet.
 
+## Step 8: Ask for the usage
+
+Run `build/netcom_example_36_benchmarks --help`. It prints the usage on the standard output and ends with the exit code `0`:
+
+```
+usage: netcom_example_36_benchmarks [options] [latency | throughput | codec] [inproc | ipc | tcp]
+  --help              print this usage text and exit
+  --size BYTES        one size from 1 to 16777216 bytes
+  --sizes LIST        sizes separated by commas
+  --count MESSAGES    messages per measurement from 2 to 10000000
+  --io-threads COUNT  I/O threads from 1 to 64
+  Without arguments every mode runs with small sizes and counts.
+```
+
+An unknown option or argument, such as `build/netcom_example_36_benchmarks --unknown-option`, prints its reason and the same usage on the standard error and ends with the exit code `64`.
+
 ## Try it yourself
 
 1. Compare Debug and Release: run `build/netcom_example_36_benchmarks codec --size 1024` and `build-release/netcom_example_36_benchmarks codec --size 1024`. The Release numbers are several times lower.

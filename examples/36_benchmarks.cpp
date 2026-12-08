@@ -15,6 +15,7 @@
 #include <zmq.h>
 #include <zmq.hpp>
 
+#include "../apps/common/include/CommandLine.h"
 #include "../core/include/Clock.h"
 #include "../core/include/Definitions.h"
 #include "../core/include/Endpoint.h"
@@ -163,11 +164,6 @@ void operator delete[](void *memory, const std::nothrow_t &) noexcept
 #endif
 
 /*
- * Print the usage text.
- */
-void printUsage(std::string_view programName);
-
-/*
  * Split the text at the commas and parse every part as a size from 1 byte to the largest size of the example.
  * Get false when a part is no such size, the sizes stay as they were then.
  */
@@ -314,6 +310,22 @@ int main(int argc, char *argv[])
 {
     using namespace netcom;
 
+    // the command line answers --help and a wrong command line by itself
+    CommandLine::CommandLine commandLine("netcom_example_36_benchmarks", "");
+    commandLine.setArguments("[latency | throughput | codec] [inproc | ipc | tcp]", 0, 2);
+    commandLine.addTextOption("--size", "BYTES", "one size from 1 to 16777216 bytes", "");
+    commandLine.addTextOption("--sizes", "LIST", "sizes separated by commas", "");
+    commandLine.addTextOption("--count",
+                              "MESSAGES",
+                              "messages per measurement from 2 to 10000000",
+                              "");
+    commandLine.addTextOption("--io-threads", "COUNT", "I/O threads from 1 to 64", "");
+    commandLine.addNote("Without arguments every mode runs with small sizes and counts.");
+    int commandLineExitCode = 0;
+    if (!commandLine.parse(argc, argv, commandLineExitCode)) {
+        return commandLineExitCode;
+    }
+
     // settings of the example, small counts and sizes so that the examples runner passes quickly
     static constexpr int invalidCommandLineExitCode = 64;
     static constexpr uint32_t defaultLatencyCount = 300;
@@ -332,7 +344,7 @@ int main(int argc, char *argv[])
     uint32_t count = 0;
     uint32_t ioThreadCount = static_cast<uint32_t>(Settings::IO_THREAD_COUNT);
     if (!parseCommandLine(argc, argv, mode, transports, sizes, count, ioThreadCount)) {
-        printUsage(argv[0]);
+        Utils::printErrorLine(commandLine.getUsageText());
         return invalidCommandLineExitCode;
     }
 
@@ -453,22 +465,6 @@ uint8_t *allocateCounted(const std::size_t size) noexcept
 
     // expose the memory of malloc
     return static_cast<uint8_t *>(std::malloc(std::max(size, static_cast<std::size_t>(1))));
-}
-
-void printUsage(const std::string_view programName)
-{
-    using namespace netcom;
-
-    // print the usage text
-    const std::string usage
-        = std::string("Usage: ") + std::string(programName)
-          + " [latency|throughput|codec] [inproc|ipc|tcp] [--size <bytes> | "
-            "--sizes <bytes>,<bytes>,...]\n"
-          + "       [--count <messages>] [--io-threads <count>]\n"
-          + "Sizes from 1 to 16777216 bytes, counts from 2 to 10000000, I/O threads from 1 to 64.\n"
-          + "Without arguments every mode runs with small sizes and counts, "
-            "one comma separated row per measurement.";
-    Utils::printLine(usage);
 }
 
 bool parseSizes(const std::string &text, std::vector<size_t> &sizes)
