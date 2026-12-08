@@ -24,12 +24,15 @@ readonly C_COMPILER="${CC:-clang}"
 readonly COMPILER="${CXX:-clang++}"
 readonly FUZZER_FLAGS="-fsanitize=fuzzer-no-link,address,undefined"
 
+readonly JOBS="${JOBS:-${CMAKE_BUILD_PARALLEL_LEVEL:-$(nproc)}}"
+
 # print the usage text
 print_usage() {
     echo "usage: fuzz/run_fuzzers.sh [--build-dir DIR] [--seconds N]"
     echo "  --build-dir DIR  build directory (default ${BUILD_DIRECTORY})"
     echo "  --seconds N      run time of each fuzzer in seconds (default ${FUZZ_SECONDS})"
     echo "  CC and CXX select the Clang compilers (default ${C_COMPILER} and ${COMPILER})"
+    echo "  JOBS sets the build jobs (default ${JOBS}: CMAKE_BUILD_PARALLEL_LEVEL, else the processor count)"
 }
 
 # parse the arguments
@@ -51,7 +54,7 @@ cmake -S "${SOURCE_DIRECTORY}" -B "${BUILD_DIRECTORY}" -DCMAKE_BUILD_TYPE=Debug 
     -DCMAKE_C_FLAGS="${FUZZER_FLAGS}" -DCMAKE_CXX_FLAGS="${FUZZER_FLAGS} -Wno-unknown-warning-option"
 
 # build the fuzz executables
-cmake --build "${BUILD_DIRECTORY}" --parallel
+cmake --build "${BUILD_DIRECTORY}" --parallel "${JOBS}"
 
 # run each fuzzer of a fuzz source for its time
 mkdir -p "${BUILD_DIRECTORY}/findings"
