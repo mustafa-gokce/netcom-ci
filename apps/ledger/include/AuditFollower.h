@@ -54,6 +54,7 @@ public:
      * An audit head newer than the chain also starts a range request, so a lost tail is caught.
      * At the start the store is read and verified, the chains resume at their heads and catch up by range requests.
      * A broken chain is reported and stops the following of that shard; it is never stored.
+     * A store that fails to write is opened again once a head period passed, the records meanwhile come by range.
      */
     explicit AuditFollower(Context::Context &context,
                            const Clock::Clock &clock,
@@ -117,9 +118,43 @@ protected:
     void onReceivedMessage(size_t socketIndex, std::vector<zmq::message_t> &frames) final;
 
     /*
-     * Maintain the follower: retries of the range requests and the store flush.
+     * Maintain the follower: retries of the range requests and the reopening of a store that failed.
      */
     void maintain(std::chrono::milliseconds currentTime) final;
+
+private:
+    /*
+     * Verify a record against the chain of its shard, store it when it is the next one and get the verdict.
+     */
+    [[nodiscard]] AuditChain::ChainStatusType acceptRecord(
+        size_t shardIndex, const LedgerMessages::AuditRecord &auditRecord, bool fromRange);
+
+    /*
+     * Handle a record of the feed or of a range response, a record after a gap waits.
+     */
+    void handleRecord(size_t shardIndex,
+                      const LedgerMessages::AuditRecord &auditRecord,
+                      bool fromRange);
+
+    /*
+     * Store the waiting records that follow the head of a shard.
+     */
+    void drainWaitingRecords(size_t shardIndex);
+
+    /*
+     * Stop following a shard whose chain broke.
+     */
+    void breakChain(size_t shardIndex, const std::string &reason);
+
+    /*
+     * Send the range request of a shard that needs one when none is in flight.
+     */
+    void requestRange(size_t shardIndex);
+
+    /*
+     * Handle the responses and the retry reports of the range client of a shard.
+     */
+    void collectRangeResults(size_t shardIndex);
 
 private:
     const AuditFollowerOptions auditFollowerOptions;            // options of the follower
@@ -133,6 +168,12 @@ private:
     std::vector<std::map<uint64_t, LedgerMessages::AuditRecord>>
         waitingRecords;                               // records after a gap by sequence
     std::vector<size_t> socketShardIndexes;           // shard of every reactor socket index
+    std::vector<bool> rangeSockets;                   // reactor socket index is a range client
+    std::vector<bool> brokenShards;                   // chain of the shard broke
+    std::vector<bool> rangeWanted;                    // shard needs a range request
+    std::vector<bool> rangePending;                   // range request of the shard is in flight
+    bool storeFailed;                                 // last write of the store failed
+    std::chrono::milliseconds storeFailedTime;        // steady time of the last failed store write
     std::vector<std::atomic<uint64_t>> headSequences; // head of every shard for other threads
     std::atomic<uint64_t> storedCount;                // stored records
     std::atomic<uint64_t> filledCount;                // records of range responses
