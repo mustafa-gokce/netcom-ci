@@ -311,18 +311,25 @@ void writeJobHeader(MessageWriter::MessageWriter &messageWriter,
 
 SubmitRequest::SubmitRequest(const uint64_t jobId,
                              const JobHeader &jobHeader,
-                             const std::vector<uint8_t> &payload)
+                             const std::vector<uint8_t> &payload,
+                             const std::string_view clientName)
     : GenericMessage()
     , jobId(jobId)
     , jobHeader(jobHeader)
     , payload(payload)
+    , clientName(clientName)
 {
-    // write the fields in wire order
+    // write the fields in wire order, a client without a name writes the older layout
+    const bool named = !this->clientName.empty();
     MessageWriter::MessageWriter messageWriter;
-    messageWriter.writeArray(static_cast<uint32_t>(JobqDefinitions::SUBMIT_FIELD_COUNT));
+    messageWriter.writeArray(static_cast<uint32_t>(
+        named ? JobqDefinitions::SUBMIT_FIELD_COUNT : JobqDefinitions::UNNAMED_SUBMIT_FIELD_COUNT));
     messageWriter.writeUint(this->jobId);
     writeJobHeader(messageWriter, this->jobHeader, false);
     messageWriter.writeBinary(this->payload.data(), this->payload.size());
+    if (named) {
+        messageWriter.writeString(this->clientName);
+    }
 
     // keep the bytes and drop the fields of a message that is not built
     this->messageStatusType = getBuiltMessageStatusType(messageWriter, this->bytes);
@@ -330,6 +337,7 @@ SubmitRequest::SubmitRequest(const uint64_t jobId,
         this->jobId = 0;
         this->jobHeader = JobHeader();
         this->payload.clear();
+        this->clientName.clear();
     }
 }
 
@@ -338,26 +346,30 @@ SubmitRequest::SubmitRequest(const uint8_t *data, const size_t size)
     , jobId(0)
     , jobHeader()
     , payload()
+    , clientName()
 {
     // decode the bytes
     MessageReader::MessageReader messageReader;
     std::vector<msgpack::object> elements;
     this->messageStatusType = getOpenedMessageStatusType(data,
                                                          size,
-                                                         JobqDefinitions::SUBMIT_FIELD_COUNT,
+                                                         JobqDefinitions::UNNAMED_SUBMIT_FIELD_COUNT,
                                                          elements,
                                                          messageReader);
     if (!this->getValid()) {
         return;
     }
 
-    // read the fields in wire order
+    // read the fields in wire order, the client name only when the body holds it
     uint64_t readJobId = 0;
     JobHeader readHeader;
     std::vector<uint8_t> readPayload;
+    std::string readClientName;
+    const bool named = elements.size() >= JobqDefinitions::SUBMIT_FIELD_COUNT;
     if (!MessageReader::readUint64(elements[0], readJobId)
         || !readJobHeader(elements[1], false, readHeader)
-        || !MessageReader::readBinary(elements[2], JobqSettings::MaximumPayloadSize, readPayload)) {
+        || !MessageReader::readBinary(elements[2], JobqSettings::MaximumPayloadSize, readPayload)
+        || (named && !readPeerName(elements[3], readClientName))) {
         this->messageStatusType = Definitions::MessageStatusType::MALFORMED_PAYLOAD;
         return;
     }
@@ -366,6 +378,7 @@ SubmitRequest::SubmitRequest(const uint8_t *data, const size_t size)
     this->jobId = readJobId;
     this->jobHeader = readHeader;
     this->payload = readPayload;
+    this->clientName = readClientName;
     this->bytes.assign(data, data + size);
 }
 
@@ -385,6 +398,12 @@ const std::vector<uint8_t> &SubmitRequest::getPayload() const
 {
     // expose the payload
     return this->payload;
+}
+
+const std::string &SubmitRequest::getClientName() const
+{
+    // expose the client name
+    return this->clientName;
 }
 
 AcceptedResponse::AcceptedResponse(const uint64_t jobId, const uint64_t queuedCount)

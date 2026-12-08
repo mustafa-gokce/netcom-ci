@@ -64,12 +64,15 @@ class SubmitRequest final : public ControlMessages::GenericMessage
 {
 public:
     /*
-     * Job that a client submits: its job id, its header and an opaque payload that the broker never decodes.
+     * Job that a client submits: its job id, its header, an opaque payload that the broker never decodes and its name.
      * The job id is chosen by the client, so a resubmission after a failover names the same job.
+     * The client name keeps the jobs of a client together over every connection, empty names a client by its connection.
+     * The client name is a field appended to the older layout of three fields, a client without a name writes that one.
      */
     explicit SubmitRequest(uint64_t jobId,
                            const JobHeader &jobHeader,
-                           const std::vector<uint8_t> &payload);
+                           const std::vector<uint8_t> &payload,
+                           std::string_view clientName = std::string_view());
     explicit SubmitRequest(const uint8_t *data, size_t size);
     ~SubmitRequest() = default;
 
@@ -97,10 +100,16 @@ public:
      */
     [[nodiscard]] const std::vector<uint8_t> &getPayload() const;
 
+    /*
+     * Get the name of the client, empty for a client that its connection names.
+     */
+    [[nodiscard]] const std::string &getClientName() const;
+
 private:
     uint64_t jobId;               // job id of the client
     JobHeader jobHeader;          // header of the job
     std::vector<uint8_t> payload; // opaque payload of the job
+    std::string clientName;       // name of the client, empty for none
 };
 
 class AcceptedResponse final : public ControlMessages::GenericMessage
