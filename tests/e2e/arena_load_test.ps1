@@ -367,7 +367,12 @@ try {
     $memoryFile = Join-Path $WORK_DIRECTORY 'memory.csv'
     Set-Content -Path $memoryFile -Value 'second,resident_kib'
     for ($second = 1; $second -le $SECONDS_OF_RUN; $second += 1) {
-        Start-Sleep -Seconds 1
+        # sleep until the second of the run on the wall clock, so the work of the loop never stretches a long run past
+        # the end of the bots
+        $pause = $runStart.AddSeconds($second) - (Get-Date)
+        if ($pause.TotalMilliseconds -gt 0) {
+            Start-Sleep -Milliseconds ([int][math]::Ceiling($pause.TotalMilliseconds))
+        }
         $nodes[1].Refresh()
         $memoryLast = [int64]($nodes[1].WorkingSet64 / 1024)
         $memorySamples[$second] = $memoryLast
