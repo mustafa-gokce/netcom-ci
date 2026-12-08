@@ -12,6 +12,7 @@
 #include <zmq.hpp>
 #include <zmq_addon.hpp>
 
+#include "../apps/common/include/CommandLine.h"
 #include "../core/include/Definitions.h"
 #include "../core/include/Endpoint.h"
 #include "../core/include/Settings.h"
@@ -19,13 +20,6 @@
 #include "../transport/include/Context.h"
 #include "../transport/include/Socket.h"
 #include "../transport/include/SocketOptions.h"
-
-/*
- * Print the usage text.
- */
-void printUsage(std::string_view programName,
-                uint32_t defaultClientCount,
-                uint32_t maximumClientCount);
 
 /*
  * Parse the command line, warn the user and get false on any error.
@@ -90,6 +84,16 @@ int main(int argc, char *argv[])
 {
     using namespace netcom;
 
+    // the command line answers --help and a wrong command line by itself
+    CommandLine::CommandLine commandLine("netcom_example_08_dealer_router", "");
+    commandLine.setArguments("[clients COUNT]", 0, 2);
+    commandLine.addNote(
+        "clients COUNT connects 1 to 16 DEALER sockets to one ROUTER socket, 3 by default.");
+    int commandLineExitCode = 0;
+    if (!commandLine.parse(argc, argv, commandLineExitCode)) {
+        return commandLineExitCode;
+    }
+
     // settings of the example
     static constexpr int invalidCommandLineExitCode = 64;
     static constexpr uint32_t defaultClientCount = 3;
@@ -98,7 +102,7 @@ int main(int argc, char *argv[])
     // command line must be valid
     uint32_t clientCount = defaultClientCount;
     if (!parseCommandLine(argc, argv, maximumClientCount, clientCount)) {
-        printUsage(argv[0], defaultClientCount, maximumClientCount);
+        Utils::printErrorLine(commandLine.getUsageText());
         return invalidCommandLineExitCode;
     }
 
@@ -110,21 +114,6 @@ int main(int argc, char *argv[])
 
     // expose whether every check ended as expected
     return inFlightChecked && mandatoryChecked && unroutableChecked ? 0 : 1;
-}
-
-void printUsage(const std::string_view programName,
-                const uint32_t defaultClientCount,
-                const uint32_t maximumClientCount)
-{
-    using namespace netcom;
-
-    // print the usage text
-    const std::string usage = std::string("Usage: ") + std::string(programName)
-                              + " [clients <count>]\nConnects 1 to "
-                              + std::to_string(maximumClientCount)
-                              + " DEALER sockets to one ROUTER socket, "
-                              + std::to_string(defaultClientCount) + " by default.";
-    Utils::printLine(usage);
 }
 
 bool parseCommandLine(const int argc,

@@ -74,6 +74,18 @@ Then run `echo $?` to see the exit code. It prints `0`. A wrong command line end
 - `router without router_mandatory reports success and drops: yes` is the silent drop, and `router with router_mandatory refuses with EHOSTUNREACH: yes` is the error.
 - `send to an unknown routing id: UNROUTABLE` is the status of the `Socket` class. The line `WARNING Socket router can not send (Host unreachable)` that stands above it goes to standard error.
 
+## Step 8: Ask for the usage
+
+Run `build/netcom_example_08_dealer_router --help`. It prints the usage on the standard output and ends with the exit code `0`:
+
+```
+usage: netcom_example_08_dealer_router [options] [clients COUNT]
+  --help  print this usage text and exit
+  clients COUNT connects 1 to 16 DEALER sockets to one ROUTER socket, 3 by default.
+```
+
+An unknown option or argument, such as `build/netcom_example_08_dealer_router --unknown-option`, prints its reason and the same usage on the standard error and ends with the exit code `64`.
+
 ## Try it yourself
 
 1. Run with more clients: `build/netcom_example_08_dealer_router clients 5`. The five clients print their answers, each in reverse order.
