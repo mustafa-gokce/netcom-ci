@@ -43,9 +43,9 @@ constexpr size_t KICK_COMMAND_FIELD_COUNT = 3;   // seat and kick reason
 constexpr size_t REPORT_COMMAND_FIELD_COUNT = 4; // free rooms, players, tick time p99 and rooms
 
 /*
- * Get the options of both ends of the PAIR, its queues hold a full tick of packets of a full node.
+ * Get the options of both ends of the PAIR with the queue size of the configuration at each end.
  */
-[[nodiscard]] SocketOptions::SocketOptions getPairOptions();
+[[nodiscard]] SocketOptions::SocketOptions getPairOptions(size_t queueSize);
 
 /*
  * Get the array of a JOIN command: join token, room id and name.
@@ -153,6 +153,10 @@ struct RoomNodeConfiguration
     std::string recordDirectory;    // directory of the replay files, empty for no replay
     size_t roomCapacity = ArenaSettings::MAXIMUM_PLAYERS_PER_ROOM; // players of one room
     size_t maximumRoomCount = ArenaSettings::MAXIMUM_ROOM_COUNT;   // rooms of the node
+    size_t maximumUsedTicketCount
+        = ArenaSettings::MAXIMUM_USED_TICKET_COUNT; // ticket nonces that the node remembers
+    size_t pairQueueSize
+        = ArenaSettings::PAIR_QUEUE_SIZE; // commands at each end of the PAIR, a full end drops them
     std::chrono::milliseconds tickPeriod
         = ArenaSettings::TICK_PERIOD_MSEC; // simulated time of one tick
 };

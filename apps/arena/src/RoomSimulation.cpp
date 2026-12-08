@@ -46,14 +46,11 @@ namespace {
 
 } // namespace
 
-SocketOptions::SocketOptions getPairOptions()
+SocketOptions::SocketOptions getPairOptions(const size_t queueSize)
 {
-    // the PAIR carries every packet of every player of the node, so its queues hold a full tick of the node
-    static constexpr int pairQueueFactor = 4;
+    // the PAIR carries every packet of every player of the node, both ends queue the same count
     SocketOptions::SocketOptions pairOptions;
-    pairOptions.sendHighWaterMark = static_cast<int>(ArenaSettings::MAXIMUM_PLAYERS_PER_ROOM
-                                                     * ArenaSettings::MAXIMUM_ROOM_COUNT)
-                                    * pairQueueFactor;
+    pairOptions.sendHighWaterMark = static_cast<int>(queueSize);
     pairOptions.receiveHighWaterMark = pairOptions.sendHighWaterMark;
     return pairOptions;
 }
@@ -373,7 +370,8 @@ bool RoomSimulation::openSockets(Reactor::Reactor &reactor)
     this->watchedRoomIds.clear();
 
     // PAIR must connect to the network thread
-    if (this->pairSocket.open(getPairOptions()) != Definitions::SocketStatusType::OPENED
+    if (this->pairSocket.open(getPairOptions(this->roomNodeConfiguration.pairQueueSize))
+            != Definitions::SocketStatusType::OPENED
         || this->pairSocket.connect(this->pairEndpoint)
                != Definitions::SocketStatusType::CONNECTED) {
         // warn the user
