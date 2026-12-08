@@ -4,8 +4,10 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "../../../core/include/Clock.h"
@@ -165,17 +167,44 @@ private:
 
     /*
      * Replay one file into the replay result.
+     * The file is read in chunks, so only the unfinished jobs of a long journal are held in memory.
      */
-    [[nodiscard]] bool replayFile(const std::string &filePath, JournalReplay &journalReplay) const;
+    [[nodiscard]] bool replayFile(const std::string &filePath, JournalReplay &journalReplay);
+
+    /*
+     * Apply one intact record to the replayed jobs, false for a record whose content can not be trusted.
+     */
+    [[nodiscard]] bool applyRecord(const MessageJournal::JournalRecord &journalRecord,
+                                   JournalReplay &journalReplay);
+
+    /*
+     * Finish or discard the compacted file that an interrupted compaction left behind.
+     * A complete one without its journal becomes the journal, any other one is deleted.
+     */
+    [[nodiscard]] bool recoverCompaction(bool &compactionRecovered) const;
+
+    /*
+     * Write the unfinished jobs with their attempt counts as a snapshot to the compacted file and flush it.
+     */
+    [[nodiscard]] bool writeSnapshot(const std::vector<JobTable::Job> &unfinishedJobs) const;
+
+    /*
+     * Move the compacted file over the journal, where a rename does not replace a file the journal goes first.
+     */
+    [[nodiscard]] bool replaceJournal() const;
 
 private:
-    const Clock::Clock &clock;                     // reference for clock
-    const std::string path;                        // path of the journal
-    const bool flushEveryRecord;                   // flush after every record
-    MessageJournal::MessageJournal messageJournal; // journal file
-    size_t unflushedCount;                         // records that wait for a flush
-    std::chrono::milliseconds firstUnflushedTime;  // steady time of the oldest unflushed record
-    uint64_t recordCount;                          // records since the last compaction
+    const Clock::Clock &clock;                      // reference for clock
+    const std::string path;                         // path of the journal
+    const bool flushEveryRecord;                    // flush after every record
+    MessageJournal::MessageJournal messageJournal;  // journal file
+    size_t unflushedCount;                          // records that wait for a flush
+    std::chrono::milliseconds firstUnflushedTime;   // steady time of the oldest unflushed record
+    uint64_t recordCount;                           // records since the last compaction attempt
+    std::map<uint64_t, JobTable::Job> replayedJobs; // unfinished jobs of a replay by acceptance
+    std::map<std::pair<std::string, uint64_t>, uint64_t>
+        replayedAcceptances;   // acceptance of every unfinished job of a replay by its key
+    uint64_t snapshotJobCount; // jobs of a snapshot that a replay has still to read
 };
 
 } // namespace netcom::BrokerJournal
