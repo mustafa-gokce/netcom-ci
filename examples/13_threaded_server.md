@@ -75,6 +75,17 @@ Run `echo $?`. It prints `0`.
 - The shares change from run to run. The DEALER deals in turn, but which request comes next depends on the order in which the four clients send.
 - Nothing in the server code names a client. The routing id frame is the only address, and the ROUTER makes it up for every connection.
 
+## Step 8: Ask for the usage
+
+Run `build/netcom_example_13_threaded_server --help`. It prints the usage on the standard output and ends with the exit code `0`:
+
+```
+usage: netcom_example_13_threaded_server [options]
+  --help  print this usage text and exit
+```
+
+An unknown option or argument, such as `build/netcom_example_13_threaded_server --unknown-option`, prints its reason and the same usage on the standard error and ends with the exit code `64`.
+
 ## Try it yourself
 
 1. See who answered. The reply ends with `(worker N)`. In `runClient`, print `texts.at(0)` for the first client only, and run the program a few times to see how the requests of one client move between workers.
