@@ -263,6 +263,7 @@ number to remember.
 | 34_curve | `tcp://127.0.0.1:*` |
 | 35_zap | `tcp://127.0.0.1:*`, the ZAP handler on `inproc://zeromq.zap.01` |
 | 36_benchmarks | `inproc`, `ipc` where the platform has it, `tcp://127.0.0.1:*` |
+| 42_draft_radio_dish | `udp://127.0.0.1:5596`, only in the draft API build, `--port` changes it |
 
 ### Programs
 
@@ -282,11 +283,11 @@ connects to in the column "Connects to".
 | netcom_ledger_client | none | none | 5570, with `--shards` also 5571, cross-shard transfers 5575 | none |
 | netcom_ledger_admin | none | none | the database file, no network | none |
 | netcom_ledger_load | none | none | the servers that it starts on `tcp://127.0.0.1:*` | none |
-| netcom_arena_lobby | 5580 `ROUTER` | 5610 | none | none |
-| netcom_arena_room | 5581 `ROUTER`, 5586 spectator `XPUB` | 5611 | 5580 | `--node N` (1 to 4) adds N - 1 to every port, so node 2 is 5582, 5587 and 5612 |
-| netcom_arena_player | none | none | 5580 | none |
-| netcom_arena_bots | none | none | 5580 | none |
-| netcom_arena_replay | none | none | 5586 or a replay file | none |
+| netcom_arena_lobby | 5580 `ROUTER` of players and room nodes, 5585 spectator `XPUB` | 5610 | the spectator `XPUB` of every room node | none |
+| netcom_arena_room | 5581 `ROUTER`, 5586 spectator `XPUB`, 5592 snapshot `PUB` | 5611 | 5580 | `--node N` (1 to 4) adds N - 1 to every port, so node 2 is 5582, 5587, 5593 and 5612 |
+| netcom_arena_player | none | none | 5580, or a room node with `--room` and its snapshot `PUB` | none |
+| netcom_arena_bots | none | none, `--control` adds one | 5580, or a room node with `--room` and its snapshot `PUB` | none |
+| netcom_arena_replay | none | none | a replay file, or 5585 or 5586 with `--watch` | none |
 | netcom_jobq_broker | 5520 clients `ROUTER`, 5521 workers `ROUTER`, 5522 statistics `PUB`, 5523 peer state `PUB` of a pair, the capture `PUB` at the endpoint that `--tap` names (5524 in the examples) | 5620 | 5533 or 5523, the peer state of the other broker of a pair | `--backup` adds 10 to every default port (5530, 5531, 5532, 5533, 5630), a port that is given stays as it is |
 | netcom_jobq_worker | none | 5621 | 5521 and 5531 | none, a second worker on the same computer takes `--control tcp://127.0.0.1:*` |
 | netcom_jobq_client | none | none | 5520 and 5530 | none |
@@ -310,6 +311,7 @@ Every default port above lies in one of these ranges, so a new program picks a f
 | 5570 to 5579 | ledger data |
 | 5580 to 5589 | arena data |
 | 5590 and 5591 | control endpoints of example 33 and of the fleetscope proxy |
+| 5592 to 5596 | arena snapshot `PUB` of room nodes 1 to 4 and the UDP `DISH` of example 42 |
 | 5600 to 5649 | control endpoints of the other programs and the command channel of the fleetscope devices |
 | 5657 to 5891, 6000, 6100 and 6200 | fleetscope proxy nodes 1 to 3 (offsets of 100) |
 | 5900 | legacy gateway of the fleetscope proxy |
