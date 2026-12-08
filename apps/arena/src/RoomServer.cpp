@@ -1031,7 +1031,7 @@ void RoomServer::sendLeave(const uint32_t roomId, const uint16_t entityId)
 void RoomServer::sendUnsentLeaves()
 {
     // the seats go in order, the first LEAVE that does not fit ends the pass
-    const std::set<std::pair<uint32_t, uint16_t>>::iterator unsentIterator = std::find_if(
+    const std::set<std::pair<uint32_t, uint16_t>>::const_iterator unsentIterator = std::find_if(
         this->unsentLeaves.cbegin(),
         this->unsentLeaves.cend(),
         [this](const std::pair<uint32_t, uint16_t> &seat) {
