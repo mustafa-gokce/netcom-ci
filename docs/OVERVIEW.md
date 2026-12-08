@@ -287,10 +287,10 @@ connects to in the column "Connects to".
 | netcom_arena_player | none | none | 5580 | none |
 | netcom_arena_bots | none | none | 5580 | none |
 | netcom_arena_replay | none | none | 5586 or a replay file | none |
-| netcom_jobq_broker | 5520 clients `ROUTER`, 5521 workers `ROUTER`, 5522 statistics `PUB`, 5523 peer state `PUB` of a pair, 5524 capture `PUB` of `--tap` | 5620 | 5533 or 5523, the peer state of the other broker of a pair | `--backup` adds 10 to every port (5530, 5531, 5532, 5533, 5534, 5630) |
+| netcom_jobq_broker | 5520 clients `ROUTER`, 5521 workers `ROUTER`, 5522 statistics `PUB`, 5523 peer state `PUB` of a pair, the capture `PUB` at the endpoint that `--tap` names (5524 in the examples) | 5620 | 5533 or 5523, the peer state of the other broker of a pair | `--backup` adds 10 to every default port (5530, 5531, 5532, 5533, 5630), a port that is given stays as it is |
 | netcom_jobq_worker | none | 5621 | 5521 and 5531 | none, a second worker on the same computer takes `--control tcp://127.0.0.1:*` |
 | netcom_jobq_client | none | none | 5520 and 5530 | none |
-| netcom_jobq_monitor | none | none | 5522, or 5524 with `--tap` | none |
+| netcom_jobq_monitor | none | none | 5522, or with `--tap` the capture endpoint that `--tap` of the broker names | none |
 | netcom_fleet_devices | 5560 live `PUB` | 5640 | 5561 and 5563 | none |
 | netcom_fleet_proxy | 5561 ingest `XSUB`, 5562 public `XPUB`, 5563 durable `PULL`, 5557 capture, 5900 legacy gateway | 5591 | none | `--node N` (1 to 3) adds 100 x N to every port, so node 1 is 5661, 5662, 5663, 5657, 6000 and 5691 |
 | netcom_fleet_cache | 5564 last values `XPUB`, 5565 registry `ROUTER` | 5642 | 5562 | none |
