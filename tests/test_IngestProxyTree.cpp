@@ -5,6 +5,7 @@
 #include <iterator>
 #include <map>
 #include <memory>
+#include <numeric>
 #include <set>
 #include <string>
 #include <string_view>
@@ -320,6 +321,25 @@ public:
         }
     }
 
+    /*
+     * Get the messages that the published prefix counters of a proxy counted.
+     */
+    [[nodiscard]] static uint64_t getCountedMessageCount(const IngestProxy::IngestProxy &ingestProxy)
+    {
+        // add the message counts of every prefix
+        const std::map<std::string, IngestProxy::PrefixCounter> prefixCounters
+            = ingestProxy.getPrefixCounters();
+        return std::accumulate(prefixCounters.cbegin(),
+                               prefixCounters.cend(),
+                               static_cast<uint64_t>(0),
+                               [](const uint64_t count,
+                                  const std::pair<const std::string, IngestProxy::PrefixCounter>
+                                      &prefixCounter) {
+                                   // count of the prefix
+                                   return count + prefixCounter.second.messageCount;
+                               });
+    }
+
     // delete copy and move operators
     TestIngestProxyTree(const TestIngestProxyTree &other) = delete;
     TestIngestProxyTree &operator=(const TestIngestProxyTree &other) = delete;
@@ -566,7 +586,12 @@ TEST_CASE_METHOD(TestIngestProxyTree,
     REQUIRE(dashboardHandler.getTopics() == topics);
     REQUIRE(dashboardHandler.getGaps().empty());
 
-    // every region counted the devices of its shard and no other
+    // every region counted the devices of its shard and no other, after it published the counters of its last poll
+    REQUIRE(TestSupport::waitFor([&northProxy, &southProxy, &deviceShards]() {
+        // the counters of both regions reach every publication
+        return getCountedMessageCount(*northProxy) + getCountedMessageCount(*southProxy)
+               == 2 * deviceShards.size();
+    }));
     const std::map<std::string, IngestProxy::PrefixCounter> northCounters
         = northProxy->getPrefixCounters();
     const std::map<std::string, IngestProxy::PrefixCounter> southCounters
