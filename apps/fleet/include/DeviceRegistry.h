@@ -1,13 +1,13 @@
 #ifndef NETCOM_DEVICE_REGISTRY_H
 #define NETCOM_DEVICE_REGISTRY_H
 
-#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -36,7 +36,7 @@ struct DeviceRegistryConfiguration
     std::string updateEndpoint;   // PUB of the registry updates
     std::string presenceEndpoint; // PULL of the presence updates of the devices
     size_t maximumEntryCount
-        = FleetSettings::MAXIMUM_REGISTRY_ENTRY_COUNT; // most devices of the registry
+        = FleetSettings::MAXIMUM_REGISTRY_ENTRY_COUNT; // most devices of the registry, at most the default
 };
 
 /*
@@ -65,7 +65,8 @@ public:
      * A client takes pages of the snapshot over ROUTER, each with the sequence at which it was taken.
      * The client then applies the updates whose sequence is above that of its entry.
      * An entry that is not renewed within its time to live is removed and the removal is published as EXPIRED.
-     * While nothing changes, a heartbeat with the sequence and the entry count goes out every heartbeat period.
+     * A heartbeat with the sequence and the entry count goes out every heartbeat period and after a new subscription.
+     * A mirror that waits for its first heartbeat knows that its subscription is in place before it takes the snapshot.
      * A new device at the maximum entry count is refused and counted, never an existing one dropped.
      */
     explicit DeviceRegistry(Context::Context &context,
@@ -111,7 +112,8 @@ public:
 
 protected:
     /*
-     * Open the ROUTER, the PUB and the PULL in the thread of the registry.
+     * Open the ROUTER, the XPUB and the PULL in the thread of the registry.
+     * The XPUB is verbose, so every new subscription reaches the registry and gets a heartbeat at once.
      */
     [[nodiscard]] bool openSockets(Reactor::Reactor &reactor) final;
 
@@ -121,7 +123,7 @@ protected:
     void closeSockets() final;
 
     /*
-     * Apply a presence update of the PULL or hand a snapshot request to the server.
+     * Apply a presence update of the PULL, hand a snapshot request to the server or note a new subscription.
      */
     void onReceivedMessage(size_t socketIndex, std::vector<zmq::message_t> &frames) final;
 
@@ -142,22 +144,52 @@ private:
      */
     void publishEntry(FleetMessages::RegistryEntry &registryEntry);
 
+    /*
+     * Decode one message of the PULL and apply it, a message that is no valid presence update is counted.
+     */
+    void onReceivedPresence(const std::vector<zmq::message_t> &frames,
+                            std::chrono::milliseconds currentTime);
+
+    /*
+     * Set the steady expiry time of an entry, both in the table by name and in the expiry order.
+     */
+    void setExpiryTime(const std::string &deviceName, std::chrono::milliseconds expiryTime);
+
+    /*
+     * Forget the steady expiry time of an entry.
+     */
+    void clearExpiryTime(const std::string &deviceName);
+
+    /*
+     * Remove the entries whose time to live passed in the order of their expiry, at most a bounded number at once.
+     */
+    void expireEntries(std::chrono::milliseconds currentTime);
+
+    /*
+     * Publish the heartbeat with the sequence and the entry count.
+     */
+    void publishHeartbeat();
+
 private:
     const DeviceRegistryConfiguration deviceRegistryConfiguration; // endpoints and limits
     std::unique_ptr<RouterServer::RouterServer> snapshotServer;    // ROUTER of the snapshots
-    std::unique_ptr<Publisher::Publisher> updatePublisher;         // PUB of the updates
+    std::unique_ptr<Publisher::Publisher> updatePublisher;         // XPUB of the updates
     Socket::Socket presenceSocket;                                 // PULL of the devices
     size_t snapshotIndex;                                          // reactor index of the ROUTER
-    size_t updateIndex;                                            // reactor index of the PUB
+    size_t updateIndex;                                            // reactor index of the XPUB
     size_t presenceIndex;                                          // reactor index of the PULL
     std::map<std::string, FleetMessages::RegistryEntry> entries;   // entries by device name
     std::map<std::string, std::chrono::milliseconds> expiryTimes; // steady expiry time by device name
-    std::chrono::milliseconds nextHeartbeatTime; // steady time of the next heartbeat
-    mutable std::mutex statisticsMutex;          // lock of the counters and endpoints
-    RegistryStatistics registryStatistics;       // counters
-    std::string boundSnapshotEndpoint;           // bound endpoint of the ROUTER
-    std::string boundUpdateEndpoint;             // bound endpoint of the PUB
-    std::string boundPresenceEndpoint;           // bound endpoint of the PULL
+    std::set<std::pair<std::chrono::milliseconds, std::string>>
+        expiryOrder;                              // entries in the order of their expiry times
+    uint64_t sequence;                            // registry sequence of the last change
+    std::chrono::milliseconds nextHeartbeatTime;  // steady time of the next heartbeat
+    std::chrono::milliseconds nextRefusalLogTime; // steady time of the next warning of a refusal
+    mutable std::mutex statisticsMutex;           // lock of the counters and endpoints
+    RegistryStatistics registryStatistics;        // counters
+    std::string boundSnapshotEndpoint;            // bound endpoint of the ROUTER
+    std::string boundUpdateEndpoint;              // bound endpoint of the XPUB
+    std::string boundPresenceEndpoint;            // bound endpoint of the PULL
 };
 
 } // namespace netcom::DeviceRegistry
