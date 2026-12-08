@@ -18,6 +18,9 @@ namespace netcom::SocketOptions {
  * Socket applies them in open() before the socket binds or connects.
  * The security fields apply only to their mechanism.
  * The keepalive periods are rounded up to whole seconds, because libzmq counts them in seconds.
+ * NOTE: a peer drops a reader that stalls past the heartbeat timeout, with the messages in their buffers.
+ * NOTE: libzmq 4.3.5 aborts a reader that stalls past its own heartbeat timeout (stream_engine_base.cpp:396).
+ * A path that blocks instead of dropping turns the heartbeats off and the TCP keepalive on.
  */
 struct SocketOptions
 {
