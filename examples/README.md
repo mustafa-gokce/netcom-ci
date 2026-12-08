@@ -14,6 +14,11 @@ An example exits with 0 when its result is as expected, with 1 when it is not, a
 line. The examples runner `tools/run_examples.sh` (`tools/run_examples.ps1` on Windows) runs every built example
 with the arguments of the column "Runner arguments", where SECONDS stands for its run time.
 
+Every example, the consumer projects 37 to 39 included, answers `--help` with its usage on the standard output and the
+exit code 0. The usage starts with the line `usage: netcom_example_NN_name [options]` and has one line for each option.
+A wrong command line, an unknown option or argument, prints its reason and the same usage on the standard error and
+ends with the exit code 64. The runner checks both answers of every example.
+
 ## Examples
 
 | Example | Watch first | Runner arguments | Title | What it shows | Guide and source |
@@ -76,9 +81,10 @@ with the arguments of the column "Runner arguments", where SECONDS stands for it
 1. Go to the source directory.
 2. Run every example of the build directory: `tools/run_examples.sh build`
 3. The script builds nothing, it runs each program with the arguments of the column "Runner arguments" and prints `passed` or `failed` with its name.
-4. `RUN_SECONDS` sets the run time of the examples that take `--seconds` (default 2), `TIMEOUT_SECONDS` stops an example that runs too long (default 60).
-5. The exit code is 0 when every example exited with 0, otherwise 1.
-6. On Windows run the PowerShell twin instead: `tools/run_examples.ps1 build`
+4. Besides its normal run, the runner starts every example with `--help` and with an unknown option and checks the exit codes 0 and 64 and the streams of the usage.
+5. `RUN_SECONDS` sets the run time of the examples that take `--seconds` (default 2), `TIMEOUT_SECONDS` stops an example that runs too long (default 60).
+6. The exit code is 0 when every example exited with 0 and answered both usage checks, otherwise 1.
+7. On Windows run the PowerShell twin instead: `tools/run_examples.ps1 build`
 
 ## Consumer projects
 
