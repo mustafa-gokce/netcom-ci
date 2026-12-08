@@ -553,6 +553,43 @@ if (NETCOM_BUILD_BINARIES OR NETCOM_BUILD_TESTS)
     )
 endif()
 
+# create arena library of the multiplayer game server case study, its programs and its tests
+if (NETCOM_BUILD_BINARIES OR NETCOM_BUILD_TESTS)
+    add_library(${PROJECT_NAME}_arena_lib
+        apps/arena/include/ArenaSettings.h apps/arena/src/ArenaSettings.cpp
+        apps/arena/include/ArenaDefinitions.h apps/arena/src/ArenaDefinitions.cpp
+        apps/arena/include/ArenaMessages.h apps/arena/src/ArenaMessages.cpp
+        apps/arena/include/World.h apps/arena/src/World.cpp
+        apps/arena/include/TickClock.h apps/arena/src/TickClock.cpp
+        apps/arena/include/InputQueue.h apps/arena/src/InputQueue.cpp
+        apps/arena/include/SnapshotBuilder.h apps/arena/src/SnapshotBuilder.cpp
+        apps/arena/include/InterestFilter.h apps/arena/src/InterestFilter.cpp
+        apps/arena/include/ReplayRecorder.h apps/arena/src/ReplayRecorder.cpp
+        apps/arena/include/ReplayPlayer.h apps/arena/src/ReplayPlayer.cpp
+        apps/arena/include/Room.h apps/arena/src/Room.cpp
+        apps/arena/include/RoomSimulation.h apps/arena/src/RoomSimulation.cpp
+        apps/arena/include/RoomServer.h apps/arena/src/RoomServer.cpp
+        apps/arena/include/SpectatorProxy.h apps/arena/src/SpectatorProxy.cpp
+        apps/arena/include/Lobby.h apps/arena/src/Lobby.cpp
+        apps/arena/include/ArenaView.h apps/arena/src/ArenaView.cpp
+        apps/arena/include/PlayerClient.h apps/arena/src/PlayerClient.cpp
+        apps/arena/include/BotClient.h apps/arena/src/BotClient.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_arena_lib PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_common_lib
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
+endif()
+
 # create example executables
 if (NETCOM_BUILD_BINARIES)
     # create hello C API example executable
@@ -1240,6 +1277,28 @@ if (NETCOM_BUILD_BINARIES)
     )
 endif()
 
+# create draft API example executable, only in the draft API build
+if (NETCOM_BUILD_BINARIES AND LET_USE_DRAFT_API)
+    # create RADIO and DISH example executable
+    add_executable(${PROJECT_NAME}_example_42_draft_radio_dish
+        examples/42_draft_radio_dish.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_example_42_draft_radio_dish PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_arena_lib
+        ${PROJECT_NAME}_common_lib
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
+endif()
+
 # create program executables
 if (NETCOM_BUILD_BINARIES)
     # create command line tool executable
@@ -1626,6 +1685,106 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_sodium
         Threads::Threads
     )
+
+    # create arena room node program executable
+    add_executable(${PROJECT_NAME}_arena_room
+        apps/arena/programs/netcom_arena_room.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_arena_room PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_version
+        ${PROJECT_NAME}_arena_lib
+        ${PROJECT_NAME}_common_lib
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
+
+    # create arena lobby program executable
+    add_executable(${PROJECT_NAME}_arena_lobby
+        apps/arena/programs/netcom_arena_lobby.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_arena_lobby PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_version
+        ${PROJECT_NAME}_arena_lib
+        ${PROJECT_NAME}_common_lib
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
+
+    # create arena terminal player program executable
+    add_executable(${PROJECT_NAME}_arena_player
+        apps/arena/programs/netcom_arena_player.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_arena_player PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_version
+        ${PROJECT_NAME}_arena_lib
+        ${PROJECT_NAME}_common_lib
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
+
+    # create arena bots program executable
+    add_executable(${PROJECT_NAME}_arena_bots
+        apps/arena/programs/netcom_arena_bots.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_arena_bots PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_version
+        ${PROJECT_NAME}_arena_lib
+        ${PROJECT_NAME}_common_lib
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
+
+    # create arena replay program executable
+    add_executable(${PROJECT_NAME}_arena_replay
+        apps/arena/programs/netcom_arena_replay.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_arena_replay PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_version
+        ${PROJECT_NAME}_arena_lib
+        ${PROJECT_NAME}_common_lib
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
 endif()
 
 # create fuzz executables (only in the main project with the fuzzer flags passed from outside)
@@ -1838,6 +1997,23 @@ if (NETCOM_BUILD_TESTS)
         tests/test_FleetSecurity.cpp
         tests/test_RolloutPlan.cpp
         tests/test_RolloutServer.cpp
+
+        tests/test_ArenaDefinitions.cpp
+        tests/test_ArenaMessages.cpp
+        tests/test_World.cpp
+        tests/test_TickClock.cpp
+        tests/test_InputQueue.cpp
+        tests/test_SnapshotBuilder.cpp
+        tests/test_InterestFilter.cpp
+        tests/test_ReplayRecorder.cpp
+        tests/test_Room.cpp
+        tests/test_RoomServer.cpp
+        tests/test_ArenaCheats.cpp
+        tests/test_ArenaView.cpp
+        tests/test_PlayerClient.cpp
+        tests/test_BotClient.cpp
+        tests/test_Lobby.cpp
+        tests/test_Spectators.cpp
     )
     target_compile_definitions(${PROJECT_NAME}_test PRIVATE
         NETCOM_TEST_EXPECTED_DRAFT=$<BOOL:${LET_USE_DRAFT_API}>
@@ -1852,6 +2028,7 @@ if (NETCOM_BUILD_TESTS)
         ${PROJECT_NAME}_ledger_lib
         ${PROJECT_NAME}_jobq_lib
         ${PROJECT_NAME}_fleet_lib
+        ${PROJECT_NAME}_arena_lib
         ${PROJECT_NAME}_common_lib
         ${PROJECT_NAME}_core_lib
         ${PROJECT_NAME}_message_lib
@@ -1865,6 +2042,13 @@ if (NETCOM_BUILD_TESTS)
         Threads::Threads
         Catch2::Catch2
     )
+
+    # the draft API tests are built only in the draft API build
+    if (LET_USE_DRAFT_API)
+        target_sources(${PROJECT_NAME}_test PRIVATE
+            tests/test_DraftApi.cpp
+        )
+    endif()
 endif()
 
 # copy the golden files of the tests next to the test executable
