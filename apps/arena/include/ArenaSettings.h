@@ -73,6 +73,8 @@ constexpr size_t MAXIMUM_NAME_SIZE = 16;       // bytes of a player name
 constexpr size_t MAXIMUM_SESSION_COUNT = 2048; // sessions of a room node, a seat of every room
 constexpr size_t MAXIMUM_ROOM_COUNT = 32;      // rooms of a room node
 constexpr size_t MAXIMUM_BAN_COUNT = 1024;     // banned names and sessions of a room node
+constexpr size_t PAIR_QUEUE_SIZE = 4 * MAXIMUM_PLAYERS_PER_ROOM
+                                   * MAXIMUM_ROOM_COUNT; // commands at each end of the PAIR, 4 ticks
 constexpr std::chrono::milliseconds SESSION_HEARTBEAT_PERIOD_MSEC
     = 500ms; // heartbeat period of a client without input
 constexpr std::chrono::milliseconds SESSION_TIMEOUT_MSEC
