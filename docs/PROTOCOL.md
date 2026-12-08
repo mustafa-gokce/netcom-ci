@@ -2,9 +2,9 @@
 
 This document specifies the netcom message protocol: the envelope that frames every message, the generic messages, the
 error codes, the rules by which the protocol grows, the limits of a build, the record of the journal file and the way
-that messages travel in ZeroMQ frames. It is normative for the C++ library in `message/`, `transport/` and `patterns/`
-and for the Python reference in `tools/msgpack_reference.py`; the interop test in `tools/interop/` checks both against
-the pip package `msgpack`.
+that messages travel in ZeroMQ frames; sections 10 to 13 add the messages of the four case studies. It is normative for
+the C++ library in `message/`, `transport/` and `patterns/` and for the Python reference in
+`tools/msgpack_reference.py`; the interop test in `tools/interop/` checks both against the pip package `msgpack`.
 
 The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
 
@@ -388,7 +388,7 @@ a response with `BUSY`. `STOP` is answered before the program stops.
   keeps the type and the id in the envelope and the method and parameters in the body, so a broker forwards without
   decoding.
 
-## 10. Ledger messages (case study 1)
+## 10. ledger, the banking ledger (`0x0100` to `0x01FF`)
 
 The ledger owns the message types `0x0100` to `0x01FF` (`apps/ledger/include/LedgerDefinitions.h`). Every body is an
 array of the fields below in this order; a reader takes an array with more fields and ignores the ones it does not
@@ -513,31 +513,31 @@ so a full page of 16 lines is 662 bytes and fits the small-limit build (message 
 and the default page of 100 lines is about 4.1 kB. A page of audit records is the size of its entries: with 64 records of
 about 150 bytes it is above 9 kB, the server shortens it until it fits the message size of the build.
 
-## 10. jobq, the job broker (`0x0200` to `0x02FF`)
+## 11. jobq, the job broker (`0x0200` to `0x02FF`)
 
 The job broker of `apps/jobq` (`docs/JOBQ.md`) owns the message types `0x0200` to `0x02FF`. Its body layouts are arrays
 like the generic messages, the field counts are constants of `apps/jobq/include/JobqDefinitions.h`, and its statuses
-are the `JobqStatusType` of section 10.4, which travel inside the bodies; a message that can not be decoded is still
+are the `JobqStatusType` of section 11.4, which travel inside the bodies; a message that can not be decoded is still
 answered with the generic error response of section 3.2. The jobq protocol version of a worker is a field of `READY`;
 version 2 is the protocol of this section, version 1 is the same without the header keys other than `service`, and a
 broker accepts both. `tools/jobq_reference.py` writes the golden files of `tests/test_data/jobq/` from this section.
 
-### 10.1 Message types
+### 11.1 Message types
 
 | Value | Name | From, to | Body |
 |------:|------|----------|------|
-| `0x0201` | `SUBMIT` | client, broker | `jobId` (unsigned 64), `header` (map, 10.2), `payload` (`bin`, at most `MaximumPayloadSize`) |
+| `0x0201` | `SUBMIT` | client, broker | `jobId` (unsigned 64), `header` (map, 11.2), `payload` (`bin`, at most `MaximumPayloadSize`) |
 | `0x0202` | `ACCEPTED` | broker, client | `jobId`, `queuedCount` (unsigned 64): jobs queued for the service, this one included |
-| `0x0203` | `REJECTED` | broker, client | `jobId`, `status` (10.4), `limit` (unsigned 64, `0` when the status has none) |
+| `0x0203` | `REJECTED` | broker, client | `jobId`, `status` (11.4), `limit` (unsigned 64, `0` when the status has none) |
 | `0x0204` | `READY` | worker, broker | `protocolVersion` (unsigned 8), `workerName` (`str`, at most 32 bytes), `service` (`str`, at most 32 bytes), `credit` (unsigned 32, 1 to 64) |
-| `0x0205` | `JOB` | broker, worker | as `SUBMIT`, but `jobId` is the dispatch id of the broker (10.1) and the header carries the `attempt` of this run |
+| `0x0205` | `JOB` | broker, worker | as `SUBMIT`, but `jobId` is the dispatch id of the broker (11.1) and the header carries the `attempt` of this run |
 | `0x0206` | `RESULT` | worker, broker, client | `jobId`, `attempt` (unsigned 32), `status`, `payload` (`bin`, inline result, empty for a chunked one), `chunkCount` (unsigned 64, `0` inline), `resultSize` (unsigned 64), `resultChecksum` (CRC32, unsigned 32) |
 | `0x0207` | `FAILED` | broker, client | `jobId`, `status`, `attemptCount` (unsigned 32), `reasonText` (`str`) |
 | `0x0208` | `DISCONNECT` | broker or worker | `status`, `reasonText` (`str`) |
 | `0x0209` | `CHUNK` | worker, broker, client | `jobId`, `attempt`, `chunkIndex` (unsigned 64, from `0`), `chunkCount` (unsigned 64); the bytes follow in a second frame |
 | `0x020A` | `CREDIT` | client, broker, worker | `jobId`, `attempt`, `credit` (unsigned 32, 1 to 64): further chunks that the client accepts |
-| `0x020B` | `STATISTICS` | broker, monitor | `brokerName` (`str`), `pairState` (10.4), `draining` (`bool`), `counters` (array of `[name, value]` as in 3.4), `services` (array of service rows, 10.3) |
-| `0x020C` | `TRACE` | broker, monitor | `jobId`, `traceId` (unsigned 64), `event` (10.4), `service` (`str`), `workerName` (`str`, empty without one), `attempt`, `status` (`0` for a step without an outcome) |
+| `0x020B` | `STATISTICS` | broker, monitor | `brokerName` (`str`), `pairState` (11.4), `draining` (`bool`), `counters` (array of `[name, value]` as in 3.4), `services` (array of service rows, 11.3) |
+| `0x020C` | `TRACE` | broker, monitor | `jobId`, `traceId` (unsigned 64), `event` (11.4), `service` (`str`), `workerName` (`str`, empty without one), `attempt`, `status` (`0` for a step without an outcome) |
 | `0x020D` | `PEER_STATE` | broker, broker | `pairState`, `brokerName` (`str`) |
 
 Two clients may choose the same job id, so the broker names a job to its workers by a dispatch id of its own: `JOB`
@@ -558,7 +558,7 @@ not send to its client, because the client is not connected or a restarted broke
 goes out at the next message of that client, for as long as the broker retains the job (`RESULT_RETENTION_PERIOD_MSEC`,
 60 s). The chunks of a chunked result are not held; its client submits the job again.
 
-### 10.2 The job header
+### 11.2 The job header
 
 The header is a map, so that a newer writer can add keys that an older reader skips. The keys are text:
 
@@ -588,13 +588,13 @@ The broker answers two services itself, with a `RESULT` that carries the request
 | `mmi.service` | the name of a service | `200` when a worker serves it, `404` otherwise |
 | `mmi.deadletters` | the name of a service | an array of at most 100 dead letters, each `[jobId, clientName, service, status, attemptCount, failedTime]`, the newest first, never a payload |
 
-### 10.3 Service rows of `STATISTICS`
+### 11.3 Service rows of `STATISTICS`
 
 Each row is an array of 7 fields: `service` (`str`), `queuedCount`, `runningCount`, `workerCount`, `deadLetterCount`
 (unsigned 64 each), `medianWait` and `tailWait` (unsigned 64, milliseconds from acceptance to dispatch, p50 and p99
 of the newest 1024 waits).
 
-### 10.4 Numbers
+### 11.4 Numbers
 
 | `status` | Name | `pairState` | Name | `event` | Name |
 |---:|---|---:|---|---:|---|
@@ -618,7 +618,7 @@ of the newest 1024 waits).
 `0` is unknown in every column and never sent, except in the `status` of a `TRACE`, where `0` stands for a step
 without an outcome. A reader treats a number that it does not know as `MALFORMED_PAYLOAD`.
 
-A reader of a body refuses these as `MALFORMED_PAYLOAD`, on top of the rules of 10.2: a body that is not an array of at
+A reader of a body refuses these as `MALFORMED_PAYLOAD`, on top of the rules of 11.2: a body that is not an array of at
 least the fields of its table (fields behind the known ones come from a newer protocol and are left unread), a field of
 another type, an unsigned integer that does not fit its width, a `status`, `event` or `pairState` that is `0` or not in
 the table, a `workerName`, `brokerName` or `clientName` above 32 bytes, a `service` outside 1 to 32 bytes, a `credit` of
@@ -631,7 +631,7 @@ string and binary against the limits of `MessageReader` before it allocates anyt
 any unsigned 8 bit number, the broker answers the ones it does not accept with `UNSUPPORTED_VERSION`. A writer puts
 every integer in its smallest format and does not judge the values it is given, the reader is the boundary.
 
-### 10.5 Framing
+### 11.5 Framing
 
 | Hop | Frames |
 |-----|--------|
@@ -649,7 +649,7 @@ attempt may be in flight before the first `CREDIT`, every `CREDIT` adds its cred
 older attempt is dropped. The trailing `RESULT` of a chunked result carries the chunk count, the size and the CRC32 of
 the whole result; a client that sees another size or CRC32 ends the job with `CORRUPT_RESULT`.
 
-### 10.6 Journal records of the broker
+### 11.6 Journal records of the broker
 
 The broker journal is a journal of section 7. Its record types:
 
@@ -673,14 +673,14 @@ keys only, which is still a valid `SUBMIT` body. A replay that meets a torn or c
 broker then rewrites the journal as a snapshot, so that nothing is ever appended behind them. The jobs of a client come
 back in the order in which the broker accepted them.
 
-## 10. fleetscope, the telemetry fan-out (`0x0300` to `0x03FF`)
+## 12. fleetscope, the telemetry fan-out (`0x0300` to `0x03FF`)
 
 The device fleet of `apps/fleet` (`docs/FLEETSCOPE.md`) owns the message types `0x0300` to `0x03FF`. Its bodies are
 arrays like the generic messages; section 5 of `docs/FLEETSCOPE.md` lists every type with its fields, the field counts
 and limits are constants of `apps/fleet/include/FleetDefinitions.h` and `FleetSettings.h`, and
 `tools/msgpack_reference.py --fleet` writes the golden files of `tests/test_data/fleet/` from that table.
 
-### 10.1 Framing
+### 12.1 Framing
 
 Two paths of the fleet carry a first frame beside the envelope, the exceptions to the one-frame rule of section 8:
 
@@ -700,7 +700,7 @@ its own, a gateway its sites), otherwise the batch is dropped and counted as for
 count, with a device name that is not a valid name or with an envelope header that does not decode is dropped and
 counted as malformed. The recorder keeps the envelope only, the batch body names the device again.
 
-### 10.2 Sequences
+### 12.2 Sequences
 
 - A live sample and a manifest carry the sequence of their topic as the request id of the envelope (section 8.3), so
   every subscriber counts the gaps of each topic; a device that starts again starts every topic at 1 again.
@@ -712,7 +712,7 @@ counted as malformed. The recorder keeps the envelope only, the batch body names
 - A request on a `DEALER` keeps its request id over its retries (section 8.1), so a device that asks for a chunk again
   gets the same chunk.
 
-### 10.3 Decoding rules
+### 12.3 Decoding rules
 
 - A reader tolerates what a newer format adds: it leaves the elements after the known fields of an array unread
   (`MessageReader::readArray`), skips and counts a row or a column of an unknown sensor kind or number type, and reads
@@ -723,7 +723,7 @@ counted as malformed. The recorder keeps the envelope only, the batch body names
 - Column bytes are little-endian whatever the platform; the number type of a column says the element size.
 - A writer refuses a message outside its limits with `LIMIT_EXCEEDED` and sends nothing.
 
-## 10. Arena messages (`0x0400` to `0x04FF`)
+## 13. arena, the multiplayer game server (`0x0400` to `0x04FF`)
 
 The arena case study owns the message types `0x0400` to `0x04FF`; [ARENA.md](ARENA.md) describes the system. Hot
 messages (inputs and snapshots) are arrays with small integers, rare ones (joins, matches, reports) are maps whose
@@ -753,7 +753,7 @@ A session also carries the generic `HEARTBEAT` of a player without input and the
 the room node can not use. A room node answers a `JOIN_REQUEST` of another arena version with a `JOIN_RESPONSE` whose
 status is `UNSUPPORTED_VERSION`, never with silence.
 
-### 10.1 Entity blocks
+### 13.1 Entity blocks
 
 A keyframe carries its entities as one `bin` of 10 bytes per entity in rising id order, every field in network byte
 order:
@@ -773,17 +773,17 @@ fields that the mask names in the order of the block: `0x01` kind, `0x02` x and 
 flags. A new entity has every bit, a gone entity only `0x80` and no field. The ids rise strictly; a block or a change
 list that breaks a rule is malformed as a whole.
 
-### 10.2 Arrays
+### 13.2 Arrays
 
 | Message | Fields |
 |---------|--------|
 | `INPUT`, 3 fields | `sequence` (uint64, one more than the previous input of the session), `tick` (uint64, the tick the input is for), `flags` (uint8: `0x01` up, `0x02` down, `0x04` left, `0x08` right, `0x10` fire) |
-| `ROOM_KEYFRAME`, `PLAYER_KEYFRAME`, `SPECTATOR_KEYFRAME`, 3 fields | `tick`, `acknowledgedSequence` (the last input of the player that the room applied, `0` on a topic), `entities` (`bin`, section 10.1) |
-| `ROOM_DELTA`, `PLAYER_DELTA`, 4 fields | `tick`, `baseTick` (the keyframe the changes apply to), `acknowledgedSequence`, `changes` (`bin`, section 10.1) |
+| `ROOM_KEYFRAME`, `PLAYER_KEYFRAME`, `SPECTATOR_KEYFRAME`, 3 fields | `tick`, `acknowledgedSequence` (the last input of the player that the room applied, `0` on a topic), `entities` (`bin`, section 13.1) |
+| `ROOM_DELTA`, `PLAYER_DELTA`, 4 fields | `tick`, `baseTick` (the keyframe the changes apply to), `acknowledgedSequence`, `changes` (`bin`, section 13.1) |
 | `NACK`, 2 fields | `channel` (uint8: `1` room, `2` player), `lastTick` (the newest tick the player holds, `0` for none) |
 | `LEAVE`, 0 fields | none |
 
-### 10.3 Maps
+### 13.3 Maps
 
 | Message | Keys |
 |---------|------|
@@ -795,7 +795,7 @@ list that breaks a rule is malformed as a whole.
 | `MATCH_RESPONSE` | `status`, `room`, `node` (uint32), `commandEndpoint`, `snapshotEndpoint`, `serverKey` (Z85 text, empty without CURVE), `ticket` (bin), `replaced` (bool) |
 | `NODE_REPORT` | `node`, `endpoints` (array of the command, snapshot and spectator endpoints), `serverKey`, `capacity` (uint32 free rooms), `playerCount` (uint32), `tickTime` (uint32 p99 in microseconds), `rooms` (array of `[room id, [names]]`), `token` (bin, empty without a ticket key) |
 
-### 10.4 Topics and tickets
+### 13.4 Topics and tickets
 
 The room topic is `room.<id>.` and the spectator topic `spectate.<id>.` with the room id in decimal; the final dot keeps
 `room.1.` from matching room 10. Room publications use the two-frame form of section 8.3 with the topic sequence as the
@@ -809,13 +809,13 @@ binding.
 A reader of a topic refuses everything but `<prefix><digits>.`: another prefix, a sign, a space, a letter, a leading
 zero (`room.09.`), more than 10 digits, a number above `4294967295`, a missing dot and text after the dot.
 
-### 10.5 Rules of the readers
+### 13.5 Rules of the readers
 
 Every reader of this chapter follows the same rules; each rule has a test in `tests/test_ArenaMessages.cpp`.
 
 | Rule | Meaning |
 |------|---------|
-| Exact field count | An array message has exactly the field count of section 10.2, a roster player 3 fields, a room of a node report 2 and the endpoints of a node report 3 strings. More or fewer is `MALFORMED_PAYLOAD`: the arena version of the join decides the layout, an arena message does not grow by appending. Maps are the extension point: a key that the reader does not know is ignored |
+| Exact field count | An array message has exactly the field count of section 13.2, a roster player 3 fields, a room of a node report 2 and the endpoints of a node report 3 strings. More or fewer is `MALFORMED_PAYLOAD`: the arena version of the join decides the layout, an arena message does not grow by appending. Maps are the extension point: a key that the reader does not know is ignored |
 | Every key once | A key of a map that is missing or repeated, or whose value has another type, is `MALFORMED_PAYLOAD`. A key that is not a string is ignored like an unknown key |
 | Integers by width | A number wider than its field (an entity id above 65535, a version above 255, a room above 4294967295) is `MALFORMED_PAYLOAD`, never truncated |
 | Enums | A status, kick reason, channel, kind or facing that is `UNKNOWN` or outside its type is `MALFORMED_PAYLOAD`. A `NACK` names the channel `1` or `2` only: a spectator keyframe is conflated and never asked for again |
@@ -833,7 +833,7 @@ A UDP datagram of a `RADIO` (draft API) fits when the payload is at most `DATAGR
 at most 255 bytes and `1 + group + payload` at most `MAXIMUM_DATAGRAM_SIZE` (8192), because libzmq 4.3.5 copies the
 group length, the group and the payload into one buffer without checking.
 
-### 10.6 Golden files and sizes
+### 13.6 Golden files and sizes
 
 `tests/test_data/arena/*.msgpack` hold the bytes of one released body each, written with `tools/msgpack_reference.py`,
 a second MessagePack implementation. Messages without a `bin` field come from the command line, for example
@@ -843,7 +843,7 @@ a second MessagePack implementation. Messages without a `bin` field come from th
 
 The JSON text has no `bin`, so the messages with a ticket, a token or an entity block (`join_request`, `room_keyframe`,
 `player_keyframe`, `room_delta`, `match_response`, `node_report`) are written with the module of the same tool, whose
-`encode()` turns Python `bytes` into `bin`. Key order of a map is the order of the tables of section 10.3. The test
+`encode()` turns Python `bytes` into `bin`. Key order of a map is the order of the tables of section 13.3. The test
 compares the bytes of every message class with its file and decodes the file again. `join_request_version_2.msgpack` is
 a request of version 2 with a key of the future and must still decode.
 
