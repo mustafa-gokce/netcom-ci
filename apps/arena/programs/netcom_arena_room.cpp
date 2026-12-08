@@ -266,7 +266,9 @@ int main(int argc, char *argv[])
             programRunner.setStatistic("unsupported", roomServerStatistics.unsupportedCount);
             programRunner.setStatistic("malformed", roomServerStatistics.malformedCount);
             programRunner.setStatistic("unroutable", roomServerStatistics.unroutableCount);
+            programRunner.setStatistic("sends_blocked", roomServerStatistics.blockedSendCount);
             programRunner.setStatistic("node_reports", roomServerStatistics.nodeReportCount);
+            programRunner.setStatistic("commands_dropped", roomServerStatistics.droppedCommandCount);
             programRunner.setStatistic("ticks", simulationStatistics.tickCount);
             programRunner.setStatistic("dropped_periods", simulationStatistics.droppedPeriodCount);
             programRunner.setStatistic("over_budget", simulationStatistics.overBudgetCount);
