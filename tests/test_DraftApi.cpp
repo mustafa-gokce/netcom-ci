@@ -562,7 +562,7 @@ TEST_CASE_METHOD(TestDraftApi,
     zmq::active_poller_t activePoller;
     size_t firstCalls = 0;
     size_t secondCalls = 0;
-    activePoller.add(firstPull, zmq::event_flags::pollin, [&firstCalls](zmq::event_flags) {
+    activePoller.add(firstPull, zmq::event_flags::pollin, [&firstCalls](zmq::event_flags) noexcept {
         ++firstCalls;
     });
     activePoller.add(secondPull,
