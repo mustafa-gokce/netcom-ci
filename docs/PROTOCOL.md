@@ -768,10 +768,10 @@ order:
 | 8 | 1 | health, `0` for the kinds without health |
 | 9 | 1 | flags: `0x01` alive or available, `0x02` fired in the tick, `0x04` hit in the tick |
 
-A delta carries its changes as one `bin`: per changed entity its id (2 bytes) and a change mask (1 byte), then the fields
-that the mask names in the order of the block: `0x01` kind, `0x02` x and y, `0x04` facing, `0x08` health, `0x10` flags.
-A new entity has every bit, a gone entity only `0x80` and no field. The ids rise strictly; a block or a change list
-that breaks a rule is malformed as a whole.
+A delta carries its changes as one `bin`: per changed entity its id (2 bytes) and a change mask (1 byte), then the
+fields that the mask names in the order of the block: `0x01` kind, `0x02` x and y, `0x04` facing, `0x08` health, `0x10`
+flags. A new entity has every bit, a gone entity only `0x80` and no field. The ids rise strictly; a block or a change
+list that breaks a rule is malformed as a whole.
 
 ### 10.2 Arrays
 
@@ -801,6 +801,53 @@ The room topic is `room.<id>.` and the spectator topic `spectate.<id>.` with the
 `room.1.` from matching room 10. Room publications use the two-frame form of section 8.3 with the topic sequence as the
 request id; spectator keyframes use its one-frame form, because the spectators conflate.
 
-A join ticket is a token of `security/TokenAuthority` (subject: the player name, audience: `arena.node.<node>.room.<room>`,
-binding: the bytes of the name). A room node accepts each nonce once until the ticket expires. A node token has the
-subject `node.<node>`, the audience `arena.lobby` and the bytes of the command endpoint as binding.
+A join ticket is a token of `security/TokenAuthority` (subject: the player name, audience:
+`arena.node.<node>.room.<room>`, binding: the bytes of the name). A room node accepts each nonce once until the ticket
+expires. A node token has the subject `node.<node>`, the audience `arena.lobby` and the bytes of the command endpoint as
+binding.
+
+A reader of a topic refuses everything but `<prefix><digits>.`: another prefix, a sign, a space, a letter, a leading
+zero (`room.09.`), more than 10 digits, a number above `4294967295`, a missing dot and text after the dot.
+
+### 10.5 Rules of the readers
+
+Every reader of this chapter follows the same rules; each rule has a test in `tests/test_ArenaMessages.cpp`.
+
+| Rule | Meaning |
+|------|---------|
+| Exact field count | An array message has exactly the field count of section 10.2, a roster player 3 fields, a room of a node report 2 and the endpoints of a node report 3 strings. More or fewer is `MALFORMED_PAYLOAD`: the arena version of the join decides the layout, an arena message does not grow by appending. Maps are the extension point: a key that the reader does not know is ignored |
+| Every key once | A key of a map that is missing or repeated, or whose value has another type, is `MALFORMED_PAYLOAD`. A key that is not a string is ignored like an unknown key |
+| Integers by width | A number wider than its field (an entity id above 65535, a version above 255, a room above 4294967295) is `MALFORMED_PAYLOAD`, never truncated |
+| Enums | A status, kick reason, channel, kind or facing that is `UNKNOWN` or outside its type is `MALFORMED_PAYLOAD`. A `NACK` names the channel `1` or `2` only: a spectator keyframe is conflated and never asked for again |
+| Another arena version | `JOIN_REQUEST` and `MATCH_REQUEST` of another `version` are read, so the receiver answers `UNSUPPORTED_VERSION` and tells which versions it serves |
+| Names | The name of a join is read as sent and checked by the room (`NAME_INVALID`); the names of a roster and of a node report are 1 to 16 characters of `A-Z a-z 0-9 - _` or the message is malformed, so a terminal never prints an escape sequence of another player |
+| Keys | `serverKey` is empty or 40 characters of the Z85 alphabet |
+| Bounds | A block or a change list has at most `MAXIMUM_ENTITY_COUNT` entries (326), a roster at most 64 players, a node report at most 32 rooms of at most 64 names. The limits of section 6 apply as well: a text above the maximum string size is `LIMIT_EXCEEDED` for a writer and a reader, and the small-limit build refuses a 64 player roster and a full node report as `LIMIT_EXCEEDED` |
+| All or nothing | A block or change list that breaks one rule (a size that is not a multiple of 10, an unknown kind, facing or flag, an undefined mask bit, `0x80` together with another bit, a truncated change, ids that do not rise) is malformed as a whole; the reader returns no entity of it. A writer refuses the same input and sends nothing |
+
+Position quantisation: `x = round(world / POSITION_QUANTUM)` clamped to 0 to 65535, and a reader takes the centre
+`x * POSITION_QUANTUM`. The error of a position inside the map (`MAP_COLUMN_COUNT * CELL_SIZE` by
+`MAP_ROW_COUNT * CELL_SIZE`) is at most half a quantum, 8 world units.
+
+A UDP datagram of a `RADIO` (draft API) fits when the payload is at most `DATAGRAM_PAYLOAD_SIZE` (1472) bytes, the group
+at most 255 bytes and `1 + group + payload` at most `MAXIMUM_DATAGRAM_SIZE` (8192), because libzmq 4.3.5 copies the
+group length, the group and the payload into one buffer without checking.
+
+### 10.6 Golden files and sizes
+
+`tests/test_data/arena/*.msgpack` hold the bytes of one released body each, written with `tools/msgpack_reference.py`,
+a second MessagePack implementation. Messages without a `bin` field come from the command line, for example
+
+    python3 tools/msgpack_reference.py --encode '[7,1201,9]' --binary > tests/test_data/arena/input.msgpack
+    python3 tools/msgpack_reference.py --encode '{"reason":1,"text":"too many rejected inputs"}' --binary
+
+The JSON text has no `bin`, so the messages with a ticket, a token or an entity block (`join_request`, `room_keyframe`,
+`player_keyframe`, `room_delta`, `match_response`, `node_report`) are written with the module of the same tool, whose
+`encode()` turns Python `bytes` into `bin`. Key order of a map is the order of the tables of section 10.3. The test
+compares the bytes of every message class with its file and decodes the file again. `join_request_version_2.msgpack` is
+a request of version 2 with a key of the future and must still decode.
+
+The size series of lecture L098 is printed by `tests/test_ArenaMessages.cpp` (`[testBudgetSeries]`, as `WARN` lines).
+With a tick and an acknowledged sequence from 256 to 65535 (3 bytes each) a keyframe of N players and 6 pickups is
+`1 + 3 + 3 + h + 10 * (N + 6)` bytes and a delta in which every player moved and turned `1 + 3 + 3 + 3 + h + 8 * N`
+bytes, where `h` is the header of the `bin`: 2 bytes up to 255 bytes of content, 3 bytes above. An `INPUT` is 6 bytes.
