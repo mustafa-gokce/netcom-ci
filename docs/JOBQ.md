@@ -63,9 +63,13 @@ tail. The queue depth per service is therefore the autoscaling signal of the mon
   `Reactor::runOnce` and `ProgramRunner::serve` in turn.
 - Job bodies are opaque. The broker reads the envelope and the job header and forwards the payload as `bin` without
   decoding it.
-- A job is identified at the broker by the client identity and the job id. The client identity is the routing id of
-  the client, and with CURVE also the ZAP user id of its key. Two clients may choose the same job id, so the broker
-  names a job to its workers by a dispatch id of its own.
+- A job is identified at the broker by the client identity and the job id. The client identity is the client name
+  that its `SUBMIT` and `HEARTBEAT` carry, the routing id of a client that sends none, and with CURVE also the ZAP user
+  id of its key. Two clients may choose the same job id, so the broker names a job to its workers by a dispatch id of
+  its own.
+- Both `ROUTER`s keep the routing ids of libzmq and never set `ROUTER_HANDOVER`, which aborts libzmq 4.3.5 when a
+  takeover meets a full queue (`docs/ARENA.md` section 2.5). A reconnected client names itself in its next message, a
+  reconnected worker registers again with `READY`, and the broker sends to the latest connection of each.
 - The tap (`--tap ENDPOINT`) puts a steerable `Proxy` with a capture `PUB` in front of the client endpoint. The proxy
   has no CURVE, so `--tap` and `--keys` exclude each other.
 
@@ -164,9 +168,9 @@ broker and the integrity of the dead-letter list.
 | A worker key registers for a service it should not serve | `checkWorker` at `READY` against the services of its key, refused with `DISCONNECT NOT_AUTHORISED` |
 | A client floods the queue | Token bucket per client identity, cap of its unfinished jobs, bounded service queues, `REJECTED` with the limit |
 | A huge payload | Envelope limits of the library, `MaximumPayloadSize`, `PAYLOAD_TOO_LARGE` before anything is stored |
-| A client reads the results of another | Results go to the routing id that submitted the job, and only while it carries the same ZAP user id |
-| A client takes over another routing id | `ROUTER_HANDOVER` lets a reconnecting client take its own id back; the broker binds an id to its user id and refuses a change |
-| Many routing ids to evade quotas | With CURVE the quota is keyed by the user id; without CURVE the broker is for trusted networks only |
+| A client reads the results of another | Results go to the client identity that submitted the job, and only while it carries the same ZAP user id |
+| A client claims the name of another | The broker binds an identity to its user id and drops a claim with another one; the connection of the owner keeps its results |
+| Many names to evade quotas | With CURVE the quota is keyed by the user id; without CURVE the broker is for trusted networks only |
 | A poison job crashes workers | Bounded attempts, then the dead-letter list; the failure is reported to the client |
 | A malformed message | The library reader with its limits; an error response or a drop, never a crash; counted as `MALFORMED` |
 | A monitor reads job payloads | The statistics feed carries counters and trace events, never payloads; the tap is refused with `--keys` |
