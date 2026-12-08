@@ -32,6 +32,7 @@ integers that the room checks before the world sees them.
 | A slow spectator never stalls a tick | spectator keyframes on a conflated `SUB`, published only while watched | `test_Spectators` |
 | A dead node costs the players their match, not their place | the lobby re-places every player of a dead node into a new room | `test_Lobby`, the load day |
 | The tick stays within its budget | tick p99 of the node against `TICK_BUDGET_MSEC` | the load day (`tick budget`) |
+| A player that leaves frees its seat, also on a full `PAIR` | a `LEAVE` that the `PAIR` refuses is kept and sent again | `test_RoomServer` (the full `PAIR`), the load day (`no ghost seat`) |
 
 ### 1.2 Invariants
 
@@ -43,8 +44,12 @@ printed as well, but they never fail a run.
 - `players re-placed`: the players of the lobby lines `re-placed N players of room R on node M` add up to the players
   that the killed node had.
 - `no bot gave up`: no bot gave up, was kicked or was refused, and every bots process printed its summary line.
-- `memory flat`: the resident memory of node 1 at the end is at most a quarter above its reference, which is taken
-  after the re-placed players settled in.
+- `memory flat`: the resident memory of node 1 at the end is at most a quarter above its reference. The reference is
+  the first sample, from the node timeout after the kill on, that grew at most 2 % in 3 seconds and leaves at least 4
+  seconds of the run; a node that never settles before that fails, a run too short for the window is not checked.
+- `no ghost seat`: once every bot ended, node 1 seats no player within 40 seconds, the session expiry included.
+- `programs ended`: room node 1 and the lobby end with exit code 0 after the stop through their control endpoints; a
+  node that aborted during the run fails here.
 - `live replay has no mismatch` (replay script): a recorded match replays to every recorded keyframe checksum.
 - `golden replay is equal to golden` (replay script): the golden file replays to the checksum of
   `golden_match.checksum`.
@@ -87,6 +92,17 @@ Every message on the `PAIR` is two frames: the command byte of `SimulationComman
 | `SEND` | simulation to network | room id, entity id, message type, envelope body |
 | `KICK` | simulation to network | room id, entity id, `KickReasonType` |
 | `REPORT` | simulation to network | capacity, player count, tick time p99 in microseconds, rooms with their player names |
+
+Every send on the `PAIR` is non-blocking. Each end queues `pairQueueSize` commands of `RoomNodeConfiguration`
+(`PAIR_QUEUE_SIZE`, four ticks of a full node, by default); a command that finds the queue full is dropped, warned about
+and, on the network side, counted as `commands_dropped`. The sender undoes what a dropped command would have started:
+the network thread refuses a join whose `JOIN` was dropped with `NODE_FULL`, the simulation frees a new seat whose
+`JOINED` was dropped. A dropped `LEAVE` would leave the seat with the simulation until the node stops, a ghost player
+that nobody plays, so the network thread keeps the seats of the dropped `LEAVE`s and sends them again at the start of
+its next pass, before any new command. The kept seat can not go to another player meanwhile, the simulation holds it
+until the `LEAVE` arrives; a `KICK` of the simulation for that seat ends the wait, the simulation freed the seat itself.
+`[RoomServer][testLeave]` holds the simulation at a closed gate of the test clock, fills a `PAIR` of one command and
+checks that the kept `LEAVE` frees the seat once the simulation reads again.
 
 ### 2.2 The tick
 
@@ -146,6 +162,19 @@ published or sent to another session, and under the NULL mechanism it crosses th
 
 ZMTP heartbeats (`heartbeat_ivl`, `heartbeat_timeout`) close dead connections, but a `ROUTER` does not tell its owner,
 so the room detects a lost player with a `HeartbeatTracker` fed by inputs and application heartbeats.
+
+The handover has one fault in libzmq 4.3.5, and the master branch of libzmq still has the same code: a `ROUTER` with
+`router_handover` aborts with `Assertion failed: !it->second.active (src/socket_base.cpp:2089)` when a new connection
+takes over the routing id of a connection whose queue had reached its high-water mark, while the `ROUTER` still reads a
+message of the old connection, and the old connection then drains its queue. The takeover enters the old pipe into the
+table as writable, and the write activation that the full pipe still owes then trips the assertion. A scratch program
+of 80 lines against the pinned libzmq triggers it every time (a `DEALER` that does not read, a message of it that a
+poll of the `ROUTER` has fetched, a second `DEALER` with the same routing id, then the first one reads); without the
+fetched message, or without a full queue, nothing happens. An honest client reads its session, so its queue on the node
+never fills, but a client that stops reading on purpose can abort the node. The node counts every send to a full
+session queue as `sends_blocked` (section 6.1). netcom does not work around it: `THIRD-PARTY.md` allows a new pin but
+no patch inside `dep/`, and `router_handover` is the design of L099. The way out is a libzmq pin with an upstream fix,
+or a session id that travels in the join instead of the routing id.
 
 ### 2.6 The client
 
@@ -340,21 +369,25 @@ the small-limit build of `tools/run_small_limit_test.sh` as well.
 `tests/e2e/arena_load_test.sh` (and `.ps1`) runs a lobby, two room nodes and processes of bots, kills room node 2
 halfway and prints the invariant lines: the tick p99 of node 1 within the budget, every player of the dead node
 re-placed (the players of the `re-placed N players` lines of the lobby add up to the players that node 2 had), no bot
-given up, kicked or refused (the counts of the summary line of every bots process, which the script prints) and the
-resident memory of node 1 flat after the re-placed players settled in. Without `--processes` a bots process takes 250
-bots at most, so the 1000 bots of L106 run in 4 processes; the bots play 5 seconds longer than the run, so the numbers
-at its end are read while every bot still plays. `--relay PROFILE` sends a quarter of the bots through
-`tools/hostile_relay.py`: the relay sits in front of the lobby, where the bots ask for their room, because the room
-nodes check tickets and take no join without the lobby. The script is also the driver of `tools/run_load_test.sh arena`:
-`--size smoke` is the size of CI (32 bots for 24 seconds, the shortest run that still checks the memory after the kill),
-`--size full` the 1000 bots of L106 in 16 rooms for 60 seconds, `--size soak` 200 bots for 30 minutes. The lobby writes
-a new ticket key for the run and `netcom_cli keygen` the `arena_room` key pair of both nodes, so the bots play on CURVE
-with the key that the lobby answer pins. The lobby of the script runs without a key pair, so the nodes report to it over
-a NULL `DEALER` and the node token of every report keeps a stranger out. A lobby with `--keys` is a CURVE server for its
-players and its nodes: a node whose `--keys` directory holds `arena_lobby.key` pins it on its `DEALER`
-(`[Lobby][testCurveNode]`), and a node without that file reports over NULL with a warning at its start. The lobby and
-the nodes get `--seconds` of the run plus `TIMEOUT_SECONDS`, so a killed script leaves no program behind for long, and
-every wait of the script is bounded.
+given up, kicked or refused (the counts of the summary line of every bots process, which the script prints), the
+resident memory of node 1 flat after the re-placed players settled in, no seat left on node 1 once the bots ended, and
+room node 1 and the lobby ended with 0. Without `--processes` a bots process takes 250 bots at most, so the 1000 bots of
+L106 run in 4 processes; the bots play 5 seconds longer than the run, so the numbers at its end are read while every bot
+still plays. `--relay PROFILE` sends a quarter of the bots through `tools/hostile_relay.py`: the relay sits in front of
+the lobby, where the bots ask for their room, because the room nodes check tickets and take no join without the lobby.
+The script is also the driver of `tools/run_load_test.sh arena`: `--size smoke` is the size of every push of CI (32 bots
+for 36 seconds, the shortest run in which the re-placed players settle and the memory check keeps its seconds),
+`--size full` the size of the nightly load job (200 bots in 8 rooms for 60 seconds, section 5.1), `--size soak` 200 bots
+in 4 rooms for 30 minutes; the 1000 bots of L106 are given as options. The lobby writes a new ticket key for the run and
+`netcom_cli keygen` the `arena_room` key pair of both nodes, so the bots play on CURVE with the key that the lobby
+answer pins. The lobby of the script runs without a key pair, so the nodes report to it over a NULL `DEALER` and the
+node token of every report keeps a stranger out. A lobby with `--keys` is a CURVE server for its players and its nodes:
+a node whose `--keys` directory holds `arena_lobby.key` pins it on its `DEALER` (`[Lobby][testCurveNode]`), and a node
+without that file reports over NULL with a warning at its start. The lobby and the nodes get `--seconds` of the run plus
+`TIMEOUT_SECONDS`, so a killed script leaves no program behind for long, and every wait of the script is bounded. The
+programs run inside the work directory with the core size limit raised to the hard limit, and a run that fails keeps the
+work directory with the output of every program and the memory samples of node 1 (`memory.csv`); `KEEP_WORK_DIRECTORY=1`
+keeps it after a run that passed as well.
 
 The lines `measured,arena,bots=B;rooms=R,tick_p50|tick_p99|bytes_per_second_per_player,VALUE,UNIT` are numbers of the
 machine that ran them, never limits. The runs of the table were made on one Linux host with 20 cores that was busy
@@ -368,6 +401,9 @@ seed 1, 250 bots per process at most:
 | 500 | 16 | 30 | 5.8 ms | 12.2 ms (over the budget) | 1863 | 244 of 244 | 0, 0 | +20 % |
 | 1000 | 16 | 60 | 18.4 ms | 28.4 ms (over the budget) | 2837 | 496 of 496 | 0, 0 | +32 % (over the quarter) |
 
+The memory column of this table was taken with the reference of the first version of the script, 9 seconds after the
+kill.
+
 The smoke rows include the runs with a quarter of the bots behind the relay profiles `wan`, `flaky` and `partition`.
 The tick time grows with the players of a node, and this Debug build breaks the 8 ms budget from 500 players on node 1
 (all of them after the kill), at 200 players already when the host is busier (p99 19.4 ms at a load average of 13); an
@@ -380,11 +416,76 @@ stays flat while its players stay: in a run of 200 bots for 240 seconds node 1 h
 at second 120 (56 KiB more in 95 seconds) and 34.0 MB from second 150 to the end.
 After the kill it grows with the re-placed players, and a node over its budget takes much longer to get there: in a
 run of 1000 bots for 120 seconds node 1 held 77.3 MB until the kill at second 60, grew to 148.2 MB by second 90 and
-stayed there to the end. The reference of the 60-second load day is taken 9 seconds after the kill, before that
-plateau, so `memory flat` fails there with 32 % while the 120-second run passes it; the soak size within the budget is
-the check for a leak. The invariants `tick budget` and `memory flat` fail in those runs, which is what they are for.
+stayed there to the end. A reference at a fixed second, 9 seconds after the kill, came before that plateau, so
+`memory flat` failed there with 32 % while the 120-second run passed it. The reference now follows the samples: it is
+the first sample from the node timeout after the kill on that grew at most 2 % in 3 seconds. The Release node settles 17
+to 18 seconds after the kill and passes (section 5.1); the Debug node of 1000 bots, far over its budget, settles late,
+or not before the last 4 seconds of the run, and then fails with `did not settle`. The soak within the budget is the
+check for a leak. The invariants `tick budget` and `memory flat` fail in those runs, which is what they are for.
 The bytes per second per player include the envelope and the roster messages and are an average over the second half
 of the run, read while every bot still plays, so they sit below the full-motion line of section 4.
+
+### 5.1 The Release build and the nightly size
+
+The load day of L106 is measured on the Release build (g++ 9.4, `-O3`) of the same host, busy with other work at a load
+average of 5 to 7:
+
+```
+tests/e2e/arena_load_test.sh build-release --bots 1000 --rooms 16 --seconds 60 --budget-ms 8 --seed 1
+```
+
+| Run | Tick p50 | Tick p99 | Bytes per second per player | Players of node 2 re-placed | Bots gave up, kicked | Memory of node 1 at the end, over its reference | Invariants |
+|---|---|---|---|---|---|---|---|
+| 1 | 4.7 ms | 8.5 ms (over the budget) | 2869 | 496 of 496 | 0, 0 | 146,700 KiB, +13 % (reference at second 48) | `tick budget` failed, the other five ok |
+| 2 | 4.6 ms | 7.4 ms | 2888 | 496 of 496 | 0, 0 | 146,588 KiB, +12 % (reference at second 48) | all six ok |
+
+One simulation thread steps every room of a node, so the 1000 players that node 1 holds after the kill take it to the
+edge of the 8 ms budget on this host: one run of the two passed. The answer of a deployment is more nodes with fewer
+players each, not a thread per room. Both runs freed every seat at once when the bots ended, and node 1 dropped no
+command and blocked no send.
+
+The nightly load job of CI runs `tools/run_load_test.sh arena --size full --build-dir build-release` on a hosted runner
+of 4 cores. Its size is the one that 4 cores keep within the budget, measured on this host with the whole load day
+bound to 4 cores (`taskset -c 0-3`), the Release build, seed 1 and 60 seconds:
+
+| Bots | Rooms | Tick p50 | Tick p99 | Bytes per second per player | Result |
+|---|---|---|---|---|---|
+| 200 | 8 | 0.9 ms | 2.5 and 4.7 ms | 1438 and 1517 | passed twice |
+| 300 | 8 | 1.2 and 1.6 ms | 2.0 and 7.5 ms | 1986 and 2028 | passed twice, once 0.5 ms below the budget |
+| 500 | 8 | 2.8 ms | 16.3 ms | 2874 | `tick budget` failed |
+| 1000 | 16 | 7.9 ms | 41.8 ms | 2861 | `tick budget` failed |
+
+`--size full` is therefore 200 bots in 8 rooms for 60 seconds: its worst p99 leaves 40 % of the budget to a runner that
+is slower or shares its cores, where 300 bots came within 7 % once. Every other invariant held at every size, also in
+the runs whose tick failed. The 1000-bot day stays the local measurement of the lecture with the numbers above.
+
+The soak, `tests/e2e/arena_load_test.sh build-release --size soak --seed 1` (200 bots in 4 rooms for 30 minutes, node 2
+killed at second 900), is the leak check of the arena; it runs by hand, the nightly job soaks the job queue and the
+fleet only. Its run on the Release build of this host passed all six invariants: tick p50 1.1 ms and p99 3.7 ms, 100 of
+100 players re-placed, no bot gave up, every seat freed 1 second after the bots ended, 2397 bytes per second per player.
+Node 1 held 18,868 to 19,128 KiB from second 60 to the kill and 33,308 to 34,128 KiB from second 1000 to the end, with
+34,104 KiB at second 1200 and 34,108 KiB at second 1800: the memory follows the players and does not grow while they
+stay. A first run of the soak found a fault of the script: its loop slept one second per sample, took 6 seconds longer
+than the 1800 seconds and so read the end numbers of node 1 after the bots, which play 5 seconds longer than the run,
+had left (0 players and too many bytes per player). The loop now sleeps until the second of the run on the wall clock.
+
+### 5.2 Ghost seats and the lost node
+
+Two faults showed in the 1000-bot days of the first version. A node too slow to read its `PAIR` lost `LEAVE`s: under
+ThreadSanitizer, which runs the node several times slower, node 1 still seated 34 to 504 players 40 seconds after the
+bots ended, in 4 runs of 4. `no ghost seat` catches it, and the kept `LEAVE`s of section 2.1 fix it: with them, the
+same ThreadSanitizer node dropped 137,097 and 144,505 commands in two runs and still freed every seat 27 and 33 seconds
+after the bots ended. Its tick and many of its bots fail there, the node is far over its budget.
+
+One run in about 14 lost room node 1 to `Aborted (core dumped)` after the re-placement, and its logs went with the work
+directory. The script now keeps the work directory of a failed run, with the core where the system writes cores into the
+working directory, and `programs ended` fails a run whose node did not end with 0. In 26 further days of 1000 bots (5
+under gdb, 5 under AddressSanitizer with UndefinedBehaviorSanitizer, 4 under ThreadSanitizer, 12 on the plain Debug
+build) and in the 15 days of 200 to 1000 bots after the fixes (2 under ThreadSanitizer, 2 under AddressSanitizer, 2
+soaks of 30 minutes), the abort did not come back, and the sanitizers reported nothing, so its cause is not proven.
+netcom calls no `abort` and no `assert`; the one abort found on the paths of the node is the handover fault of libzmq in
+section 2.5. Its precondition, a full session queue, is counted as `sends_blocked`, and that counter stayed at 0 in
+every run since it exists.
 
 ## 6. Run book
 
@@ -427,6 +528,8 @@ A room node (`netcom_cli control tcp://127.0.0.1:5611 statistics`):
 | `inputs_refused`, `kicks`, `joins_banned` | anti-cheat counters | a rise of `kicks` is the system working; `inputs_refused` rising with `tick_time_p99_us` far above the budget is an overloaded node whose players' inputs come late, which never kicks (section 3): move rooms |
 | `nacks` | keyframe requests from clients | a burst: a lossy network, a quiet rise per room is normal |
 | `rate_limited` | requests dropped by the limit of a peer | as in the lobby |
+| `commands_dropped` | commands that found the `PAIR` to the simulation full, a dropped `LEAVE` is sent again | any rise: the simulation does not keep up, move rooms, see 6.4 |
+| `sends_blocked` | messages to a session whose queue was full, dropped | any rise: a client that does not read its session, see the handover fault of section 2.5 |
 
 The load day prints the same numbers: `tick_p99` of the `measured` line is `tick_time_p99_us` of node 1.
 
