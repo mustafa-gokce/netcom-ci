@@ -100,6 +100,17 @@ The configure step of Before you start also printed netcom's status block:
 
 `(sub)` says that netcom found another project around it: `NETCOM_IS_MAIN_PROJECT` is off, and with it the default of `NETCOM_BUILD_TESTS` and `NETCOM_BUILD_BINARIES`. As a subproject netcom adds none of its warning flags and no `-Werror`: its libraries build with the flags of this project. The block also names the compiler, the git hash of the checkout and the draft API setting.
 
+## Step 7: Ask for the usage
+
+Run the program of the project with `--help`, for example `build/consume_with_add_subdirectory --help`. It prints the usage on the standard output and ends with the exit code `0`:
+
+```
+usage: netcom_example_37_consume_with_add_subdirectory [options]
+  --help  print this usage text and exit
+```
+
+An unknown option or argument prints its reason and the same usage on the standard error and ends with the exit code `64`. A project of your own is free to choose its options, the examples only keep this contract so that the runner can check it.
+
 ## Try it yourself
 
 1. Look for netcom's warning flags. Configure with `-DCMAKE_EXPORT_COMPILE_COMMANDS=ON` and run `grep -c -- -Werror build/compile_commands.json`. It prints `0`: neither your file nor the netcom sources get `-Werror`.
