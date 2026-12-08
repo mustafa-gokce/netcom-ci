@@ -11,16 +11,10 @@
 #include <zmq.h>
 #include <zmq.hpp>
 
+#include "../apps/common/include/CommandLine.h"
 #include "../core/include/Endpoint.h"
 #include "../core/include/Settings.h"
 #include "../core/include/Utils.h"
-
-/*
- * Print the usage text.
- */
-void printUsage(std::string_view programName,
-                uint32_t defaultServerCount,
-                uint32_t maximumServerCount);
 
 /*
  * Parse the command line, warn the user and get false on any error.
@@ -102,6 +96,16 @@ int main(int argc, char *argv[])
 {
     using namespace netcom;
 
+    // the command line answers --help and a wrong command line by itself
+    CommandLine::CommandLine commandLine("netcom_example_07_req_rep", "");
+    commandLine.setArguments("[servers COUNT]", 0, 2);
+    commandLine.addNote(
+        "servers COUNT connects one REQ socket to 1 to 16 REP sockets, 3 by default.");
+    int commandLineExitCode = 0;
+    if (!commandLine.parse(argc, argv, commandLineExitCode)) {
+        return commandLineExitCode;
+    }
+
     // settings of the example
     static constexpr int invalidCommandLineExitCode = 64;
     static constexpr uint32_t defaultServerCount = 3;
@@ -110,7 +114,7 @@ int main(int argc, char *argv[])
     // command line must be valid
     uint32_t serverCount = defaultServerCount;
     if (!parseCommandLine(argc, argv, maximumServerCount, serverCount)) {
-        printUsage(argv[0], defaultServerCount, maximumServerCount);
+        Utils::printErrorLine(commandLine.getUsageText());
         return invalidCommandLineExitCode;
     }
 
@@ -123,20 +127,6 @@ int main(int argc, char *argv[])
 
     // expose whether every check ended as expected
     return lockStepChecked && recoveryChecked && correlateChecked && roundRobinChecked ? 0 : 1;
-}
-
-void printUsage(const std::string_view programName,
-                const uint32_t defaultServerCount,
-                const uint32_t maximumServerCount)
-{
-    using namespace netcom;
-
-    // print the usage text
-    const std::string usage = std::string("Usage: ") + std::string(programName)
-                              + " [servers <count>]\nConnects one REQ socket to 1 to "
-                              + std::to_string(maximumServerCount) + " REP sockets, "
-                              + std::to_string(defaultServerCount) + " by default.";
-    Utils::printLine(usage);
 }
 
 bool parseCommandLine(const int argc,

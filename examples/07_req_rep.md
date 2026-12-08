@@ -26,7 +26,7 @@ To build only this example, run `cmake --build build --target netcom_example_07_
 
 Open `examples/07_req_rep.cpp`. `failsWithStateError()` tries one call without waiting through the C API: `zmq_send()` or `zmq_recv()` on the handle of the socket. The lock step is checked before anything else, so a call in the wrong state returns `-1` with `EFSM` at once and sends or receives nothing. The function returns true when exactly that happened.
 
-`parseCommandLine()` accepts no argument or `servers N`, with N from 1 to 16, and 3 servers are the default. Every other command line prints a warning and the usage text of `printUsage()` and ends with the exit code 64.
+`parseCommandLine()` accepts no argument or `servers N`, with N from 1 to 16, and 3 servers are the default. Every other command line prints a warning and the usage text on the standard error and ends with the exit code 64.
 
 ## Step 2: Read the lock step
 
@@ -91,6 +91,18 @@ Then run `echo $?` to see the exit code. It prints `0`. A wrong command line end
 - The two lines of `req_relaxed` and `req_correlate` say that the second request was accepted and that only the answer to the second request was delivered.
 - The nine lines of `request N was answered by server K` show the round-robin: servers 0, 1 and 2 in turn, three requests each. With `servers 2` the lines go 0, 1, 0, 1 and each server answers three requests too.
 - The last line says that every server answered the same number of requests.
+
+## Step 8: Ask for the usage
+
+Run `build/netcom_example_07_req_rep --help`. It prints the usage on the standard output and ends with the exit code `0`:
+
+```
+usage: netcom_example_07_req_rep [options] [servers COUNT]
+  --help  print this usage text and exit
+  servers COUNT connects one REQ socket to 1 to 16 REP sockets, 3 by default.
+```
+
+An unknown option or argument, such as `build/netcom_example_07_req_rep --unknown-option`, prints its reason and the same usage on the standard error and ends with the exit code `64`.
 
 ## Try it yourself
 
