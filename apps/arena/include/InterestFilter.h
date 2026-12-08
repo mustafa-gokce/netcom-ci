@@ -20,7 +20,7 @@ public:
      * A dead player sees what it saw at its death position, it keeps no view of the whole map.
      */
     explicit InterestFilter(const World::World &world, int32_t viewRadius);
-    ~InterestFilter() = default;
+    ~InterestFilter();
 
     // delete copy constructor and copy assignment operator
     InterestFilter(const InterestFilter &) = delete;
@@ -43,6 +43,7 @@ public:
 
     /*
      * Get whether the viewer sees the target: itself, its own projectile, or within the radius and the line of sight.
+     * The distance is checked on each axis before it is squared, so the squares of any two positions fit 64 bits.
      */
     [[nodiscard]] bool getVisible(const World::Entity &viewer, const World::Entity &target) const;
 
