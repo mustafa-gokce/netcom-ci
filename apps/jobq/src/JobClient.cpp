@@ -46,7 +46,7 @@ namespace {
 }
 
 /*
- * Get the routing id of a client, its name with a suffix of eight hexadecimal digits of the seed.
+ * Get the routing name of a client, its name with a suffix of eight hexadecimal digits of the seed.
  */
 [[nodiscard]] std::string getRoutingNameWith(const std::string &clientName, const uint32_t seed)
 {
@@ -64,7 +64,7 @@ namespace {
  */
 [[nodiscard]] uint32_t getJobIdEpoch(const uint32_t seed)
 {
-    // the first draw is the suffix of the routing id
+    // the first draw is the suffix of the routing name
     std::mt19937 generator(seed);
     [[maybe_unused]] const uint32_t suffix = static_cast<uint32_t>(generator());
     const uint32_t epoch = static_cast<uint32_t>(generator());
@@ -142,7 +142,7 @@ bool JobClient::open(Reactor::Reactor &reactor)
         return false;
     }
 
-    // name must leave room for the suffix in the routing id of the broker
+    // name must leave room for the suffix in the routing name
     if (this->jobClientConfiguration.clientName.empty()
         || this->routingName.size() > JobqSettings::MAXIMUM_PEER_NAME_SIZE) {
         // warn the user
@@ -163,11 +163,9 @@ bool JobClient::open(Reactor::Reactor &reactor)
     const std::string startingMessage = "Starting the JobClient " + this->routingName;
     Utils::logDebug(startingMessage);
 
-    // the routing id stays the same over every reopen of the request client
-    SocketOptions::SocketOptions socketOptions = this->jobClientConfiguration.socketOptions;
-    socketOptions.routingId = std::vector<uint8_t>(this->routingName.cbegin(),
-                                                   this->routingName.cend());
-    const Definitions::SocketStatusType socketStatusType = this->requestClient.open(socketOptions);
+    // libzmq gives the routing id of every reopen, the messages carry the routing name
+    const Definitions::SocketStatusType socketStatusType = this->requestClient.open(
+        this->jobClientConfiguration.socketOptions);
     if (socketStatusType != Definitions::SocketStatusType::CONNECTED) {
         // warn the user
         const std::string warningMessage = "JobClient " + this->routingName + " can not connect: "
@@ -559,7 +557,7 @@ uint64_t JobClient::getFailoverCount() const
 
 std::string JobClient::getRoutingName() const
 {
-    // expose the routing id as text
+    // expose the routing name
     return this->routingName;
 }
 
@@ -574,7 +572,8 @@ bool JobClient::sendSubmission(UnfinishedJob &unfinishedJob)
     // build the submission of the job
     const JobqMessages::SubmitRequest submitRequest(unfinishedJob.jobId,
                                                     unfinishedJob.jobHeader,
-                                                    unfinishedJob.payload);
+                                                    unfinishedJob.payload,
+                                                    this->routingName);
     if (!submitRequest.getValid()) {
         // warn the user
         const std::string warningMessage = "JobClient " + this->routingName
@@ -766,7 +765,10 @@ JobqDefinitions::JobqStatusType JobClient::addJob(const JobqMessages::JobHeader 
 
     // job must make a submission within the message limits, one that can never go out would block the others
     static constexpr uint64_t largestJobId = std::numeric_limits<uint64_t>::max();
-    const JobqMessages::SubmitRequest submitRequest(largestJobId, jobHeader, payload);
+    const JobqMessages::SubmitRequest submitRequest(largestJobId,
+                                                    jobHeader,
+                                                    payload,
+                                                    this->routingName);
     if (!submitRequest.getValid()) {
         // warn the user
         const std::string warningMessage = "JobClient " + this->routingName

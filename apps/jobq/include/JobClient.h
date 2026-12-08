@@ -33,12 +33,12 @@ namespace netcom::JobClient {
  */
 struct JobClientConfiguration
 {
-    std::string clientName;                   // name of the client, the start of its routing id
+    std::string clientName;                   // name of the client, the start of its routing name
     std::vector<std::string> brokerEndpoints; // client endpoints of the brokers, the failover order
     std::chrono::milliseconds jobTimeout
         = std::chrono::milliseconds::zero();    // wait for a job without a deadline
     SocketOptions::SocketOptions socketOptions; // options of the DEALER, the CURVE keys included
-    uint32_t seed = 1; // seed of the job id epoch, the routing id and the retries
+    uint32_t seed = 1; // seed of the job id epoch, the routing name and the retries
 };
 
 /*
@@ -67,7 +67,8 @@ public:
     /*
      * Job client with several jobs in flight on one RequestClient, asynchronous Majordomo.
      * Job ids are chosen by the client, a random epoch from the seed above a counter, so they survive a failover.
-     * The routing id is the client name with a random suffix and stays the same over every reopen.
+     * The routing name is the client name with a random suffix, every SUBMIT and HEARTBEAT carries it.
+     * The broker routes the results of the routing name to its latest connection, so a reopen keeps the jobs.
      * Every unfinished job is kept until its RESULT or FAILED and submitted again after a failover.
      * Results are deduplicated by job id, a job is given up at its deadline or the job timeout with a report.
      * Large results arrive in chunks under a credit window that the client grants.
@@ -162,7 +163,7 @@ public:
     [[nodiscard]] uint64_t getFailoverCount() const;
 
     /*
-     * Get the routing id of the client as text.
+     * Get the routing name of the client, the name in its messages.
      */
     [[nodiscard]] std::string getRoutingName() const;
 
@@ -245,7 +246,7 @@ private:
     JobClientHandler::JobClientHandler &jobClientHandler; // reference for job client handler
     const JobClientConfiguration jobClientConfiguration;  // configuration of the client
     const uint32_t resolvedSeed;                          // seed of the client, never zero
-    const std::string routingName;                        // routing id of the client
+    const std::string routingName;                        // name of the client in its messages
     RequestClient::RequestClient requestClient;           // DEALER with request ids and failover
     Reactor::Reactor *reactor;                            // reactor of the DEALER, null before open
     size_t dealerIndex;                                   // reactor index of the DEALER
