@@ -127,7 +127,7 @@ public:
      * Parse the arguments without the program name and get what they ask for.
      * The reason of an invalid command line goes to the text, the option values are set only for a parsed one.
      */
-    [[nodiscard]] ParseStatusType parseArguments(const std::vector<std::string> &arguments,
+    [[nodiscard]] ParseStatusType parseArguments(const std::vector<std::string> &givenArguments,
                                                  std::string &reason);
 
     /*
@@ -184,13 +184,6 @@ private:
      * Find the option with the name and get false when the table has none.
      */
     [[nodiscard]] bool getOptionIndexWithName(std::string_view name, size_t &optionIndex) const;
-
-    /*
-     * Parse the value of an option into the option and get false with the reason when the value is wrong.
-     */
-    [[nodiscard]] bool parseValue(CommandOption &commandOption,
-                                  const std::string &value,
-                                  std::string &reason) const;
 
     /*
      * Reset the options to their defaults before a parse.

@@ -56,6 +56,46 @@ namespace {
     return commandOption.name + " " + commandOption.valueName;
 }
 
+/*
+ * Parse the value of an option into the option and get false with the reason when the value is wrong.
+ */
+[[nodiscard]] bool parseValue(CommandOption &commandOption,
+                              const std::string &value,
+                              std::string &reason)
+{
+    // a text must be one of the choices when there are any
+    if (commandOption.optionKindType == OptionKindType::TEXT) {
+        const bool allowed = commandOption.choices.empty()
+                             || std::find(commandOption.choices.cbegin(),
+                                          commandOption.choices.cend(),
+                                          value)
+                                    != commandOption.choices.cend();
+        if (!allowed) {
+            reason = "option " + commandOption.name + " does not accept " + value;
+            return false;
+        }
+        commandOption.text = value;
+        return true;
+    }
+
+    // a number must be a number of its range
+    uint64_t number = 0;
+    if (!Utils::parseUint64(value, number)) {
+        reason = "option " + commandOption.name + " needs a number, got " + value;
+        return false;
+    }
+    if (number < commandOption.minimum || number > commandOption.maximum) {
+        reason = "option " + commandOption.name + " needs a number from "
+                 + std::to_string(commandOption.minimum) + " to "
+                 + std::to_string(commandOption.maximum) + ", got " + value;
+        return false;
+    }
+    commandOption.number = number;
+
+    // value parsed successfully
+    return true;
+}
+
 } // namespace
 
 std::string_view fromOptionKindType(const OptionKindType optionKindType)
@@ -213,7 +253,7 @@ void CommandLine::addNote(const std::string_view note)
     this->notes.push_back(std::string(note));
 }
 
-ParseStatusType CommandLine::parseArguments(const std::vector<std::string> &arguments,
+ParseStatusType CommandLine::parseArguments(const std::vector<std::string> &givenArguments,
                                             std::string &reason)
 {
     // start from the defaults
@@ -221,13 +261,17 @@ ParseStatusType CommandLine::parseArguments(const std::vector<std::string> &argu
 
     // a request for help or the version wins over every other argument
     const std::vector<std::string>::const_iterator optionsEnd
-        = std::find(arguments.cbegin(), arguments.cend(), std::string(CommonSettings::OPTIONS_END));
-    if (std::find(arguments.cbegin(), optionsEnd, std::string(CommonSettings::HELP_OPTION))
+        = std::find(givenArguments.cbegin(),
+                    givenArguments.cend(),
+                    std::string(CommonSettings::OPTIONS_END));
+    if (std::find(givenArguments.cbegin(), optionsEnd, std::string(CommonSettings::HELP_OPTION))
         != optionsEnd) {
         return ParseStatusType::HELP_REQUESTED;
     }
     if (!this->versionText.empty()
-        && std::find(arguments.cbegin(), optionsEnd, std::string(CommonSettings::VERSION_OPTION))
+        && std::find(givenArguments.cbegin(),
+                     optionsEnd,
+                     std::string(CommonSettings::VERSION_OPTION))
                != optionsEnd) {
         return ParseStatusType::VERSION_REQUESTED;
     }
@@ -235,8 +279,8 @@ ParseStatusType CommandLine::parseArguments(const std::vector<std::string> &argu
     // read the arguments one by one, an option takes the next argument as its value
     size_t argumentIndex = 0;
     bool optionsEnded = false;
-    while (argumentIndex < arguments.size()) {
-        const std::string &argument = arguments[argumentIndex];
+    while (argumentIndex < givenArguments.size()) {
+        const std::string &argument = givenArguments[argumentIndex];
         ++argumentIndex;
 
         // an argument after the end of the options is kept
@@ -277,13 +321,13 @@ ParseStatusType CommandLine::parseArguments(const std::vector<std::string> &argu
         }
 
         // the option must have a value
-        if (argumentIndex >= arguments.size()) {
+        if (argumentIndex >= givenArguments.size()) {
             reason = "option " + argument + " needs a value, " + commandOption.valueName;
             return ParseStatusType::INVALID;
         }
-        const std::string &value = arguments[argumentIndex];
+        const std::string &value = givenArguments[argumentIndex];
         ++argumentIndex;
-        if (!this->parseValue(commandOption, value, reason)) {
+        if (!parseValue(commandOption, value, reason)) {
             return ParseStatusType::INVALID;
         }
     }
@@ -466,43 +510,6 @@ bool CommandLine::getOptionIndexWithName(const std::string_view name, size_t &op
     optionIndex = static_cast<size_t>(std::distance(this->commandOptions.cbegin(), iterator));
 
     // option found successfully
-    return true;
-}
-
-bool CommandLine::parseValue(CommandOption &commandOption,
-                             const std::string &value,
-                             std::string &reason) const
-{
-    // a text must be one of the choices when there are any
-    if (commandOption.optionKindType == OptionKindType::TEXT) {
-        const bool allowed = commandOption.choices.empty()
-                             || std::find(commandOption.choices.cbegin(),
-                                          commandOption.choices.cend(),
-                                          value)
-                                    != commandOption.choices.cend();
-        if (!allowed) {
-            reason = "option " + commandOption.name + " does not accept " + value;
-            return false;
-        }
-        commandOption.text = value;
-        return true;
-    }
-
-    // a number must be a number of its range
-    uint64_t number = 0;
-    if (!Utils::parseUint64(value, number)) {
-        reason = "option " + commandOption.name + " needs a number, got " + value;
-        return false;
-    }
-    if (number < commandOption.minimum || number > commandOption.maximum) {
-        reason = "option " + commandOption.name + " needs a number from "
-                 + std::to_string(commandOption.minimum) + " to "
-                 + std::to_string(commandOption.maximum) + ", got " + value;
-        return false;
-    }
-    commandOption.number = number;
-
-    // value parsed successfully
     return true;
 }
 
