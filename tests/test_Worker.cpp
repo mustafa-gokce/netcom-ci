@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -36,7 +37,8 @@ namespace {
  */
 struct BrokerMessage
 {
-    std::string routingId;     // routing id of the worker that sent the message
+    std::string routingId;     // routing id that libzmq gave the connection
+    std::string workerName;    // name of the worker of the connection, from its READY
     uint16_t messageType = 0;  // message type of the envelope
     uint64_t requestId = 0;    // request id of the envelope
     std::vector<uint8_t> body; // body of the envelope
@@ -54,6 +56,8 @@ public:
         : clock(clock)
         , socket(context, Definitions::SocketType::ROUTER, name)
         , messages()
+        , workerNames()
+        , routingIds()
     {}
     ~MockBroker() = default;
 
@@ -67,13 +71,12 @@ public:
 
 public:
     /*
-     * Open the socket and bind it.
+     * Open the socket and bind it, a worker that connects again is found by the name in its READY.
      */
     [[nodiscard]] bool open(const std::string &endpoint)
     {
-        // a worker that connects again with its routing id takes over from its old connection
+        // libzmq gives the routing ids
         SocketOptions::SocketOptions socketOptions;
-        socketOptions.routerHandover = true;
         socketOptions.lingerTimeout = std::chrono::milliseconds::zero();
 
         // expose whether the broker listens
@@ -92,8 +95,10 @@ public:
             // message must be a routing id and an envelope, a chunk has a data frame too
             BrokerMessage brokerMessage;
             brokerMessage.frameCount = frames.size();
-            brokerMessage.routingId = std::string(static_cast<const char *>(frames.at(0).data()),
-                                                  frames.at(0).size());
+            const std::string routingId(static_cast<const char *>(frames.at(0).data()),
+                                        frames.at(0).size());
+            brokerMessage.routingId = routingId;
+            brokerMessage.workerName = this->getWorkerName(routingId);
             if (frames.size() < 2) {
                 this->messages.push_back(brokerMessage);
                 continue;
@@ -115,6 +120,15 @@ public:
                 const uint8_t *data = static_cast<const uint8_t *>(frames.at(2).data());
                 brokerMessage.data = std::vector<uint8_t>(data, data + frames.at(2).size());
             }
+
+            // a READY gives the connection to the name of the worker, as the broker does
+            if (brokerMessage.messageType == getReadyType()) {
+                const JobqMessages::ReadyMessage readyMessage(brokerMessage.body.data(),
+                                                              brokerMessage.body.size());
+                this->workerNames[routingId] = readyMessage.getWorkerName();
+                this->routingIds[readyMessage.getWorkerName()] = routingId;
+                brokerMessage.workerName = readyMessage.getWorkerName();
+            }
             this->messages.push_back(brokerMessage);
         }
     }
@@ -122,12 +136,13 @@ public:
     /*
      * Send an envelope to a worker.
      */
-    void sendMessage(const std::string &routingId,
+    void sendMessage(const std::string &workerName,
                      const uint16_t messageType,
                      const std::vector<uint8_t> &body)
     {
-        // build the frames: routing id and envelope
+        // build the frames: routing id of the latest connection of the worker and envelope
         const Envelope::Envelope envelope(messageType, 0, this->clock.getWallTime(), body);
+        const std::string routingId = this->getRoutingId(workerName);
         std::vector<zmq::message_t> frames;
         frames.emplace_back(routingId.data(), routingId.size());
         frames.emplace_back(envelope.getBytes().data(), envelope.getBytes().size());
@@ -135,11 +150,12 @@ public:
     }
 
     /*
-     * Send raw frames to a worker after its routing id.
+     * Send raw frames to a worker after the routing id of its latest connection.
      */
-    void sendFrames(const std::string &routingId, const std::vector<std::vector<uint8_t>> &parts)
+    void sendFrames(const std::string &workerName, const std::vector<std::vector<uint8_t>> &parts)
     {
         // build the frames: routing id and the parts
+        const std::string routingId = this->getRoutingId(workerName);
         std::vector<zmq::message_t> frames;
         frames.emplace_back(routingId.data(), routingId.size());
         std::for_each(parts.cbegin(), parts.cend(), [&frames](const std::vector<uint8_t> &part) {
@@ -186,9 +202,60 @@ public:
     }
 
 private:
+    /*
+     * Get the message type of READY as the number of the envelope.
+     */
+    [[nodiscard]] static uint16_t getReadyType()
+    {
+        // expose the number
+        return JobqDefinitions::fromMessageType(JobqDefinitions::MessageType::READY);
+    }
+
+    /*
+     * Get the name of the worker of a connection, the routing id itself before its READY.
+     */
+    [[nodiscard]] std::string getWorkerName(const std::string &routingId) const
+    {
+        // connection must be known
+        const std::map<std::string, std::string>::const_iterator iterator = this->workerNames.find(
+            routingId);
+        if (iterator == this->workerNames.cend()) {
+            return routingId;
+        }
+
+        // expose the name
+        return iterator->second;
+    }
+
+    /*
+     * Get the routing id of the latest connection of a worker name, the name itself before its READY.
+     */
+    [[nodiscard]] std::string getRoutingId(const std::string &workerName)
+    {
+        // a worker whose READY waits is known after one more pump
+        if (this->routingIds.count(workerName) == 0) {
+            this->pump();
+        }
+
+        // name must be found, else it is the routing id of a connection before its READY
+        const std::map<std::string, std::string>::const_iterator iterator = this->routingIds.find(
+            workerName);
+        if (iterator == this->routingIds.cend()) {
+            return workerName;
+        }
+
+        // expose the routing id
+        return iterator->second;
+    }
+
+private:
     const Clock::Clock &clock;           // reference for clock
     Socket::Socket socket;               // ROUTER socket of the broker
     std::vector<BrokerMessage> messages; // messages in their order
+    std::map<std::string, std::string>
+        workerNames; // name of the worker of every connection by its routing id
+    std::map<std::string, std::string>
+        routingIds; // routing id of the latest connection of every worker
 };
 
 /*
@@ -518,12 +585,14 @@ TEST_CASE_METHOD(TestWorker,
     REQUIRE(worker.open(reactor));
     REQUIRE(worker.getEndpoint() == firstEndpoint);
 
-    // READY arrives from the routing id that is the name of the worker
+    // READY names the worker, libzmq gave the routing id: a zero byte and four more
     REQUIRE(waitForCount(reactor, firstBroker, getType(JobqDefinitions::MessageType::READY), 1));
     const std::vector<BrokerMessage> readyMessages = firstBroker.getMessages(
         getType(JobqDefinitions::MessageType::READY));
     REQUIRE(readyMessages.size() == static_cast<size_t>(1));
-    REQUIRE(readyMessages.at(0).routingId == std::string(WorkerName));
+    REQUIRE(readyMessages.at(0).routingId.size() == static_cast<size_t>(5));
+    REQUIRE(readyMessages.at(0).routingId.at(0) == '\0');
+    REQUIRE(readyMessages.at(0).workerName == std::string(WorkerName));
     REQUIRE(readyMessages.at(0).frameCount == static_cast<size_t>(2));
     const JobqMessages::ReadyMessage readyMessage(readyMessages.at(0).body.data(),
                                                   readyMessages.at(0).body.size());
@@ -1096,7 +1165,7 @@ TEST_CASE_METHOD(TestWorker,
     REQUIRE(worker.getRunningCount() == static_cast<size_t>(0));
     const std::vector<BrokerMessage> readyMessages = secondBroker.getMessages(
         getType(JobqDefinitions::MessageType::READY));
-    REQUIRE(readyMessages.at(0).routingId == std::string(WorkerName));
+    REQUIRE(readyMessages.at(0).workerName == std::string(WorkerName));
     const JobqMessages::ReadyMessage readyMessage(readyMessages.at(0).body.data(),
                                                   readyMessages.at(0).body.size());
     REQUIRE(readyMessage.getValid());
