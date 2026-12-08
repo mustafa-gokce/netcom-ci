@@ -4,7 +4,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
-#include <string_view>
 #include <vector>
 
 #include <zmq.h>
@@ -19,11 +18,6 @@
 #include "../core/include/Utils.h"
 #include "../transport/include/Context.h"
 #include "../transport/include/Socket.h"
-
-/*
- * Parse the command line, warn the user and get false on any error.
- */
-[[nodiscard]] bool parseCommandLine(int argc, char *argv[], uint32_t &seconds);
 
 /*
  * Timer function of zmq::timers: count one tick in the counter that the argument points to.
@@ -52,28 +46,27 @@ int main(int argc, char *argv[])
     using namespace std::chrono_literals;
 
     // the command line answers --help and a wrong command line by itself
+    static constexpr uint64_t defaultSeconds = 3;
+    static constexpr uint64_t maximumSeconds = 86400;
     CommandLine::CommandLine commandLine("netcom_example_17_poll_and_timers", "");
-    commandLine.addTextOption("--seconds", "SECONDS", "run time, 0 seconds until Ctrl-C", "");
+    commandLine.addNumberOption("--seconds",
+                                "N",
+                                "run time in seconds, 0 runs until Ctrl-C",
+                                defaultSeconds,
+                                0,
+                                maximumSeconds);
     commandLine.addNote("It polls two sockets and runs three timers.");
     int commandLineExitCode = 0;
     if (!commandLine.parse(argc, argv, commandLineExitCode)) {
         return commandLineExitCode;
     }
+    const uint64_t seconds = commandLine.getNumber("--seconds");
 
     // settings of the example
-    static constexpr int invalidCommandLineExitCode = 64;
-    static constexpr uint32_t defaultSeconds = 3;
     static constexpr std::chrono::milliseconds firstInterval = 100ms;
     static constexpr std::chrono::milliseconds secondInterval = 250ms;
     static constexpr std::chrono::milliseconds reportInterval = 1000ms;
     static constexpr std::chrono::milliseconds fasterInterval = 50ms;
-
-    // command line must be valid
-    uint32_t seconds = defaultSeconds;
-    if (!parseCommandLine(argc, argv, seconds)) {
-        Utils::printErrorLine(commandLine.getUsageText());
-        return invalidCommandLineExitCode;
-    }
 
     // a signal clears the running flag, the loop checks it after every poll
     Utils::installStopHandlers();
@@ -116,7 +109,8 @@ int main(int argc, char *argv[])
                                                                       &reportTicks);
 
     // the loop runs for the given seconds, 0 seconds run until Ctrl-C
-    const std::chrono::milliseconds endTime = clock.getTime() + std::chrono::seconds(seconds);
+    const std::chrono::milliseconds endTime = clock.getTime()
+                                              + std::chrono::seconds(static_cast<int64_t>(seconds));
     uint32_t firstSent = 0;
     uint32_t secondSent = 0;
     uint32_t firstReceived = 0;
@@ -224,32 +218,6 @@ int main(int argc, char *argv[])
 
     // example finished successfully
     return 0;
-}
-
-bool parseCommandLine(const int argc, char *argv[], uint32_t &seconds)
-{
-    using namespace netcom;
-
-    // no arguments keep the default
-    const std::vector<std::string> arguments(argv + 1, argv + argc);
-    if (arguments.empty()) {
-        return true;
-    }
-
-    // the only option is the run time
-    if (arguments.size() != 2 || arguments.at(0) != "--seconds") {
-        Utils::logWarning("Expected no arguments or: --seconds <count>");
-        return false;
-    }
-
-    // run time must be a number
-    if (!Utils::parseUint32(arguments.at(1), seconds)) {
-        Utils::logWarning("The seconds must be a number");
-        return false;
-    }
-
-    // command line parsed successfully
-    return true;
 }
 
 void onTimer([[maybe_unused]] const int timerId, void *argument)

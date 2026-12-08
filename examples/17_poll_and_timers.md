@@ -72,7 +72,7 @@ Run `echo $?`. It prints `0`. Now run `build/netcom_example_17_poll_and_timers -
 - Report 1 shows 9 and 3 messages: after one second the first timer (100 ms) ticked 10 times and the second (250 ms) 4 times, and the messages of the ticks that came due with the report are still on their way. After the first report the first timer ticks every 50 ms, so the count of the first socket grows by about 20 per report.
 - After report 2 the second timer is cancelled and its count stops at 8.
 - `49 of 49`: every message that was sent was received. The line is the check of the program, and a loop that reads only one message per poll would fail it.
-- The option `--seconds <count>` sets the run time, `0` means until Ctrl-C. A wrong value, as in `--seconds x`, prints the usage text and ends with the exit code `64`.
+- The option `--seconds N` sets the run time, `0` means until Ctrl-C. A wrong value, as in `--seconds x`, prints its reason, `option --seconds needs a number, got x`, and the usage text and ends with the exit code `64`.
 
 ## Step 7: Ask for the usage
 
@@ -80,8 +80,8 @@ Run `build/netcom_example_17_poll_and_timers --help`. It prints the usage on the
 
 ```
 usage: netcom_example_17_poll_and_timers [options]
-  --help             print this usage text and exit
-  --seconds SECONDS  run time, 0 seconds until Ctrl-C
+  --help       print this usage text and exit
+  --seconds N  run time in seconds, 0 runs until Ctrl-C (0 to 86400, default 3)
   It polls two sockets and runs three timers.
 ```
 
