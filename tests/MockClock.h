@@ -1,7 +1,9 @@
 #ifndef NETCOM_MOCK_CLOCK_H
 #define NETCOM_MOCK_CLOCK_H
 
+#include <atomic>
 #include <chrono>
+#include <cstdint>
 
 #include "../core/include/Clock.h"
 
@@ -12,12 +14,14 @@ class MockClock final : public Clock::Clock
 public:
     /*
      * Clock of the tests that stands still until a test moves it, the steady time and the wall time move together.
+     * A worker thread may read it while the test thread moves it, both times are atomic.
+     * The two times move one after the other, so a reader may see the new steady time with the old wall time.
      */
     explicit MockClock(const std::chrono::milliseconds time = std::chrono::milliseconds::zero(),
                        const std::chrono::milliseconds wallTime = std::chrono::milliseconds::zero())
         : Clock::Clock()
-        , time(time)
-        , wallTime(wallTime)
+        , time(time.count())
+        , wallTime(wallTime.count())
     {}
     ~MockClock() final = default;
 
@@ -36,7 +40,7 @@ public:
     [[nodiscard]] std::chrono::milliseconds getTime() const final
     {
         // expose the steady time
-        return this->time;
+        return std::chrono::milliseconds(this->time.load());
     }
 
     /*
@@ -45,7 +49,7 @@ public:
     [[nodiscard]] std::chrono::milliseconds getWallTime() const final
     {
         // expose the wall time
-        return this->wallTime;
+        return std::chrono::milliseconds(this->wallTime.load());
     }
 
     /*
@@ -54,7 +58,7 @@ public:
     void setTime(const std::chrono::milliseconds time)
     {
         // set the steady time
-        this->time = time;
+        this->time = time.count();
     }
 
     /*
@@ -63,7 +67,7 @@ public:
     void setWallTime(const std::chrono::milliseconds wallTime)
     {
         // set the wall time
-        this->wallTime = wallTime;
+        this->wallTime = wallTime.count();
     }
 
     /*
@@ -72,13 +76,13 @@ public:
     void advanceTime(const std::chrono::milliseconds step)
     {
         // move both times
-        this->time += step;
-        this->wallTime += step;
+        this->time += step.count();
+        this->wallTime += step.count();
     }
 
 private:
-    std::chrono::milliseconds time;     // steady time in milliseconds
-    std::chrono::milliseconds wallTime; // wall time in milliseconds since 1970
+    std::atomic<int64_t> time;     // steady time in milliseconds
+    std::atomic<int64_t> wallTime; // wall time in milliseconds since 1970
 };
 
 } // namespace netcom::MockClock
