@@ -112,7 +112,8 @@ void getSensorWalk(const FleetDefinitions::SensorKindType sensorKindType,
     }
 
     // expose the rest of the draw
-    return static_cast<uint64_t>(generator()) % range;
+    const std::mt19937::result_type draw = generator();
+    return static_cast<uint64_t>(draw) % range;
 }
 
 /*
@@ -2167,7 +2168,7 @@ Definitions::SocketStatusType DeviceCommandClient::open()
 
 Definitions::RequestStatusType DeviceCommandClient::sendDeviceCommand(
     const FleetMessages::DeviceCommandRequest &deviceCommandRequest,
-    std::vector<uint8_t> &responseBody)
+    std::vector<uint8_t> &commandResponseBody)
 {
     // forget the outcome of an earlier command
     this->requestStatusType = Definitions::RequestStatusType::UNKNOWN;
@@ -2222,7 +2223,7 @@ Definitions::RequestStatusType DeviceCommandClient::sendDeviceCommand(
     }
 
     // expose the outcome
-    responseBody = this->responseBody;
+    commandResponseBody = this->responseBody;
     return this->requestStatusType;
 }
 
@@ -2244,12 +2245,12 @@ std::string DeviceCommandClient::getRetryReportText() const
     return this->retryReportText;
 }
 
-void DeviceCommandClient::onReceivedResponse(const uint64_t requestId,
+void DeviceCommandClient::onReceivedResponse(const uint64_t receivedRequestId,
                                              const uint16_t messageType,
                                              const std::vector<uint8_t> &body)
 {
     // response must belong to the command in flight
-    if (requestId != this->requestId) {
+    if (receivedRequestId != this->requestId) {
         return;
     }
 

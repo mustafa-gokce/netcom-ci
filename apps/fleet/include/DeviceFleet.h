@@ -567,7 +567,7 @@ public:
      */
     [[nodiscard]] Definitions::RequestStatusType sendDeviceCommand(
         const FleetMessages::DeviceCommandRequest &deviceCommandRequest,
-        std::vector<uint8_t> &responseBody);
+        std::vector<uint8_t> &commandResponseBody);
 
     /*
      * Close the socket.
@@ -587,7 +587,7 @@ public:
     /*
      * Listen for the answer of the fleet or its refusal.
      */
-    void onReceivedResponse(uint64_t requestId,
+    void onReceivedResponse(uint64_t receivedRequestId,
                             uint16_t messageType,
                             const std::vector<uint8_t> &body) final;
 
