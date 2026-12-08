@@ -100,7 +100,7 @@ CMake Error at CMakeLists.txt:20 (find_package):
 Run the program of the project with `--help`, for example `build/consume_installed_package --help`. It prints the usage on the standard output and ends with the exit code `0`:
 
 ```
-usage: netcom_example_39_consume_installed_package [options]
+usage: consume_installed_package [options]
   --help  print this usage text and exit
 ```
 
