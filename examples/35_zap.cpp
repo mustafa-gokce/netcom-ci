@@ -7,6 +7,7 @@
 
 #include <zmq.hpp>
 
+#include "../apps/common/include/CommandLine.h"
 #include "../core/include/Definitions.h"
 #include "../core/include/Endpoint.h"
 #include "../core/include/HostClock.h"
@@ -81,11 +82,6 @@ private:
 };
 
 /*
- * Print the usage text.
- */
-void printUsage(std::string_view programName);
-
-/*
  * Get the options of the CURVE server socket that asks the ZAP handler in a domain.
  */
 [[nodiscard]] netcom::SocketOptions::SocketOptions getServerOptions(
@@ -131,11 +127,11 @@ int main(int argc, char *argv[])
 {
     using namespace netcom;
 
-    // example takes no arguments
-    static constexpr int invalidCommandLineExitCode = 64;
-    if (argc != 1) {
-        printUsage(argc > 0 && argv[0] != nullptr ? argv[0] : "netcom_example_35_zap");
-        return invalidCommandLineExitCode;
+    // the command line answers --help and a wrong command line by itself
+    CommandLine::CommandLine commandLine("netcom_example_35_zap", "");
+    int commandLineExitCode = 0;
+    if (!commandLine.parse(argc, argv, commandLineExitCode)) {
+        return commandLineExitCode;
     }
 
     // three key pairs: the server, a client that the policy allows and a client that it does not know
@@ -281,12 +277,6 @@ int main(int argc, char *argv[])
 
     // example finished successfully
     return succeeded ? 0 : 1;
-}
-
-void printUsage(const std::string_view programName)
-{
-    // print the usage on the standard error stream
-    netcom::Utils::logWarning("usage: " + std::string(programName));
 }
 
 netcom::SocketOptions::SocketOptions getServerOptions(

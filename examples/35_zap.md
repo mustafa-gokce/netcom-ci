@@ -84,6 +84,17 @@ Then run `echo $?`. It prints `0`. Run the program without `2>/dev/null` once: t
 - The `User-Id` is empty for a peer that was not decided by a handler, such as a client of a socket without security. A server that needs to know the sender must check that the property is not empty.
 - A subscription is no authorisation. If this server were a PUB socket, alice could subscribe to any topic: ZAP knew her key at the handshake, and it is not asked again for the topics. Lecture L092 shows how a proxy checks the prefixes against the user id.
 
+## Step 8: Ask for the usage
+
+Run `build/netcom_example_35_zap --help`. It prints the usage on the standard output and ends with the exit code `0`:
+
+```
+usage: netcom_example_35_zap [options]
+  --help  print this usage text and exit
+```
+
+An unknown option or argument, such as `build/netcom_example_35_zap --unknown-option`, prints its reason and the same usage on the standard error and ends with the exit code `64`.
+
 ## Try it yourself
 
 1. Delete the `if` block with the call `zapHandler.start()` and keep the construction. No handler binds the ZAP endpoint, libzmq decides nothing and lets every CURVE client in. Alice arrives without a `User-Id`, mallory and the revoked alice get in as well, the program waits ten seconds for each refusal that never comes and ends with the exit code `1`.
