@@ -119,6 +119,17 @@ Then run `echo $?` to see the exit code. It prints `0`.
 - `wrote build/pack.msgpack` is the file name. Run `python3 tools/msgpack_reference.py --dump build/pack.msgpack` to see a labelled dump of it: `OK 1 object, 209 bytes`.
 - The line before the last says why the example has a stream class of its own: the library packs only into the sbuffer of `MessageWriter`.
 
+## Step 8: Ask for the usage
+
+Run `build/netcom_example_22_msgpack_pack --help`. It prints the usage on the standard output and ends with the exit code `0`:
+
+```
+usage: netcom_example_22_msgpack_pack [options]
+  --help  print this usage text and exit
+```
+
+An unknown option or argument, such as `build/netcom_example_22_msgpack_pack --unknown-option`, prints its reason and the same usage on the standard error and ends with the exit code `64`.
+
 ## Try it yourself
 
 1. Change `pack_int8(100)` to `pack_int8(-100)`. The line shows `D0 9C`, standard error shows the warning `Bytes of pack_int8 100 differ, expected 64` and the exit code is `1`.
