@@ -74,6 +74,19 @@ Run `echo $?`. It prints `0`. Now run `build/netcom_example_17_poll_and_timers -
 - `49 of 49`: every message that was sent was received. The line is the check of the program, and a loop that reads only one message per poll would fail it.
 - The option `--seconds <count>` sets the run time, `0` means until Ctrl-C. A wrong value, as in `--seconds x`, prints the usage text and ends with the exit code `64`.
 
+## Step 7: Ask for the usage
+
+Run `build/netcom_example_17_poll_and_timers --help`. It prints the usage on the standard output and ends with the exit code `0`:
+
+```
+usage: netcom_example_17_poll_and_timers [options]
+  --help             print this usage text and exit
+  --seconds SECONDS  run time, 0 seconds until Ctrl-C
+  It polls two sockets and runs three timers.
+```
+
+An unknown option or argument, such as `build/netcom_example_17_poll_and_timers --unknown-option`, prints its reason and the same usage on the standard error and ends with the exit code `64`.
+
 ## Try it yourself
 
 1. Stop reading in a loop: in `drainSocket()`, replace the `while` by an `if`. The loop then reads one message per readable socket and poll, so the numbers of the reports fall behind the messages that were sent. The final drain after the loop collects the rest, which hides the mistake in the last line; a real program has no such drain.

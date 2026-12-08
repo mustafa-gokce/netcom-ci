@@ -10,6 +10,7 @@
 #include <zmq.h>
 #include <zmq.hpp>
 
+#include "../apps/common/include/CommandLine.h"
 #include "../core/include/Clock.h"
 #include "../core/include/Definitions.h"
 #include "../core/include/Endpoint.h"
@@ -18,11 +19,6 @@
 #include "../core/include/Utils.h"
 #include "../transport/include/Context.h"
 #include "../transport/include/Socket.h"
-
-/*
- * Print the usage text.
- */
-void printUsage(std::string_view programName, uint32_t defaultSeconds);
 
 /*
  * Parse the command line, warn the user and get false on any error.
@@ -55,6 +51,15 @@ int main(int argc, char *argv[])
     using namespace netcom;
     using namespace std::chrono_literals;
 
+    // the command line answers --help and a wrong command line by itself
+    CommandLine::CommandLine commandLine("netcom_example_17_poll_and_timers", "");
+    commandLine.addTextOption("--seconds", "SECONDS", "run time, 0 seconds until Ctrl-C", "");
+    commandLine.addNote("It polls two sockets and runs three timers.");
+    int commandLineExitCode = 0;
+    if (!commandLine.parse(argc, argv, commandLineExitCode)) {
+        return commandLineExitCode;
+    }
+
     // settings of the example
     static constexpr int invalidCommandLineExitCode = 64;
     static constexpr uint32_t defaultSeconds = 3;
@@ -66,7 +71,7 @@ int main(int argc, char *argv[])
     // command line must be valid
     uint32_t seconds = defaultSeconds;
     if (!parseCommandLine(argc, argv, seconds)) {
-        printUsage(argv[0], defaultSeconds);
+        Utils::printErrorLine(commandLine.getUsageText());
         return invalidCommandLineExitCode;
     }
 
@@ -219,18 +224,6 @@ int main(int argc, char *argv[])
 
     // example finished successfully
     return 0;
-}
-
-void printUsage(const std::string_view programName, const uint32_t defaultSeconds)
-{
-    using namespace netcom;
-
-    // print the usage text
-    const std::string usage = std::string("Usage: ") + std::string(programName)
-                              + " [--seconds <count>]\nPolls two sockets and runs three timers for "
-                              + std::to_string(defaultSeconds)
-                              + " seconds, or for the given seconds, 0 seconds until Ctrl-C.";
-    Utils::printLine(usage);
 }
 
 bool parseCommandLine(const int argc, char *argv[], uint32_t &seconds)
