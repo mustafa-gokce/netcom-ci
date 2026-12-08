@@ -5,6 +5,7 @@
 
 #include <msgpack.hpp>
 
+#include "../apps/common/include/CommandLine.h"
 #include "../core/include/Utils.h"
 
 /*
@@ -117,9 +118,16 @@ void printCheck(const std::string &label,
  */
 int main(int argc, char *argv[]);
 
-int main([[maybe_unused]] int argc, [[maybe_unused]] char *argv[])
+int main(int argc, char *argv[])
 {
     using namespace netcom;
+
+    // the command line answers --help and a wrong command line by itself
+    CommandLine::CommandLine commandLine("netcom_example_25_msgpack_define", "");
+    int commandLineExitCode = 0;
+    if (!commandLine.parse(argc, argv, commandLineExitCode)) {
+        return commandLineExitCode;
+    }
 
     // MSGPACK_DEFINE writes an array in the order of the members
     size_t mismatchCount = 0;

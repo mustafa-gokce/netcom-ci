@@ -71,6 +71,17 @@ Then run `echo $?` to see the exit code. It prints `0`.
 - `MSGPACK_ADD_ENUM accepts 99  63`: no error for a value outside the enum.
 - The last line says that every round trip matched.
 
+## Step 7: Ask for the usage
+
+Run `build/netcom_example_25_msgpack_define --help`. It prints the usage on the standard output and ends with the exit code `0`:
+
+```
+usage: netcom_example_25_msgpack_define [options]
+  --help  print this usage text and exit
+```
+
+An unknown option or argument, such as `build/netcom_example_25_msgpack_define --unknown-option`, prints its reason and the same usage on the standard error and ends with the exit code `64`.
+
 ## Try it yourself
 
 1. Reorder the members of `ArrayPoint` to `MSGPACK_DEFINE(y, x)`. The checks of the array form fail: the bytes are `92 02 01` and `FAIL` appears with the exit code `1`. The array form has no names, so only the order tells which is which.
