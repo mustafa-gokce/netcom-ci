@@ -39,7 +39,7 @@ durable path or the recording.
  | proxy (netcom_fleet_proxy)                  |         | cache --mode registry        |
  |   ingest XSUB 5561 -> per-prefix counters   |         |   presence PULL 5559         |
  |   publish ACL by ZAP User-Id                |         |   snapshot ROUTER 5565       |
- |   public XPUB 5562 (drops at the HWM)       |         |   updates PUB 5569           |
+ |   public XPUB 5562 (drops at the HWM)       |         |   updates XPUB 5569          |
  |   alerter XPUB 5567 (NODROP + bounded queue)|         +------------------------------+
  |   durable PULL 5563 -> PUSH 5568 (blocks)   |              ^ snapshot   ^ updates
  |   legacy STREAM 5900 (--legacy)             |              |            |
@@ -118,15 +118,34 @@ format grows: an unknown sensor kind, column or row is skipped and counted, a ma
 
 Column bytes are little-endian: the deltas are unsigned 32-bit milliseconds after the base time, the values elements of
 the number type (IEEE 754 for the floats), the qualities one byte per sample. `netcom_fleet_devices --print-sizes`
-prints the bytes per sample of the row and column layouts in every number type beside the map form and JSON. The golden
+prints the bytes per sample of the row and column layouts in every number type beside the map form and JSON, then runs
+the fleet as without the flag. The golden
 files of every message are under `tests/test_data/fleet`, written by `tools/msgpack_reference.py --fleet`.
 
 ### Legacy frame
 
-The raw-TCP device of course 1 sends `A5 C3 | VERSION | FLAGS | COUNTER (2) | TYPE (2) | LENGTH (1) | PAYLOAD | CRC32 (4)`,
-the numbers little-endian, the CRC32 over version to payload. The sample payload of type `0x0010` is 8 bytes: site number
-(1), device number (2), sensor kind (1), value x 100 as a signed 32-bit integer. A connection may send the samples of one
-device only, the device of its first sample.
+The raw-TCP device of course 1 sends the frame
+`A5 C3 | VERSION | FLAGS | COUNTER (2) | TYPE (2) | LENGTH (1) | PAYLOAD | CRC32 (4)`, the numbers little-endian, the
+CRC32 over version to payload. The sample payload of type `0x0010` is 8 bytes: site number (1), device number (2),
+sensor kind (1), value x 100 as a signed 32-bit integer. A connection may send the samples of one device only, the
+device of its first sample.
+
+`LegacyGateway` runs in the proxy with `--legacy ENDPOINT` (port 5900 by convention). It is a STREAM socket, so it
+speaks plain TCP only: every read arrives as the routing id of its connection and the bytes, a zero-length frame
+announces a new connection or the end of one, and the gateway closes a connection by sending its routing id and an empty
+frame. `LegacyFrameDecoder` reassembles a frame split over reads and several frames in one read, skips garbage and
+frames with a wrong CRC32 to the next `A5 C3` and counts them. A frame of another version or type and a sample of an
+unknown sensor, site 0, a device number above 9999 or a value that the number type of its sensor can not hold is counted
+as invalid and dropped, the connection stays. The gateway closes a connection and counts the reason when it sends the
+samples of a second device (impostor), a payload length above `MAXIMUM_LEGACY_PAYLOAD_SIZE` or more than
+`MAXIMUM_LEGACY_BUFFER_SIZE` unframed bytes (abusive), more frames than its `RateLimiter` allows, a burst of
+`LEGACY_FRAME_BURST_COUNT` and one more every 20 ms (abusive), or no whole frame for `LEGACY_IDLE_TIMEOUT_MSEC` (idle,
+garbage does not count); a connection beyond `MAXIMUM_LEGACY_CONNECTION_COUNT` is closed at once (refused). A sample is
+stamped with the wall time of its arrival, flagged `CLOCK_UNSYNCED` (and `OUT_OF_RANGE` outside the range of its
+sensor), published on the live path with the sequence of its topic and added to the row batch of its device on the
+durable path. A batch that the proxy refuses is retried with `RetryPolicy`; an exhausted one is given up with a
+`RetryReport` in the log and counted. A reconnecting device starts its topic and batch sequences at 1 again, which a
+subscriber reads as a restart, not as a gap.
 
 ## 6. Loss policy per consumer class
 
@@ -139,6 +158,15 @@ device only, the device of its first sample.
 
 A high water mark is sized as rate x tolerated delay: a dashboard that may lag one second behind a site of 10,000
 messages per second needs 10,000; above that, the delay grows without a bound and the data is stale anyway.
+
+Every socket of the durable path (the device and gateway PUSH, both sockets of `DurableIngest`, the recorder PULL and
+those of the load driver) takes `DurableIngest::getDurableSocketOptions`: no ZMTP heartbeats and the TCP keepalive on.
+A path that blocks has readers that stall on purpose, and a peer with heartbeats drops a reader that does not answer its
+PING within the heartbeat timeout, with the batches in the pipe and the TCP buffers; libzmq 4.3.5 also aborts a reader
+whose own heartbeat times out while its input is stopped (`stream_engine_base.cpp:396`). The keepalive of `Settings`
+finds a lost host within 90 seconds instead. `netcom_cli listen --delay` turns its own heartbeats off for the same
+reason. Measured on the stall of section 16: before the change a recorder stopped for 15 seconds lost 1,029 of 7,574
+batches without a report, after it none.
 
 ## 7. Registry and cache
 
@@ -162,38 +190,64 @@ tail with a report of its offset.
 
 ## 9. Security
 
-The allow-list is a text file, one key per line, `#` starts a comment:
+The allow-list is a text file, one key per line. A line whose first character that is not a space is `#` is a
+comment; a comment never follows an entry on its line, because a Z85 key may hold `#`.
 
 ```
 device site1.dev0042 KEY
 gateway gateway-1 KEY site1. site2.
+gateway fleet-proxy KEY rollout. site9.
 consumer dashboard-a dashboard KEY site1. site2.
+consumer alerter-1 alerter KEY ""
+consumer recorder-1 recorder KEY
 ```
+
+A gateway lists at least one prefix it may publish, a consumer the prefixes it may subscribe to; `""` is the empty
+prefix, which allows every topic. The classes are `dashboard`, `analytics`, `alerter` and `recorder`. The whole file
+parses or none of it is used: an unknown kind or class, a wrong device name, a key that is not a valid Z85 key, a key on
+two lines or a name with two kinds refuses it with the number of the line, and the last good configuration stays.
+The key pair `fleet-proxy` is the client key of the legacy gateway and of the rollout announcements on the ingest XSUB,
+so a secured fleet names it in a gateway line with `rollout.` and the prefixes of its legacy sites.
 
 `netcom_fleet_admin enrol DEVICE` writes the key pair `site1_dev0042.key` and `.key_secret`, appends the line and prints
 the enrolment record without the secret key. Enrolling an enrolled device adds a second line, so both keys work during
-a rotation; `revoke DEVICE --public-key KEY` ends the overlap, `revoke DEVICE` removes every line. The proxy reads the
-file again when it changes; a text that does not parse keeps the last good configuration. ZAP decides only at the
-handshake, so the proxy also checks every publication and subscription against the current table: a revoked device
-loses its rights on its open connection with the next table. ZAP domains: `fleet-devices` (ingest XSUB, durable PULL),
-`fleet-live` (public XPUB), `fleet-alerter`, `fleet-recorder` (durable PUSH) and `fleet-rollout`.
+a rotation; `revoke DEVICE --public-key KEY` ends the overlap, `revoke DEVICE` removes every line and exits with 1 when
+the device has none. Every rewrite goes to `FILE.tmp` first and is renamed over the file. The proxy and the admin read
+the file every second and take it when its text changed; a text that does not parse is reported once. ZAP decides only
+at the handshake, so the proxy also checks every publication and subscription against the current table: a revoked
+device loses its rights on its open connection with the next table. ZAP domains: `fleet-devices` (ingest XSUB, durable
+PULL), `fleet-live` (public XPUB), `fleet-alerter`, `fleet-recorder` (durable PUSH) and `fleet-rollout` (the rollout
+ROUTER of `netcom_fleet_admin rollout --secure`). `docs/SECURITY.md` section 7 has the rights of every line.
 
 ## 10. Rollout
 
-A plan such as `canary:site1,waves:site2..site4` gives a canary wave and one wave per site. The server announces the
-manifest of the open wave on `rollout.<site>` and answers an `IDLE` status of a device of an open wave with the manifest,
-so a device that missed the announcement still takes part. A device requests chunks in their order, at most
-`CREDIT_WINDOW` in flight beyond its confirmed count; the server serves a chunk only inside that window and only to
-`MAXIMUM_CONCURRENT_TRANSFERS` devices at once, the others get `BUSY` and retry with backoff. A device verifies the hash of
-the whole image before it activates the version. A wave ends when every device reported updated or failed, or at
-`WAVE_TIMEOUT_MSEC`, where the silent ones count as failed; a wave whose failures pass `--halt-at` halts the rollout.
-The report of every wave lists updated, resumed and failed devices, bytes and time.
+A plan such as `canary:site1,waves:site2..site4` gives a canary wave and one wave per site, `canary:site1+site2` puts
+two sites into the canary; a site in two waves, a reversed range or an unknown word refuses the plan. The server is a
+ROUTER of its own, not a `RouterServer`, because one devices process shares one DEALER and a per-peer rate limit would
+refuse its devices; the slots and the credit window bound the work instead. It announces the manifest of the open wave
+on `rollout.<site>` once per `ROLLOUT_STATUS_PERIOD_MSEC` with a sequence per topic, and answers an `IDLE` status of a
+device of the open wave with the manifest, so a device that missed the announcement still takes part; a device that
+already runs the version counts as updated. A device requests chunks in their order, at most `CREDIT_WINDOW` in flight
+beyond its confirmed count; a chunk outside that window is refused with `LIMIT_EXCEEDED` and counted. A transfer holds
+one of `MAXIMUM_CONCURRENT_TRANSFERS` slots from its first chunk to its final status, the others get `BUSY` and retry
+with backoff, and a slot silent for `TRANSFER_IDLE_TIMEOUT_MSEC` is freed. A request below the highest chunk served, or
+a final status with resumes, marks the device as resumed. A status or a request of another rollout, of a closed wave or
+of a device that ended is answered with the state that the server holds (`HALTED` behind a halt) and counted as stale.
+With `--secure` the ZAP User-Id of a request must be the device that it names. A device verifies the hash of the whole
+image before it activates the version. A wave ends when every device of its sites that reported is updated or failed,
+but not before two status periods, so every running device reported once; at `--wave-timeout` (default
+`WAVE_TIMEOUT_MSEC`) it ends anyway and its silent devices count as failed. A wave whose failed share is above
+`--halt-at` (`5%` by default, a share on the limit does not halt) halts the rollout and the next waves never open.
+`netcom_fleet_admin rollout` prints the manifest with the hash as one hex word (what `b2sum -l 256` prints), one line
+per ended wave (`wave 1: devices 10, updated 9, resumed 2, failed 1, bytes 41943040, time 31.5 s`, with `, timed out`
+and `, halted` when they apply) and exits with 0 after `rollout complete`, with 1 after `halted at WAVE` or a stop
+before the end.
 
 ## 11. Alert rules
 
 `apps/fleet/rules.txt` holds one rule per line: `threshold PREFIX SENSOR above|below WARNING ALARM`,
-`rate PREFIX SENSOR CHANGE SECONDS` and `silence PREFIX SECONDS`. A threshold leaves WARNING or ALARM only when the value
-is back inside the warning limit by one percent of the limit, so a value on the limit does not flap.
+`rate PREFIX SENSOR CHANGE SECONDS` and `silence PREFIX SECONDS`. A threshold leaves WARNING or ALARM only when the
+value is back inside the warning limit by one percent of the limit, so a value on the limit does not flap.
 
 ## 12. Tests
 
@@ -201,5 +255,125 @@ is back inside the warning limit by one percent of the limit, so a value on the 
 |---|---|
 | `test_Fleet*`, `test_<Class>` | every class alone with the `MockClock` or the `SharedMockClock`, on inproc endpoints |
 | `tests/e2e/fleet_fanout_test.sh` and `.ps1` | devices x seconds through two regional proxies and a central one: the replayed recording equals the generated stream minus the gaps, the gaps equal the reported drops, a proxy killed and restarted; `--relay wan` puts the hostile relay on the regional-to-central link |
-| `tests/e2e/fleet_rollout_test.sh` and `.ps1` | two waves through the flaky relay profile: every device updated or reported failed, the hash verified, a forced halt |
+| `tests/e2e/fleet_rollout_test.sh` and `.ps1` | enrol and revoke through `netcom_fleet_admin`; a 4 MB image in two waves through the flaky relay profile: every device updated or reported failed, the hash of the manifest is that of the file; a forced halt through the slow profile with a short wave timeout |
 | `netcom_fleet_load --size smoke\|full\|soak` | the ramp to the knee and the ten-minute soak; prints `invariant,fleet,NAME,ok\|FAILED,DETAIL` and `measured,fleet,NAME,VALUE,UNIT` lines for `tools/run_load_test.sh` |
+
+## 13. Message flows
+
+The frames of every path and the decoding rules are in `docs/PROTOCOL.md` section 10; these are the flows in their
+order.
+
+```
+live sample      device PUB --[topic, SAMPLE]--> ingest XSUB 5561 --(publish ACL, prefix counters)--+
+                   +--> public XPUB 5562 --> cache --mode lvc 5564 --> dashboard, netcom_cli, fleet_subscriber.py
+                   +--> alerter XPUB 5567 (XPUB_NODROP, queue of the proxy) --> alerter
+                   +--> upstream XPUB --> ingest XSUB of the central proxy (--upstream)
+subscription     consumer SUB "site1." --> XPUB --> XSUB --> device PUB: a device sends only what someone subscribes
+durable batch    device PUSH --[device name, COLUMN_BATCH]--> durable PULL 5563 --(ACL by User-Id)-->
+                   durable PUSH 5568 (immediate) --> recorder PULL --inproc--> RecordWriter --> MessageJournal files
+blocked batch    no recorder --> the ingest holds one batch and stops reading --> the device sends are refused -->
+                   RetryPolicy with backoff --> RetryReport "given up" and the counter of the device
+presence         device PUSH --[PRESENCE_UPDATE]--> registry PULL 5559 --> entry, sequence + 1 -->
+                   updates XPUB 5569 [device name, REGISTRY_UPDATE], every second [~registry, REGISTRY_HEARTBEAT]
+mirror           SUB 5569 first, keep the updates --> DEALER: SNAPSHOT_REQUEST [prefix, after key, count] -->
+                   ROUTER 5565 --> SNAPSHOT_RESPONSE pages until complete --> apply the kept updates above the sequence
+late joiner      dashboard SUB "site1." --> LVC XPUB 5564 sees the subscription --> the newest value of every
+                   cached topic of the prefix at once --> then the live stream
+device command   netcom_fleet_devices control site1.dev0007 rate 10: DEALER --[DEVICE_COMMAND_REQUEST]-->
+                   command ROUTER 5641 --> [DEVICE_COMMAND_RESPONSE site1.dev0007 SET_RATE accepted 10]
+legacy device    raw TCP --> STREAM 5900 [routing id, bytes] --> LegacyFrameDecoder --> SAMPLE on the live path and
+                   ROW_BATCH on the durable path, connected like a device with the key pair fleet-proxy
+rollout          admin --[rollout.site1, MANIFEST]--> ingest XSUB 5561 --> devices of the wave;
+                   device DEALER --[CHUNK_REQUEST]--> rollout ROUTER 5566 --[CHUNK]--> device, at most CREDIT_WINDOW
+                   in flight; hash check, activation, [ROLLOUT_STATUS ACTIVATED]; the wave ends, the next opens or halts
+enrolment        netcom_fleet_admin enrol --> key pair files, a device line in the allow-list (FILE.tmp, rename) -->
+                   the proxy reads the file within a second --> ZAP admits the key, the ACL its prefix
+```
+
+## 14. Invariants
+
+The end-to-end scripts and the load driver print `invariant,fleet,NAME,ok|FAILED,DETAIL`; the `.ps1` twins print the
+same names. A run fails when one line is `FAILED`.
+
+| Run | Invariant | What it holds |
+|---|---|---|
+| `fleet_fanout_test` | recording replays | every recorded batch decodes, nothing skipped, repeated or failed |
+| | recording equals generated minus gaps | the batches replayed equal the batches generated minus the batch gaps |
+| | gaps equal reported drops | every batch gap is a batch that a device gave up with a report, one dropped by a proxy, or one lost in the killed proxy |
+| | alerter gaps equal reported drops | the alerter gaps are the drops of the proxy queue plus the samples lost upstream while the proxy was down |
+| | killed proxy restarted and delivered again | after `kill -9` of the regional proxy and its restart the recording grows again |
+| | dashboard printed its summary | the dashboard in `--plain` mode ran and printed |
+| | resident memory within band | every program stays below the band, sampled by the script from `/proc/PID/status` |
+| `fleet_rollout_test` | enrol and revoke | enrol exits 0 without printing the secret key; revoke removes the line, a second revoke exits 1 |
+| | rollout completed both waves, every device updated or failed, hash verified | the image reaches every device of both waves through the flaky relay or the device reports its failure; the hash of the manifest is that of the file |
+| | flaky link reset, forced halt | the relay reset connections and the devices resumed; a forced failure limit halts the rollout with exit 1 |
+| `netcom_fleet_load` | durable loss 0 | every batch pushed is recorded, the waits counted |
+| | gaps equal drops | on the public path the sent messages equal the received ones plus the gaps, without duplicates |
+| | alerter loss 0 below its queue | the alerter receives every sample of its prefix that the proxy counted, or the queue drop counts it |
+| | knee found | the first step that drops, or the line that the knee lies above the end rate |
+
+## 15. Run book
+
+Start order on one computer, every program in its own terminal, from the repository root:
+
+```
+$ ./build/netcom_fleet_proxy                                         # ingest, public, alerter, durable, control 5591
+$ ./build/netcom_fleet_cache --mode registry --control ""           # presence 5559, snapshot 5565, updates 5569
+$ ./build/netcom_fleet_cache                                         # last value cache 5564, control 5642
+$ mkdir -p build/rec && ./build/netcom_fleet_recorder record --directory build/rec
+$ ./build/netcom_fleet_alerter --rules apps/fleet/rules.txt
+$ ./build/netcom_fleet_devices --devices 1000 --rate 1
+$ ./build/netcom_fleet_dashboard site1.
+```
+
+A consumer may start before or after the devices; the devices send a live topic only once a subscription reached them,
+so the per-prefix rates of the proxy stay empty until a consumer runs. Every server answers
+`./build/netcom_cli control tcp://127.0.0.1:PORT status|statistics|stop` on its control port of `docs/OVERVIEW.md`.
+
+A secured fleet: `netcom_cli keygen --directory build/keys --name fleet-proxy` once,
+`netcom_fleet_admin enrol site1.dev0042 --keys build/keys` per device, a consumer line per consumer key (section 9),
+then the proxy with `--keys build/keys --allow-list build/keys/allow-list.txt` and the devices and consumers with
+`--keys build/keys`.
+A key rotation is a second `enrol` and, once the device runs on the new key, `revoke DEVICE --public-key OLD`.
+
+A tree: the central proxy as above, regional proxies with `--node 1` and `--node 2` and
+`--upstream tcp://127.0.0.1:5561`, the devices with `--live tcp://127.0.0.1:5661,tcp://127.0.0.1:5761` and
+`--durable tcp://127.0.0.1:5663,tcp://127.0.0.1:5763`, a recorder with `--source` of every regional durable output.
+
+| Symptom | Look at | Cause and action |
+|---|---|---|
+| the dashboard says `values silent for N s, subscription K sent` | `status` of the proxy and the cache | the cache or the proxy is down; it subscribes again with backoff and reports when it gives up, libzmq reconnects |
+| the proxy prints no rate lines | a consumer | the devices send no live topic nobody subscribes to: start a consumer |
+| `durable_blocked` rises, devices print `given up` with a `RetryReport` | the recorder and its disk | no recorder or one that stalls; start it or free the disk, the blocked batch goes first |
+| a consumer counts gaps, a fast one does not | the slow consumer | it is too slow for its high water mark (section 6); past `MAXIMUM_SUBSCRIBER_LAG_COUNT` it resynchronises from the cache |
+| `alerter_dropped` above zero | the alerter | the queue of the proxy was full: the alerter is too slow or was down |
+| `forged`, `durable_forged` or `refused_subscriptions` rise | the allow-list | a device publishes outside its prefix or a consumer subscribes outside its lines |
+| `legacy_abusive`, `legacy_impostors` or `legacy_crc_errors` rise | the legacy devices | a device floods, sends another device or a broken line; the gateway closes or skips and counts |
+| the recorder counts `failed` records | the disk | a full disk: the writer counts every record it can not write, warns and tries the next file; free space, the replayer skips a torn tail with a report |
+| a rollout prints `halted at wave N` and exits 1 | the wave lines and the failed devices | the failed share passed `--halt-at`; fix the cause and run a new `--rollout-id` |
+
+## 16. Measured numbers
+
+One computer: Intel Core i7-12700H (20 logical processors), 31 GiB, Linux 5.15, everything on loopback; g++-7 Debug
+unless a line says otherwise, so the numbers are a floor. They are what the lectures show, never a gate.
+
+| What | Run | Result |
+|---|---|---|
+| Message sizes | `netcom_fleet_devices --print-sizes`, 4 samples of 4 sensors | per sample: live 52.25 bytes, row 21.75, row as map 51.75, row as JSON 74.75, column 30.25 (int16) to 36.25 (float64), column auto 30.75 |
+| Traffic table | `fleet_sizing.py --devices 5000 --sensors 8 --rate 1` (L083 asset) | 40,000 samples/s: live in 2.41 MB/s, out 7.71 MB/s to 3 full consumers and 4 site dashboards; durable 1.41 MB/s (35.2 bytes per sample against 60.2 live); presence 78 kB/s |
+| Simulator | 100,000 devices, presence only, clang 18 Release | about 33,000 presence updates/s at a third of one core, 75 MB resident |
+| Simulator | 10,000 devices x 2 sensors at 10 Hz, clang 18 Release | about 206,000 samples/s at half of one core |
+| Registry | 100,000 devices | about 32,700 updates/s; a late mirror took 390 snapshot pages in about 3 s |
+| Ingest load | `run_load_test.sh fleet --size smoke` | 82,736 sent = 82,736 delivered, 0 gaps; alerter 20,684 of 20,684; 2,114 batches recorded; p99 1 ms; 6.5 MiB peak; 22 s |
+| Ingest load | `--size full` | no drop up to 100,000 messages/s, so the knee lies above; p99 591 ms at the top step; the soak stayed in 5,828 to 6,888 KiB |
+| Slow subscriber | 8,000 messages/s on `site1.`, `listen --delay 5` beside a fast listener, 90 s | fast: 7,400 to 8,700/s, 0 missed; slow: about 194/s, gaps of 303,771 at second 41 and 281,655 at second 78 once its backlog of about 7,000 messages was read |
+| Durable stall | 200 devices at 10 Hz, the recorder stopped (SIGSTOP) for 15 s | after: 7,569 batches sent = received = recorded; before the durable options of section 6: 7,574 sent, 6,899 received, 6,545 recorded, no report |
+| Recorder | 100 devices at 10 Hz for 10 s | 886 batches, 38,228 samples in 405,926 bytes (10.6 bytes per sample); replay at `--speed 10` in about 1 s; one flipped byte skipped one record of 465 bytes and resumed |
+| Recorder | the rotation test | 10,000 batches into 13 files |
+| Legacy gateway | `legacy_device.py` in every mode | split and merged frames reassembled; 95 bytes of garbage skipped and counted with all 30 frames decoded; oversize and flood closed as abusive, a second device as impostor |
+| Proxy tree | 2 regional proxies and a central one, 40 devices | `control site1.dev0007 rate 10` raised the topic from 1 to 10 per second in the next second |
+| Fan-out e2e | `fleet_fanout_test.sh`, 30 s | 3,932 batches generated, 3,792 replayed, 140 gaps = 140 given up; alerter 117,824 samples, 13,504 lost upstream while the proxy was down; 4 to 11 MiB per program |
+| Fan-out e2e | `--relay wan` | 3,967 generated, 3,662 replayed, 305 gaps = 305 given up |
+| Fan-out e2e | `--ramp 1000:50000 --kill-proxy-at 30 --seed 3` | 11,902 generated, 11,570 replayed, 332 gaps = 332 given up; 50,000 offered and delivered at the last step, no knee; alerter 1,736,824 samples, 80 MiB; 71 s |
+| Rollout e2e | `fleet_rollout_test.sh`, 20 devices | 20 updated, 18 resumed, 7 resets through the flaky relay; forced halt with exit 1; 41 s |
+| Rollout e2e | `--devices 200 --seed 4` | 200 updated, 184 resumed, 76 resets, 872,923,136 bytes served for a 4 MiB image; forced halt after 32 failed; 3 min 46 s |
