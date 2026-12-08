@@ -96,6 +96,17 @@ Then run `echo $?` to see the exit code. It prints `0`. A wrong command line end
 - `router sees the chosen id and the body, no delimiter: yes` is the DEALER. The bytes `63 6C 69 65 6E 74 2D 41` are `client-A`.
 - The last lines come from the `Socket`: eight frames are sent, nine frames are refused with `TOO_MANY_FRAMES` and a warning on standard error.
 
+## Step 8: Ask for the usage
+
+Run `build/netcom_example_06_multipart_envelopes --help`. It prints the usage on the standard output and ends with the exit code `0`:
+
+```
+usage: netcom_example_06_multipart_envelopes [options]
+  --help  print this usage text and exit
+```
+
+An unknown option or argument, such as `build/netcom_example_06_multipart_envelopes --unknown-option`, prints its reason and the same usage on the standard error and ends with the exit code `64`.
+
 ## Try it yourself
 
 1. Print the generated id. In `checkRequestEnvelope()` add `printFrames("request at the router", requestFrames);` before the checks. The first frame shows five bytes that start with `00`, for example `00 6B 8B 45 67`. The four bytes after the zero differ in every run.
