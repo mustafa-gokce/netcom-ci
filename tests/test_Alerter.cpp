@@ -502,6 +502,12 @@ TEST_CASE_METHOD(TestAlerter,
                  "A CURVE feed is read by the allowed key only and the refused key gets nothing",
                  "[Alerter][testSecurity]")
 {
+    // a ZAP request has more frames than the small-limit build lets a socket receive
+    static constexpr size_t zapRequestFrameCount = 7;
+    if (Settings::MaximumFrameCount < zapRequestFrameCount) {
+        SKIP("The maximum frame count of this build is below the frames of a ZAP request");
+    }
+
     // the keys of the proxy, the alerter and a stranger
     CurveKeyPair::CurveKeyPair proxyKeys;
     CurveKeyPair::CurveKeyPair alerterKeys;
