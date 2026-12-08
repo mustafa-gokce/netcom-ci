@@ -437,7 +437,8 @@ bool BrokerJournal::appendAccepted(const std::string &clientName,
     if (payload.empty()) {
         const JobqMessages::SubmitRequest knownRequest(submitRequest.getJobId(),
                                                        submitRequest.getJobHeader(),
-                                                       submitRequest.getPayload());
+                                                       submitRequest.getPayload(),
+                                                       submitRequest.getClientName());
         if (knownRequest.getValid()) {
             payload = getAcceptedPayload(clientName, knownRequest.getBytes());
         }
