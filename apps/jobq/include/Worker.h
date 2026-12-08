@@ -12,6 +12,7 @@
 #include <zmq.hpp>
 
 #include "../../../core/include/Clock.h"
+#include "../../../core/include/Definitions.h"
 #include "../../../core/include/RetryPolicy.h"
 #include "../../../core/include/RetryReport.h"
 #include "../../../transport/include/Context.h"
@@ -72,7 +73,7 @@ struct RunningJob
     uint32_t attempt = 0;         // attempt of the job
     std::vector<uint8_t> payload; // payload of the job
     std::chrono::milliseconds finishTime
-        = std::chrono::milliseconds::zero(); // steady time at which a burn job is done
+        = std::chrono::milliseconds::zero(); // steady time at which a job is done or gives up waiting
     uint64_t nextChunkIndex = 0;             // next chunk of a render result
     uint64_t chunkCount = 0;                 // chunks of a render result
     uint32_t chunkCredit = 0;                // chunks that the client accepts now
@@ -205,6 +206,69 @@ private:
                                     const std::vector<uint8_t> &body,
                                     zmq::message_t *dataFrame);
 
+    /*
+     * Take a CREDIT of the client, which the broker passes on: add it to the job and send the chunks it allows.
+     */
+    void onCreditMessage(const JobqMessages::CreditMessage &creditMessage);
+
+    /*
+     * Take a DISCONNECT of the broker: register again, move to the next broker or stop for good.
+     */
+    void onDisconnectMessage(const JobqMessages::DisconnectMessage &disconnectMessage,
+                             std::chrono::milliseconds currentTime);
+
+    /*
+     * Send READY with the protocol version, the name, the service and the credit of the worker.
+     */
+    [[nodiscard]] bool sendReady();
+
+    /*
+     * Send DISCONNECT to the broker.
+     */
+    [[nodiscard]] bool sendDisconnect(JobqDefinitions::JobqStatusType jobqStatusType,
+                                      std::string_view reasonText);
+
+    /*
+     * Send a heartbeat when the period has passed since the last one.
+     */
+    void sendHeartbeat(std::chrono::milliseconds currentTime);
+
+    /*
+     * Answer every checksum, echo and burn job that is done, and send the chunks and trailers that wait.
+     */
+    void finishJobs(std::chrono::milliseconds currentTime);
+
+    /*
+     * Finish the drain when no job runs any more or the drain timeout passed.
+     */
+    void finishDrain(std::chrono::milliseconds currentTime);
+
+    /*
+     * Count the broker attempt as failed: wait for the delay of the retry policy or stop when no retry is left.
+     */
+    void scheduleReconnect(std::chrono::milliseconds currentTime);
+
+    /*
+     * Stop for good, the worker is exhausted with a report and never retries.
+     */
+    void stopWorker(std::chrono::milliseconds currentTime,
+                    Definitions::RequestStatusType requestStatusType);
+
+    /*
+     * Open the DEALER on the current endpoint with the configured linger, a lost connection gets a zero linger at its close.
+     */
+    [[nodiscard]] bool connectSocket();
+
+    /*
+     * Set the state of the worker from its jobs and the silence of the broker.
+     */
+    void updateWorkerStateType();
+
+    /*
+     * Note that the broker knows the worker: the READY holds and the reconnect cycle ended.
+     */
+    void confirmRegistration();
+
 private:
     Context::Context &context;                        // reference to context
     const Clock::Clock &clock;                        // reference for clock
@@ -213,7 +277,7 @@ private:
     RetryPolicy::RetryPolicy retryPolicy;             // delays of the reconnects
     RetryReport::RetryReport retryReport;             // attempts of the current reconnect
     Reactor::Reactor *reactor;                        // reactor of the DEALER, null before open
-    size_t socketIndex;                               // reactor index of the DEALER
+    size_t dealerIndex;                               // reactor index of the DEALER
     size_t endpointIndex;                             // index of the current broker endpoint
     JobqDefinitions::WorkerStateType workerStateType; // state of the worker
     std::map<uint64_t, RunningJob> runningJobs;       // jobs that run by job id
@@ -227,7 +291,13 @@ private:
     uint64_t heartbeatCounter;                        // heartbeats sent
     std::chrono::milliseconds brokerSeenTime;    // steady time of the last message of the broker
     std::chrono::milliseconds lastHeartbeatTime; // steady time of the last heartbeat sent
-    std::chrono::milliseconds reconnectTime;     // steady time of the next reconnect, zero for none
+    std::chrono::milliseconds reconnectTime;     // steady time of the next reconnect
+    std::chrono::milliseconds drainStartTime;    // steady time at which the drain started
+    std::chrono::milliseconds sessionStartTime;  // steady time of the last connect
+    std::chrono::milliseconds readyTime;         // steady time of the last READY sent
+    bool reconnecting;                           // reconnect waits for its delay
+    bool suspect;    // broker was silent for more than one heartbeat period
+    bool registered; // broker confirmed the last READY with a heartbeat, a job or a credit
 };
 
 } // namespace netcom::Worker
