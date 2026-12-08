@@ -9,6 +9,9 @@ cppzmq and the transport library of netcom, examples 20 to 28 use msgpack-c, and
 use the message, transport, security and patterns libraries of netcom. Every example runs in one process on the
 loopback interface or on inproc, builds and runs on Linux and on Windows, and ends by itself. Examples 37 to 39
 are consumer projects of their own, listed in the section "Consumer projects".
+Example 42 belongs to the arena case study and to the optional lecture L107: it sends room snapshots over `udp://` from
+a `RADIO` to a `DISH`, uses the draft API of libzmq, and is therefore built and run only in the draft API build
+(`tools/run_draft_api_test.sh`); every other build and the examples runner skip it with a line.
 
 An example exits with 0 when its result is as expected, with 1 when it is not, and with 64 for a wrong command
 line. The examples runner `tools/run_examples.sh` (`tools/run_examples.ps1` on Windows) runs every built example
