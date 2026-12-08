@@ -101,6 +101,9 @@ endif()
 include(GNUInstallDirs)
 find_package(Threads REQUIRED)
 
+# set the install directory of the package configuration
+set(PACKAGE_DIRECTORY ${CMAKE_INSTALL_LIBDIR}/cmake/${PROJECT_NAME})
+
 # disable the tests of libsodium
 set(SODIUM_DISABLE_TESTS ON)
 set(SODIUM_MINIMAL OFF)
@@ -116,7 +119,7 @@ set_target_properties(sodium PROPERTIES INTERFACE_INCLUDE_DIRECTORIES
 )
 install(TARGETS sodium EXPORT ${PROJECT_NAME}-sodium-targets ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
 install(DIRECTORY ${SODIUM_INCLUDE_DIRECTORY}/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR} FILES_MATCHING PATTERN "*.h")
-install(EXPORT ${PROJECT_NAME}-sodium-targets DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/${PROJECT_NAME})
+install(EXPORT ${PROJECT_NAME}-sodium-targets DESTINATION ${PACKAGE_DIRECTORY})
 export(EXPORT ${PROJECT_NAME}-sodium-targets FILE ${PROJECT_BINARY_DIR}/${PROJECT_NAME}-sodium-targets.cmake)
 
 # let libzmq find the libsodium target instead of searching with pkg-config
@@ -992,7 +995,7 @@ endforeach()
 install(
     EXPORT ${PROJECT_NAME}-targets
     NAMESPACE ${PROJECT_NAME}::
-    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/${PROJECT_NAME}
+    DESTINATION ${PACKAGE_DIRECTORY}
 )
 
 # write the package configuration that loads the dependencies before the libraries
@@ -1007,14 +1010,14 @@ file(WRITE ${PROJECT_BINARY_DIR}/${PROJECT_NAME}Config.cmake
 )
 include(CMakePackageConfigHelpers)
 write_basic_package_version_file(${PROJECT_BINARY_DIR}/${PROJECT_NAME}ConfigVersion.cmake
-    VERSION ${APP_VERSION_MAJOR}.${APP_VERSION_MINOR}.${APP_VERSION_BUILD}
+    VERSION ${APP_VERSION_STRING}
     COMPATIBILITY SameMajorVersion
 )
 install(
     FILES
     ${PROJECT_BINARY_DIR}/${PROJECT_NAME}Config.cmake
     ${PROJECT_BINARY_DIR}/${PROJECT_NAME}ConfigVersion.cmake
-    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/${PROJECT_NAME}
+    DESTINATION ${PACKAGE_DIRECTORY}
 )
 
 # enable the warnings and the optimizers of the main project
