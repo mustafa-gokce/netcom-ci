@@ -87,6 +87,17 @@ Then run `echo $?` to see the exit code, in PowerShell `$LASTEXITCODE`. It print
 
 The configure step printed netcom's status block with `PROJECT_NAME : netcom (sub)`, as in example 37, and `LIBZMQ_CURVE : 1`.
 
+## Step 7: Ask for the usage
+
+Run the program of the project with `--help`, for example `build/consume_with_fetch_content --help`. It prints the usage on the standard output and ends with the exit code `0`:
+
+```
+usage: netcom_example_38_consume_with_fetch_content [options]
+  --help  print this usage text and exit
+```
+
+An unknown option or argument prints its reason and the same usage on the standard error and ends with the exit code `64`. A project of your own is free to choose its options, the examples only keep this contract so that the runner can check it.
+
 ## Try it yourself
 
 1. Pin the wrong key. Pass `clientKeys.publicKey` in place of `serverKeys.publicKey` to `getClientOptions()` and build again. The handshake fails, nothing arrives, and after the request timeout the program prints `WARNING No envelope arrived within the request timeout` and ends with exit code 1. The run takes about 3.5 s: 2.5 s of waiting and up to 1 s of linger for the heartbeat that never left the client.

@@ -52,9 +52,26 @@
  */
 int main(int argc, char *argv[]);
 
-int main([[maybe_unused]] int argc, [[maybe_unused]] char *argv[])
+int main(int argc, char *argv[])
 {
     using namespace netcom;
+
+    // the usage names the one option, --help prints it on the standard output
+    static constexpr int invalidCommandLineExitCode = 64;
+    const std::string programName = "netcom_example_38_consume_with_fetch_content";
+    const std::string usageText = "usage: " + programName
+                                  + " [options]\n  --help  print this usage text and exit";
+    if (argc == 2 && std::string(argv[1]) == "--help") {
+        Utils::printLine(usageText);
+        return 0;
+    }
+
+    // any other argument is refused with the usage on the standard error
+    if (argc != 1) {
+        Utils::printErrorLine(programName + ": unexpected argument " + std::string(argv[1]));
+        Utils::printErrorLine(usageText);
+        return invalidCommandLineExitCode;
+    }
 
     // key pairs of the server and the client come from the libzmq that netcom fetched with libsodium
     CurveKeyPair::CurveKeyPair serverKeys;
