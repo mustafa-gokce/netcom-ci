@@ -389,7 +389,7 @@ bool runLoad(const std::string &size, const uint32_t seed)
                  &publicReceivedCount,
                  &publicMissingCount,
                  &alerterReceivedCount,
-                 &alerterMissingCount]() {
+                 &alerterMissingCount]() noexcept {
                     // every sequence is either received or counted missing
                     return publicReceivedCount + publicMissingCount == sentCount
                            && alerterReceivedCount + alerterMissingCount == alerterSentCount;
@@ -433,7 +433,7 @@ bool runLoad(const std::string &size, const uint32_t seed)
     // the consumers must subscribe, the proxy must forward their subscriptions and the first round must arrive
     const bool consumersStarted = devicesConnected
                                   && waitUntil(
-                                      [&consumersReady]() {
+                                      [&consumersReady]() noexcept {
                                           // consumer thread opened its sockets
                                           return consumersReady.load();
                                       },
@@ -566,7 +566,7 @@ bool runLoad(const std::string &size, const uint32_t seed)
             },
             drainTimeout);
         [[maybe_unused]] const bool batchesRecorded = waitUntil(
-            [&recorderReceivedCount, &recorderMissingCount, &batchSentCount]() {
+            [&recorderReceivedCount, &recorderMissingCount, &batchSentCount]() noexcept {
                 // every pushed batch is recorded or counted missing
                 return recorderReceivedCount + recorderMissingCount >= batchSentCount;
             },
