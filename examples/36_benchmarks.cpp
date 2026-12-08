@@ -170,7 +170,7 @@ void operator delete[](void *memory, const std::nothrow_t &) noexcept
 [[nodiscard]] bool parseSizes(const std::string &text, std::vector<size_t> &sizes);
 
 /*
- * Parse the command line, warn the user and get false on any error.
+ * Parse the command line and get false with the reason on any error.
  * An empty list of sizes or transports and a count of 0 mean the defaults of the mode.
  */
 [[nodiscard]] bool parseCommandLine(int argc,
@@ -179,7 +179,8 @@ void operator delete[](void *memory, const std::nothrow_t &) noexcept
                                     std::vector<std::string> &transports,
                                     std::vector<size_t> &sizes,
                                     uint32_t &count,
-                                    uint32_t &ioThreadCount);
+                                    uint32_t &ioThreadCount,
+                                    std::string &reason);
 
 /*
  * Get the endpoint that the benchmark of the transport binds, empty for a transport that this build does not have.
@@ -327,7 +328,6 @@ int main(int argc, char *argv[])
     }
 
     // settings of the example, small counts and sizes so that the examples runner passes quickly
-    static constexpr int invalidCommandLineExitCode = 64;
     static constexpr uint32_t defaultLatencyCount = 300;
     static constexpr uint32_t defaultThroughputCount = 3000;
     static constexpr uint32_t defaultCodecCount = 200;
@@ -343,9 +343,9 @@ int main(int argc, char *argv[])
     std::vector<size_t> sizes;
     uint32_t count = 0;
     uint32_t ioThreadCount = static_cast<uint32_t>(Settings::IO_THREAD_COUNT);
-    if (!parseCommandLine(argc, argv, mode, transports, sizes, count, ioThreadCount)) {
-        Utils::printErrorLine(commandLine.getUsageText());
-        return invalidCommandLineExitCode;
+    std::string reason;
+    if (!parseCommandLine(argc, argv, mode, transports, sizes, count, ioThreadCount, reason)) {
+        return commandLine.refuse(reason);
     }
 
     // name the machine and the build, a benchmark without them says little
@@ -502,7 +502,8 @@ bool parseCommandLine(const int argc,
                       std::vector<std::string> &transports,
                       std::vector<size_t> &sizes,
                       uint32_t &count,
-                      uint32_t &ioThreadCount)
+                      uint32_t &ioThreadCount,
+                      std::string &reason)
 {
     using namespace netcom;
 
@@ -532,9 +533,8 @@ bool parseCommandLine(const int argc,
 
         // every other argument is an option that must have a value
         if (argumentIndex + 1 >= arguments.size()) {
-            // warn the user
-            const std::string warningMessage = "Unknown argument or missing value: " + argument;
-            Utils::logWarning(warningMessage);
+            // name the reason
+            reason = "unknown argument or missing value: " + argument;
             return false;
         }
         const std::string &value = arguments.at(argumentIndex + 1);
@@ -557,9 +557,8 @@ bool parseCommandLine(const int argc,
             continue;
         }
 
-        // warn the user
-        const std::string warningMessage = "Wrong option or value: " + argument + " " + value;
-        Utils::logWarning(warningMessage);
+        // name the reason
+        reason = "wrong option or value: " + argument + " " + value;
         return false;
     }
 

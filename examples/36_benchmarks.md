@@ -97,7 +97,7 @@ build-release/netcom_example_36_benchmarks throughput inproc --sizes 64,1024,655
 build-release/netcom_example_36_benchmarks codec --sizes 16,1024,1048576 > build/codec.csv
 ```
 
-`--io-threads <count>` sets the I/O threads of the context for the latency and throughput rows, from 1 to 64. A size goes from 1 byte to 16 MiB (16777216 bytes), and `--count` from 2 to 10,000,000. A transport that the build does not have, such as ipc on Windows, prints a line that starts with `#` and says it was skipped. A wrong command line prints the usage text and ends with the exit code `64`. For comparison with JSON, run `python3 -m timeit -s "import json" "json.dumps({'id': 300, 'name': 'Ada'})"` and compare the microseconds with the rows of the codec mode, keeping the build type and the machine in mind.
+`--io-threads <count>` sets the I/O threads of the context for the latency and throughput rows, from 1 to 64. A size goes from 1 byte to 16 MiB (16777216 bytes), and `--count` from 2 to 10,000,000. A transport that the build does not have, such as ipc on Windows, prints a line that starts with `#` and says it was skipped. A wrong command line prints its reason and the usage text and ends with the exit code `64`. For comparison with JSON, run `python3 -m timeit -s "import json" "json.dumps({'id': 300, 'name': 'Ada'})"` and compare the microseconds with the rows of the codec mode, keeping the build type and the machine in mind.
 
 ## Step 7: Understand the output
 
