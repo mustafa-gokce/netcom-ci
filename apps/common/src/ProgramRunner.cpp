@@ -20,6 +20,13 @@ void addControlOption(CommandLine::CommandLine &commandLine,
         defaultControlEndpoint);
 }
 
+void printStarted(const std::string_view className, const std::string &endpoint)
+{
+    // print the line that scripts parse
+    Utils::printLine(std::string(CommonSettings::STARTED_PREFIX) + std::string(className) + " on "
+                     + endpoint);
+}
+
 ProgramRunner::ProgramRunner(Context::Context &context,
                              const Clock::Clock &clock,
                              const std::string_view programName)
@@ -57,17 +64,10 @@ bool ProgramRunner::start(const std::string &controlEndpoint)
     this->controlOpened = true;
 
     // notify the user
-    this->printStarted("ControlServer", this->controlServer.getEndpoint());
+    printStarted("ControlServer", this->controlServer.getEndpoint());
 
     // runner started successfully
     return true;
-}
-
-void ProgramRunner::printStarted(const std::string_view className, const std::string &endpoint) const
-{
-    // print the line that scripts parse
-    Utils::printLine(std::string(CommonSettings::STARTED_PREFIX) + std::string(className) + " on "
-                     + endpoint);
 }
 
 bool ProgramRunner::serve(const std::chrono::milliseconds timeout)

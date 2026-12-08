@@ -28,6 +28,11 @@ namespace netcom::ProgramRunner {
 void addControlOption(CommandLine::CommandLine &commandLine,
                       std::string_view defaultControlEndpoint);
 
+/*
+ * Print the line "Started <Class> on <endpoint>" that scripts parse to learn the bound endpoint of a program.
+ */
+void printStarted(std::string_view className, const std::string &endpoint);
+
 class ProgramRunner final : public ControlHandler::ControlHandler
 {
 public:
@@ -56,11 +61,6 @@ public:
      * Get false with a warning when the control endpoint can not be bound.
      */
     [[nodiscard]] bool start(const std::string &controlEndpoint);
-
-    /*
-     * Print the line "Started <Class> on <endpoint>" that scripts parse to learn the bound endpoint of a program.
-     */
-    void printStarted(std::string_view className, const std::string &endpoint) const;
 
     /*
      * Answer the control requests that arrive within the timeout and get whether the program goes on running.
