@@ -87,6 +87,8 @@ public:
      * A device publishes its own prefix only, a gateway the prefixes of its line.
      * A consumer subscribes to the prefixes of its line only.
      * The file is read again when its text changed, a text that does not parse keeps the last good configuration.
+     * Only a whole line whose first character that is not a space is # is a comment, Z85 keys hold # too.
+     * A consumer prefix "" is the empty prefix, which allows every topic.
      */
     explicit FleetSecurity(const std::string &allowListPath);
     ~FleetSecurity() = default;
@@ -108,6 +110,7 @@ public:
     /*
      * Read the allow-list file again when its text changed; changed tells whether a new configuration was taken.
      * Get false with a reason when the file cannot be read or does not parse, the last configuration stays.
+     * A text that did not parse is reported once and then only when the file changes again.
      */
     [[nodiscard]] bool reload(bool &changed, std::string &errorText);
 
@@ -135,6 +138,8 @@ public:
 private:
     const std::string allowListPath;              // path of the allow-list file
     std::string allowListText;                    // text of the last configuration
+    std::string readText;                         // text of the last read, good or refused
+    AccessPolicy::AccessPolicy accessPolicy;      // ZAP policy of the last configuration
     std::vector<AllowListEntry> allowListEntries; // lines of the last configuration
     std::shared_ptr<const TopicAccessTable::TopicAccessTable>
         topicAccessTable; // table of the last configuration
