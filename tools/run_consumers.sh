@@ -28,7 +28,6 @@ readonly BUILD_TYPE="${BUILD_TYPE:-Debug}"
 readonly TIMEOUT_SECONDS="${TIMEOUT_SECONDS:-60}"
 readonly STANDARD_PROBE_PROJECT="consume_without_cxx_standard"
 readonly INSTALLED_PROBE_PROJECT="consume_installed_probe"
-
 readonly JOBS="${JOBS:-${CMAKE_BUILD_PARALLEL_LEVEL:-$(nproc)}}"
 
 # print the usage text
