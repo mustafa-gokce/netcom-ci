@@ -98,6 +98,9 @@ private:
     std::atomic<uint64_t> publishedCount;    // published records
     std::chrono::milliseconds lastPollTime;  // steady time of the last outbox poll
     std::chrono::milliseconds lastHeadTime;  // steady time of the last head publication
+    std::vector<uint8_t> publishedHash;      // hash of the newest published record
+    size_t publisherIndex;                   // reactor index of the publisher socket
+    bool pollFailed;                         // last outbox read failed
 };
 
 } // namespace netcom::AuditPublisher
