@@ -16,7 +16,7 @@ namespace netcom::AuditChain {
 enum class ChainStatusType : uint8_t {
     UNKNOWN = 0,     // unknown chain status
     VALID = 1,       // record follows the head and its hash is right, the head moved on
-    DUPLICATE = 2,   // record is the head or older and matches what was seen, nothing changed
+    DUPLICATE = 2,   // record is older than the head, or the head itself, nothing changed
     GAP = 3,         // record is newer than the next sequence, the records between are missing
     BROKEN_HASH = 4, // record hash does not chain to the head, or a seen record changed
     MALFORMED = 5,   // record or its entry does not decode
@@ -69,6 +69,7 @@ public:
 public:
     /*
      * Verify a record against the head and move the head on when it is VALID.
+     * A record at the head sequence must carry the head hash, an older record is not compared and is DUPLICATE.
      */
     [[nodiscard]] ChainStatusType verify(const LedgerMessages::AuditRecord &auditRecord);
 
