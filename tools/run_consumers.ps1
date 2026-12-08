@@ -187,7 +187,36 @@ function invoke_project([string] $project, [string] $program) {
     }
     $process.WaitForExit()
     Get-Content $logFile, "$logFile.err" -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_ }
-    return $process.ExitCode -eq 0
+    if ($process.ExitCode -ne 0) {
+        return $false
+    }
+
+    # the generated probes have no usage contract, the examples have
+    if ($project -notmatch '^[0-9][0-9]_') {
+        return $true
+    }
+
+    # --help must print the usage on the standard output with 0, an unknown option on the standard error with 64
+    $programPath = Join-Path $BUILD_DIRECTORY "$project/$program$EXECUTABLE_SUFFIX"
+    $helpProcess = Start-Process -FilePath $programPath -ArgumentList '--help' -NoNewWindow -PassThru `
+                                 -RedirectStandardOutput "$logFile.help" -RedirectStandardError "$logFile.help.err"
+    $null = $helpProcess.Handle
+    $helpProcess.WaitForExit()
+    $misuseProcess = Start-Process -FilePath $programPath -ArgumentList '--unknown-option' -NoNewWindow -PassThru `
+                                   -RedirectStandardOutput "$logFile.misuse" -RedirectStandardError "$logFile.misuse.err"
+    $null = $misuseProcess.Handle
+    $misuseProcess.WaitForExit()
+    $helpText = Get-Content "$logFile.help" -Raw
+    $misuseErrorText = Get-Content "$logFile.misuse.err" -Raw
+    if ($helpProcess.ExitCode -ne 0 -or -not $helpText -or $helpText -notmatch '(?m)^usage: .* \[options\]') {
+        [Console]::Error.WriteLine("failed   ${project}: --help must print the usage on the standard output and end with 0")
+        return $false
+    }
+    if ($misuseProcess.ExitCode -ne 64 -or -not $misuseErrorText -or $misuseErrorText -notmatch '(?m)^usage: .* \[options\]') {
+        [Console]::Error.WriteLine("failed   ${project}: an unknown option must print the usage on the standard error and end with 64")
+        return $false
+    }
+    return $true
 }
 
 # install the checkout for the installed consumers
