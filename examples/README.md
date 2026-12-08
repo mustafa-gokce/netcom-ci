@@ -15,9 +15,10 @@ line. The examples runner `tools/run_examples.sh` (`tools/run_examples.ps1` on W
 with the arguments of the column "Runner arguments", where SECONDS stands for its run time.
 
 Every example, the consumer projects 37 to 39 included, answers `--help` with its usage on the standard output and the
-exit code 0. The usage starts with the line `usage: netcom_example_NN_name [options]` and has one line for each option.
-A wrong command line, an unknown option or argument, prints its reason and the same usage on the standard error and
-ends with the exit code 64. The runner checks both answers of every example.
+exit code 0. The usage starts with the line `usage: netcom_example_NN_name [options]` and has one line for each option;
+a consumer project names its own program, such as `usage: consume_with_add_subdirectory [options]`. A wrong command
+line, an unknown option or argument, prints its reason and the same usage on the standard error and ends with the exit
+code 64. The runners check both answers of every example.
 
 ## Examples
 
