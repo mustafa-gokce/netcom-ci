@@ -171,5 +171,43 @@ The threat model of the banking ledger is section 3 of `docs/LEDGER.md`; this ch
 - Roles: a client acts on the accounts that its user owns; the clearing service sends holds, credits, settlements and
   reversals and may name the owner in a hold; an auditor asks for audit ranges. Any other combination is
   NOT_AUTHORISED and counted.
-- `--insecure` turns CURVE, ZAP and the sessions off for the lab; the scope is then `insecure` for every peer. Every
-  program prints it in its start line, it is never a default and never used by the CI fault scripts.
+- `--insecure` turns CURVE, ZAP and the sessions off for the lab; the scope is then `insecure` for every peer, the
+  accounts have no owner and every peer may send every request. Every program names the lab mode on the standard
+  error when it starts, `netcom_ledger_server` in its `Starting the LedgerServer` line, because the `Started` line ends
+  with the endpoint for the scripts. It is never a default and never used by the CI fault scripts.
+- Order of the checks of a write: the envelope and the body decode (else MALFORMED_PAYLOAD, counted), the sent time
+  lies in the replay window, the role of the key allows the request type, then in one transaction the idempotency
+  check, the session, the shard of the accounts, the owner and the book. A retry of a stored request therefore gets its
+  stored answer even after its session expired, and a refusal of the role, the session, the shard or the owner is
+  never stored, so the retry after a new login works. Only the refusals of the book are final and stored.
+- Replay window: a request whose sent time lies more than two minutes before or after the wall clock of the server is
+  STALE_REQUEST, never stored and counted as `stale`. It bounds how long the idempotency records must stay against a
+  replay; the records stay 24 hours. The window is computed without an overflow for any sent time a peer can send.
+  Clients and servers need clocks that agree within the window (NTP); a server clock that jumps by more than the
+  window refuses every request until the clocks agree again, which is loud and not silent. The lockout uses the steady
+  clock, so a clock jump neither ends nor stretches a lock; a session token carries its expiry as wall time, so a jump
+  forward ends the sessions early and the users log in again.
+- WRONG_SHARD: a shard answers a request for an account that the ring of `--shards` places on another shard with
+  WRONG_SHARD and stores nothing. A given `--shards` must be above `--shard`, the server refuses a shard outside the
+  ring with exit code 64; every shard and client of a service needs the same `--shards`.
+- STORAGE_FULL: when SQLite reports a full disk or the page limit, the transaction rolls back and the worker turns
+  read-only. Writes are refused with STORAGE_FULL at once without touching SQLite, reads go on, the `storage_full`
+  statistic is 1, and `maintain()` probes every five seconds whether a write fits again. BUSY, STORAGE_FULL and
+  STORAGE_FAILED are transient: they are never stored, so the same request key works after the cause is gone.
+- Hardening: the request socket and the audit feed have the socket limits of section 3: the maximum message size
+  drops the connection of a peer that sends a larger frame, and the handshake timeout and the heartbeats drop a silent
+  peer. The request socket also has the per-peer `RateLimiter` and the pending limit of a peer, whose excess requests
+  are answered BUSY. The ledger does not change these values; they come from `core/include/Settings.h` and the build
+  values. A peer that ZAP
+  denies, or that does not speak CURVE at all, never gets past the handshake, so no byte of it reaches the decoder:
+  the first is counted as `zap_denied`, the second fails at the mechanism before ZAP is asked and is visible only as a
+  failed handshake in a monitor of the peer.
+- Lockout and denial of service: anybody who knows a user name and holds an allowed key can lock that user for fifteen
+  minutes with five wrong passwords. This is the price of a lockout against guessing; the lock is bound to the user,
+  not to the key, so a stolen key can not guess around it. The failure table is bounded (10000 users, oldest unlocked
+  entry evicted first), so many user names can not grow the memory of a server. Parallel logins do not widen the
+  budget: the lockout is checked again under the lock after the hash, so a login that started before the lockout and
+  ends after it gets ACCOUNT_LOCKED for the right password too, and at most five answers per lockout tell a guess apart.
+- Logins cost time: the hash of a login runs outside any transaction but on a worker thread, so a flood of logins from
+  allowed keys occupies the workers. The per-peer `RateLimiter` bounds a single key; more workers (`--workers`, up to
+  sixteen) or fewer allowed keys bound the rest.
