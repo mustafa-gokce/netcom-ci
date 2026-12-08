@@ -24,11 +24,15 @@
 # "memory flat"). Every invariant is printed as an "invariant,arena,NAME,ok|FAILED,DETAIL" line with the measured
 # lines after it.
 # The script is the load driver of tools/run_load_test.sh arena as well, which passes the build directory, --size,
-# --seed and its further options: smoke is the size of CI (32 bots, 4 rooms, 24 seconds, the shortest run that leaves
-# a few seconds for the memory check after the kill), full the load day of L106 (1000 bots in 4 processes, 16 rooms, 60
-# seconds) and soak 200 bots for 30 minutes; an explicit option overrides the value of the size.
+# --seed and its further options: smoke is the size of every push (32 bots, 4 rooms, 36 seconds, the shortest run that
+# lets the re-placed players settle and leaves seconds for the memory check), full the size of the nightly load job (200
+# bots, 8 rooms, 60 seconds, what 4 cores keep within the budget with the Release build) and soak 200 bots for 30
+# minutes; an explicit option overrides the value of the size, the 1000 bots of L106 are given as options.
 # The lobby and the nodes end by themselves TIMEOUT_SECONDS after the run if the script is killed, and every wait of
 # the script is bounded by TIMEOUT_SECONDS.
+# The programs run inside the work directory with the core size limit raised to the hard limit, so a program that
+# aborts leaves its core there where the system writes cores to the working directory. A run that fails keeps the work
+# directory with the output of every program, KEEP_WORK_DIRECTORY keeps it after a run that passed as well.
 # The measured lines are "measured,arena,bots=B;rooms=R,tick_p50|tick_p99|bytes_per_second_per_player,VALUE,UNIT".
 # Every case runs before the exit code is set, 0 means that every invariant held.
 #
@@ -57,7 +61,7 @@ print_usage() {
     echo "usage: tests/e2e/arena_load_test.sh [build directory] [--size SIZE] [--bots N] [--rooms N] [--seconds N]"
     echo "       [--budget-ms N] [--seed N] [--processes N] [--relay PROFILE]"
     echo "  build directory  CMake build directory with the arena programs (default ${BUILD_DIRECTORY})"
-    echo "  --size SIZE      smoke (32 bots, 4 rooms, 24 s), full (1000, 16, 60 s) or soak (200, 4, 1800 s) (default ${SIZE})"
+    echo "  --size SIZE      smoke (32 bots, 4 rooms, 36 s), full (200, 8, 60 s) or soak (200, 4, 1800 s) (default ${SIZE})"
     echo "  --bots N         bots of the run, at most 500 per process (default of the size)"
     echo "  --rooms N        rooms that the lobby fills with the bots (default of the size)"
     echo "  --seconds N      length of the run, room node 2 is killed halfway (default of the size)"
@@ -66,6 +70,7 @@ print_usage() {
     echo "  --processes N    netcom_arena_bots processes that share the bots (default of the size, 250 bots each at most)"
     echo "  --relay PROFILE  profile of tools/hostile_relay.py for a quarter of the bots, such as wan (default none)"
     echo "  TIMEOUT_SECONDS bounds every wait and ends the programs that long after the run (default ${TIMEOUT_SECONDS})"
+    echo "  KEEP_WORK_DIRECTORY keeps the work directory with the logs after a run that passed, a failed run keeps it always"
 }
 
 # parse the arguments
@@ -96,8 +101,8 @@ while [[ $# -gt 0 ]]; do
 done
 PROCESS_GIVEN="${PROCESS_COUNT}"
 case "${SIZE}" in
-    smoke) BOT_COUNT="${BOT_COUNT:-32}"; ROOM_COUNT="${ROOM_COUNT:-4}"; SECONDS_OF_RUN="${SECONDS_OF_RUN:-24}"; PROCESS_COUNT="${PROCESS_COUNT:-2}" ;;
-    full) BOT_COUNT="${BOT_COUNT:-1000}"; ROOM_COUNT="${ROOM_COUNT:-16}"; SECONDS_OF_RUN="${SECONDS_OF_RUN:-60}"; PROCESS_COUNT="${PROCESS_COUNT:-4}" ;;
+    smoke) BOT_COUNT="${BOT_COUNT:-32}"; ROOM_COUNT="${ROOM_COUNT:-4}"; SECONDS_OF_RUN="${SECONDS_OF_RUN:-36}"; PROCESS_COUNT="${PROCESS_COUNT:-2}" ;;
+    full) BOT_COUNT="${BOT_COUNT:-200}"; ROOM_COUNT="${ROOM_COUNT:-8}"; SECONDS_OF_RUN="${SECONDS_OF_RUN:-60}"; PROCESS_COUNT="${PROCESS_COUNT:-2}" ;;
     soak) BOT_COUNT="${BOT_COUNT:-200}"; ROOM_COUNT="${ROOM_COUNT:-4}"; SECONDS_OF_RUN="${SECONDS_OF_RUN:-1800}"; PROCESS_COUNT="${PROCESS_COUNT:-2}" ;;
     *) echo "unknown size: '${SIZE}', expected smoke, full or soak" >&2; print_usage >&2; exit 64 ;;
 esac
@@ -139,16 +144,25 @@ BUILD_DIRECTORY="$(cd "${BUILD_DIRECTORY}" && pwd)"
 WORK_DIRECTORY="$(mktemp -d)"
 readonly WORK_DIRECTORY
 
-# stop every program that is still running and remove the work directory on exit
+# stop every program that is still running, remove the work directory of a run that passed and keep it otherwise
+run_passed="false"
 # shellcheck disable=SC2317,SC2329 # the EXIT trap calls it, shellcheck 0.9 and 0.11 do not see that
 clean_up() {
     local job
     for job in $(jobs -p); do
         kill "${job}" 2>/dev/null || true
     done
-    rm -rf "${WORK_DIRECTORY}"
+    if [[ -n "${KEEP_WORK_DIRECTORY:-}" || "${run_passed}" != "true" ]]; then
+        echo "the logs are in ${WORK_DIRECTORY}"
+    else
+        cd / && rm -rf "${WORK_DIRECTORY}"
+    fi
 }
 trap clean_up EXIT
+
+# run the programs inside the work directory, a program that aborts may leave its core there
+cd "${WORK_DIRECTORY}"
+ulimit -c "$(ulimit -H -c)" 2>/dev/null || true
 
 # raise the soft limit of open files to the hard limit, no root needed, every socket of a bot is a file
 ulimit_before="$(ulimit -n)"
@@ -204,7 +218,9 @@ get_resident_memory() {
     awk '$1 == "VmRSS:" { print $2 }' "/proc/$1/status" 2>/dev/null || true
 }
 
-# stop a program through its control endpoint and wait for its end, a program that does not end in time is killed
+# stop a program through its control endpoint and wait for its end, a program that does not end in time is killed;
+# the exit status of the program lands in stopped_status, an abort before the stop included
+stopped_status=0
 stop_program() {
     local job="$1"
     local control_endpoint="$2"
@@ -214,7 +230,8 @@ stop_program() {
         echo "${name} did not stop within ${TIMEOUT_SECONDS} s and is killed" >&2
         kill -9 "${job}" 2>/dev/null || true
     fi
-    wait "${job}" 2>/dev/null || true
+    stopped_status=0
+    wait "${job}" 2>/dev/null || stopped_status=$?
 }
 
 # the ticket key that the lobby and the nodes share, written by the lobby and never printed
@@ -247,7 +264,9 @@ if [[ "${ROOM_SIZE}" -gt 64 ]]; then
 fi
 readonly ROOM_SIZE
 
-echo "arena load: ${BOT_COUNT} bots in ${PROCESS_COUNT} processes, ${ROOM_COUNT} rooms of up to ${ROOM_SIZE}, ${SECONDS_OF_RUN} s, seed ${SEED}, relay ${RELAY_PROFILE:-none}"
+# the budget is the budget of an optimised build, the line names the build type of the programs
+build_type="$(grep -E '^CMAKE_BUILD_TYPE:' "${BUILD_DIRECTORY}/CMakeCache.txt" 2>/dev/null | cut -d= -f2 || true)"
+echo "arena load: ${BOT_COUNT} bots in ${PROCESS_COUNT} processes, ${ROOM_COUNT} rooms of up to ${ROOM_SIZE}, ${SECONDS_OF_RUN} s, seed ${SEED}, relay ${RELAY_PROFILE:-none}, build type ${build_type:-unknown}"
 
 # the lobby
 "${LOBBY}" --endpoint "tcp://127.0.0.1:*" --spectator-endpoint "tcp://127.0.0.1:*" --control "tcp://127.0.0.1:*" \
@@ -333,23 +352,37 @@ if [[ "${relay_bots}" -gt 0 ]]; then
 fi
 run_start="$(date +%s.%N)"
 
-# sample the resident memory of node 1 once a second, the reference is taken after the re-placed players settled in:
-# the node timeout, a few seconds and a twentieth of the run after the kill
+# sample the resident memory of node 1 once a second into memory.csv; the reference is the first sample from the node
+# timeout after the kill on that grew at most SETTLE_PERCENT in SETTLE_SECONDS, so it follows the re-placed players
+# into the node however long they take, and it leaves at least CHECK_SECONDS of the run to check against it
+readonly SETTLE_SECONDS=3
+readonly SETTLE_PERCENT=2
+readonly CHECK_SECONDS=4
 memory_reference=""
+memory_reference_second=""
 memory_last=""
+memory_samples=()
 half_second=$(( SECONDS_OF_RUN / 2 ))
-reference_second=$(( half_second + 6 + SECONDS_OF_RUN / 20 ))
+first_reference_second=$(( half_second + 3 + SETTLE_SECONDS ))
+last_reference_second=$(( SECONDS_OF_RUN - CHECK_SECONDS ))
 killed_players=0
 bytes_before=0
 players_before=0
 time_before="${run_start}"
+echo "second,resident_kib" > "${WORK_DIRECTORY}/memory.csv"
 for second in $(seq 1 "${SECONDS_OF_RUN}"); do
     sleep 1
     memory="$(get_resident_memory "${node_job[1]}")"
     if [[ -n "${memory}" ]]; then
         memory_last="${memory}"
-        if [[ "${second}" -eq "${reference_second}" && $(( SECONDS_OF_RUN - second )) -ge 4 ]]; then
+        memory_samples[second]="${memory}"
+        echo "${second},${memory}" >> "${WORK_DIRECTORY}/memory.csv"
+        earlier="${memory_samples[second - SETTLE_SECONDS]:-}"
+        if [[ -z "${memory_reference}" && "${second}" -ge "${first_reference_second}" \
+            && "${second}" -le "${last_reference_second}" && -n "${earlier}" \
+            && $(( memory * 100 )) -le $(( earlier * (100 + SETTLE_PERCENT) )) ]]; then
             memory_reference="${memory}"
+            memory_reference_second="${second}"
         fi
     fi
 
@@ -372,6 +405,8 @@ players_after="$(get_statistic "${node_control[1]}" players)"
 tick_p50_us="$(get_statistic "${node_control[1]}" tick_time_p50_us)"
 tick_p99_us="$(get_statistic "${node_control[1]}" tick_time_p99_us)"
 rooms_after="$(get_statistic "${node_control[1]}" rooms)"
+commands_dropped="$(get_statistic "${node_control[1]}" commands_dropped)"
+sends_blocked="$(get_statistic "${node_control[1]}" sends_blocked)"
 dead_nodes="$(get_statistic "${lobby_control}" dead_nodes)"
 replaced_players="$(get_statistic "${lobby_control}" replaced_players)"
 
@@ -403,9 +438,24 @@ if [[ "${relay_bots}" -gt 0 ]]; then
     expected_summary_count=$(( PROCESS_COUNT + 1 ))
 fi
 
+# every bot left or ended, so node 1 frees every seat, a lost seat within the session expiry of the node
+readonly SEAT_WAIT_SECONDS=40
+seated_after=""
+seat_wait_start="${SECONDS}"
+while [[ $(( SECONDS - seat_wait_start )) -lt "${SEAT_WAIT_SECONDS}" ]]; do
+    seated_after="$(get_statistic "${node_control[1]}" players)"
+    if [[ "${seated_after}" == "0" ]]; then
+        break
+    fi
+    sleep 1
+done
+seat_wait_seconds=$(( SECONDS - seat_wait_start ))
+
 # stop node 1 and the lobby through their control endpoints, node 2 is dead already
 stop_program "${node_job[1]}" "${node_control[1]}" "room node 1"
+node_status="${stopped_status}"
 stop_program "${lobby_job}" "${lobby_control}" "the lobby"
+lobby_status="${stopped_status}"
 
 # the lobby logged every re-placed room, the players of the lines add up to the players of the dead node
 replaced_logged=0
@@ -435,13 +485,26 @@ if [[ "${stopped_count}" -eq 0 && "${summary_count}" -eq "${expected_summary_cou
 else
     invariant "no bot gave up" FAILED "${bots_detail}"
 fi
+# a node that never settled before the last seconds still grows, which is a failure as well
 allowed_memory=$(( ${memory_reference:-0} * 125 / 100 ))
-if [[ -z "${memory_reference}" ]]; then
-    invariant "memory flat" ok "not checked, the run is too short for a settled reference after second ${reference_second}"
+if [[ "${first_reference_second}" -gt "${last_reference_second}" ]]; then
+    invariant "memory flat" ok "not checked, the run is too short for a settled reference after the kill"
+elif [[ -z "${memory_reference}" ]]; then
+    invariant "memory flat" FAILED "node 1 did not settle from second ${first_reference_second} to ${last_reference_second}, ${memory_last} KiB at the end"
 elif [[ "${memory_last}" -le "${allowed_memory}" ]]; then
-    invariant "memory flat" ok "node 1 ${memory_last} KiB of at most ${allowed_memory} KiB, reference ${memory_reference} KiB"
+    invariant "memory flat" ok "node 1 ${memory_last} KiB of at most ${allowed_memory} KiB, reference ${memory_reference} KiB at second ${memory_reference_second}"
 else
-    invariant "memory flat" FAILED "node 1 ${memory_last} KiB, reference ${memory_reference} KiB, at most ${allowed_memory} KiB"
+    invariant "memory flat" FAILED "node 1 ${memory_last} KiB, reference ${memory_reference} KiB at second ${memory_reference_second}, at most ${allowed_memory} KiB"
+fi
+if [[ "${seated_after}" == "0" ]]; then
+    invariant "no ghost seat" ok "node 1 freed every seat ${seat_wait_seconds} s after the bots ended"
+else
+    invariant "no ghost seat" FAILED "node 1 still seats ${seated_after:-unknown} players ${seat_wait_seconds} s after the bots ended"
+fi
+if [[ "${node_status}" -eq 0 && "${lobby_status}" -eq 0 ]]; then
+    invariant "programs ended" ok "room node 1 and the lobby ended with 0 after their stop"
+else
+    invariant "programs ended" FAILED "room node 1 ended with ${node_status}, the lobby with ${lobby_status}"
 fi
 
 # measured values: the case names the bots and the rooms of the run
@@ -454,10 +517,11 @@ bytes_rate="$(awk -v a="${bytes_before}" -v b="${bytes_after}" -v t0="${time_bef
         if (players <= 0 || seconds <= 0) { print 0 } else { printf "%.0f", (b - a) / seconds / players }
     }')"
 echo "measured,arena,${case_name},bytes_per_second_per_player,${bytes_rate},bytes/s"
-echo "node 1 at the end of the run: ${rooms_after} rooms, ${players_after} players"
+echo "node 1 at the end of the run: ${rooms_after} rooms, ${players_after} players, ${commands_dropped} commands dropped, ${sends_blocked} sends blocked"
 
 # every invariant must have held
 if [[ "${failed_count}" -ne 0 ]]; then
     exit 1
 fi
+run_passed="true"
 exit 0
