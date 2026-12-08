@@ -69,7 +69,7 @@ namespace {
  */
 [[nodiscard]] bool getPeerNameValid(const std::string_view name)
 {
-    // a routing id is never empty and has at most the peer name size
+    // a client identity or a worker name is never empty and has at most the peer name size
     return !name.empty() && name.size() <= JobqSettings::MAXIMUM_PEER_NAME_SIZE;
 }
 
