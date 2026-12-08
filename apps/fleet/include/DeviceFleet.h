@@ -10,16 +10,18 @@
 #include <memory>
 #include <mutex>
 #include <random>
+#include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <zmq.hpp>
 
 #include "../../../core/include/Clock.h"
+#include "../../../core/include/Definitions.h"
 #include "../../../core/include/RetryPolicy.h"
 #include "../../../core/include/RetryReport.h"
-#include "../../../patterns/include/Publisher.h"
 #include "../../../patterns/include/RequestClient.h"
 #include "../../../patterns/include/RequestHandler.h"
 #include "../../../patterns/include/RouterServer.h"
@@ -29,6 +31,7 @@
 #include "../../../transport/include/GenericWorker.h"
 #include "../../../transport/include/Reactor.h"
 #include "../../../transport/include/Socket.h"
+#include "../../../transport/include/SocketOptions.h"
 #include "../include/FirmwareDownloader.h"
 #include "../include/FleetDefinitions.h"
 #include "../include/FleetMessages.h"
@@ -72,6 +75,15 @@ struct DeviceFleetConfiguration
 };
 
 /*
+ * Get the reason why a configuration can not run, empty for a valid configuration.
+ * The counts must lie inside the fleet settings and every device name must exist.
+ * Every proxy node needs a live and a durable endpoint where the paths exist, a bind endpoint allows one node only.
+ * A forced integer number type must hold the range of every sensor, the secured mode allows the maximum secured devices.
+ */
+[[nodiscard]] std::string getConfigurationErrorText(
+    const DeviceFleetConfiguration &deviceFleetConfiguration);
+
+/*
  * State of one simulated device.
  */
 struct SimulatedDevice
@@ -92,6 +104,13 @@ struct SimulatedDevice
     std::vector<FleetMessages::SampleValue> batchSamples; // samples that wait for the next batch
     uint64_t batchSequence = 0;  // sequence of the last batch of the device
     std::string firmwareVersion; // firmware version that the device runs
+    std::vector<int64_t>
+        sensorSteps; // value of every sensor in steps of its resolution, so the walk is exact
+    std::vector<uint64_t> topicSequences; // sequence of the last sample of every sensor topic
+    uint64_t presenceSequence = 0;        // sequence of the last presence update of the device
+    size_t pendingBatchCount = 0;         // batches of the device that wait for the durable path
+    std::chrono::milliseconds nextStatusTime
+        = std::chrono::milliseconds::zero(); // steady time of the next IDLE rollout status
 };
 
 /*
@@ -100,12 +119,44 @@ struct SimulatedDevice
 struct PendingBatch
 {
     std::string deviceName;             // name of the device of the batch
+    size_t deviceIndex = 0;             // index of the device of the batch
+    uint64_t batchSequence = 0;         // batch sequence of the device
     std::vector<uint8_t> envelopeBytes; // envelope of the batch
     uint32_t attemptCount = 0;          // sends that the socket refused
     std::chrono::milliseconds firstAttemptTime
         = std::chrono::milliseconds::zero(); // steady time of the first send
     std::chrono::milliseconds nextAttemptTime
         = std::chrono::milliseconds::zero(); // steady time of the next send
+};
+
+/*
+ * Rollout state of a device that received a manifest, kept between rollouts.
+ */
+struct DeviceRollout
+{
+    std::unique_ptr<FirmwareDownloader::FirmwareDownloader>
+        firmwareDownloader; // download of the device, it knows the last rollout of the device
+    std::vector<uint32_t>
+        unsentChunkIndexes; // chunks in flight for the downloader that wait for room in the client
+    std::set<uint64_t> requestIds; // rollout requests of the device in flight
+    uint32_t busyAttemptCount = 0; // BUSY answers since the last chunk
+    std::chrono::milliseconds nextRequestTime
+        = std::chrono::milliseconds::zero(); // steady time before which the device waits after BUSY
+    bool finalStatusSent = false;            // ACTIVATED or FAILED status went out
+};
+
+/*
+ * Rollout request of a device in flight.
+ */
+struct RolloutRequest
+{
+    size_t deviceIndex = 0;  // index of the device of the request
+    uint32_t chunkIndex = 0; // chunk of a chunk request
+    FleetDefinitions::FleetMessageType fleetMessageType
+        = FleetDefinitions::FleetMessageType::UNKNOWN; // CHUNK_REQUEST or ROLLOUT_STATUS
+    bool finalStatus = false;                          // status reports the end of a download
+    std::chrono::milliseconds sentTime
+        = std::chrono::milliseconds::zero(); // steady time of the first send
 };
 
 class DeviceFleet final : public GenericWorker::GenericWorker,
@@ -118,6 +169,7 @@ public:
      * Every device samples its sensors at its rate with seeded jitter, bursts and dropouts.
      * So the same seed gives the same stream on every run and platform.
      * Samples go on the live path at once, stamped with the wall clock, and on the durable path in batches.
+     * A durable batch is the device name frame and the envelope frame, as every sender of the durable path sends it.
      * A durable batch that the PUSH refuses waits for the retry policy, sent with dontwait and never blocking.
      * A batch whose retries are exhausted is given up, counted and reported with a retry report.
      * A device renews its presence with the registry and says OFFLINE when the fleet stops.
@@ -248,19 +300,62 @@ protected:
 
 private:
     /*
-     * Create the devices of the configuration with their shards and their first times.
+     * Check the configuration and create its devices with their shards, their sensors and their maps.
+     * An invalid configuration creates no device and keeps the reason for the start.
      */
     void createDevices();
 
     /*
-     * Publish one sample round of a device on the live path and keep the samples for its batch.
+     * Open the live PUB and the durable PUSH of every proxy node, or of every device in the secured mode.
      */
-    void sampleDevice(SimulatedDevice &simulatedDevice, std::chrono::milliseconds currentTime);
+    [[nodiscard]] bool openDataSockets();
+
+    /*
+     * Open the presence PUSH, the command ROUTER, the rollout DEALER and the manifest SUB that are configured.
+     */
+    [[nodiscard]] bool openControlSockets(Reactor::Reactor &reactor);
+
+    /*
+     * Get the CURVE client options of a device from its key file and the public key of the proxy.
+     */
+    [[nodiscard]] bool getSecuredSocketOptions(const std::string &deviceName,
+                                               const std::string &serverPublicKey,
+                                               SocketOptions::SocketOptions &socketOptions) const;
+
+    /*
+     * Get the sample period of a device at a time, with its burst and a seeded jitter of the period.
+     */
+    [[nodiscard]] std::chrono::milliseconds getSamplePeriod(const SimulatedDevice &simulatedDevice,
+                                                            std::chrono::milliseconds dueTime);
+
+    /*
+     * Get a time spread evenly over a period after a start, so that the devices do not act at once.
+     */
+    [[nodiscard]] std::chrono::milliseconds getSpreadTime(std::chrono::milliseconds startTime,
+                                                          std::chrono::milliseconds period);
+
+    /*
+     * Publish one sample round of a device on the live path and keep the samples for its batch.
+     * A round of a device whose dropout passed ends the dropout first.
+     */
+    void sampleDevice(size_t deviceIndex,
+                      std::chrono::milliseconds dueTime,
+                      std::chrono::milliseconds currentTime,
+                      std::chrono::milliseconds currentWallTime);
+
+    /*
+     * Publish one sample on the live PUB of its device with the sequence of its topic.
+     */
+    void sendSample(size_t deviceIndex,
+                    size_t sensorIndex,
+                    const FleetMessages::SampleValue &sampleValue,
+                    std::chrono::milliseconds currentTime);
 
     /*
      * Build the batch of a device in its layout and queue it for its proxy node.
+     * A device with the maximum pending batches gives the new batch up at once.
      */
-    void queueBatch(SimulatedDevice &simulatedDevice, std::chrono::milliseconds currentTime);
+    void queueBatch(size_t deviceIndex, std::chrono::milliseconds currentTime);
 
     /*
      * Send the queued batches whose time came, a refused send waits for the retry policy.
@@ -268,48 +363,163 @@ private:
     void sendPendingBatches(std::chrono::milliseconds currentTime);
 
     /*
-     * Send the presence update of a device.
+     * Count a batch as given up, keep its retry report and warn at most once a second.
      */
-    void sendPresence(const SimulatedDevice &simulatedDevice,
-                      FleetDefinitions::PresenceStateType presenceStateType);
+    void giveUpBatch(const PendingBatch &pendingBatch,
+                     Definitions::RequestStatusType requestStatusType,
+                     std::chrono::milliseconds currentTime);
 
     /*
-     * Start and end the bursts and dropouts of the devices from the generator and the requests.
+     * Send the presence update of a device.
+     */
+    void sendPresence(size_t deviceIndex,
+                      FleetDefinitions::PresenceStateType presenceStateType,
+                      std::chrono::milliseconds currentTime);
+
+    /*
+     * Send the presence updates whose time came and set the next renewal of each device.
+     */
+    void sendDuePresence(std::chrono::milliseconds currentTime);
+
+    /*
+     * Start the dropouts that another thread asked for.
      */
     void updateBurstsAndDropouts(std::chrono::milliseconds currentTime);
 
     /*
-     * Send the chunk requests and the status reports that the downloaders want.
+     * Silence a device until the end of a dropout and stop its rollout transfer.
+     */
+    void startDropout(size_t deviceIndex,
+                      std::chrono::milliseconds startTime,
+                      std::chrono::milliseconds duration);
+
+    /*
+     * Bring a device back after its dropout with a presence update and its schedules.
+     */
+    void endDropout(size_t deviceIndex, std::chrono::milliseconds currentTime);
+
+    /*
+     * Hand a manifest of the announcement SUB to every device of its site.
+     */
+    void onReceivedAnnouncement(std::vector<zmq::message_t> &frames,
+                                std::chrono::milliseconds currentTime);
+
+    /*
+     * Start the download of a device from a manifest, a manifest of an older or the same rollout is ignored.
+     */
+    void takeManifest(size_t deviceIndex,
+                      const FleetMessages::Manifest &manifest,
+                      std::chrono::milliseconds currentTime);
+
+    /*
+     * Send the chunk requests and the final statuses that the downloaders want, within the room of the client.
      */
     void driveDownloads(std::chrono::milliseconds currentTime);
 
+    /*
+     * Send the chunk requests or the final status of one device that is not in a dropout or a backoff.
+     */
+    void driveDownload(size_t deviceIndex, std::chrono::milliseconds currentTime);
+
+    /*
+     * Send the request of one chunk with the confirmed count of the device, get false when the client refused it.
+     */
+    [[nodiscard]] bool sendChunkRequest(size_t deviceIndex,
+                                        uint32_t chunkIndex,
+                                        std::chrono::milliseconds currentTime);
+
+    /*
+     * Send a rollout request of a device and remember it, get false when the client refused it.
+     */
+    [[nodiscard]] bool sendRolloutRequest(size_t deviceIndex,
+                                          const RolloutRequest &rolloutRequest,
+                                          const std::vector<uint8_t> &body);
+
+    /*
+     * Send the IDLE statuses whose time came, so that a device that missed an announcement still takes part.
+     */
+    void sendDueStatuses(std::chrono::milliseconds currentTime);
+
+    /*
+     * Forget the IDLE statuses that stayed unanswered, the next status replaces them without a retry.
+     */
+    void cancelLateStatuses(std::chrono::milliseconds currentTime);
+
+    /*
+     * Listen for a refusal of the rollout server: BUSY waits for the backoff, another refusal fails the download.
+     */
+    void onReceivedRolloutRefusal(const RolloutRequest &rolloutRequest,
+                                  const std::vector<uint8_t> &body,
+                                  std::chrono::milliseconds currentTime);
+
+    /*
+     * Fail the download of a device with a detail and forget its requests.
+     */
+    void failDownload(size_t deviceIndex,
+                      const std::string &detail,
+                      std::chrono::milliseconds currentTime);
+
+    /*
+     * Forget the rollout requests of a device in flight, their late answers are dropped.
+     */
+    void cancelRolloutRequests(size_t deviceIndex);
+
+    /*
+     * Copy the rollout state and the firmware of a device for the other threads, an activation renews its presence.
+     */
+    void updateRolloutState(size_t deviceIndex, std::chrono::milliseconds currentTime);
+
+    /*
+     * Warn about a refused send at most once a second with the number of the refusals in between.
+     */
+    void warnRefusedSend(const std::string &warningMessage, std::chrono::milliseconds currentTime);
+
 private:
     const DeviceFleetConfiguration deviceFleetConfiguration; // devices, randomness and endpoints
-    std::mt19937 generator;                                  // generator of the seed
-    std::vector<SimulatedDevice> simulatedDevices;           // devices in the order of their names
-    std::map<std::string, size_t> deviceIndexes;             // index of every device by name
-    ShardMap::ShardMap shardMap;                             // proxy node of every device prefix
-    std::vector<std::unique_ptr<Publisher::Publisher>>
-        livePublishers; // one PUB per proxy node, or one per device in the secured mode
-    std::vector<std::unique_ptr<Socket::Socket>> durableSockets; // one PUSH per proxy node
-    std::vector<std::deque<PendingBatch>> pendingBatches;      // batches that wait, per proxy node
-    std::unique_ptr<Socket::Socket> presenceSocket;            // PUSH to the registry
-    std::unique_ptr<RouterServer::RouterServer> commandServer; // ROUTER of the command channel
+    std::mt19937 generator; // generator of the samples, the jitter, the bursts and the dropouts
+    std::mt19937 spreadGenerator;                  // generator of the presence and status spread
+    std::vector<SimulatedDevice> simulatedDevices; // devices in the order of their names
+    std::map<std::string, size_t>
+        deviceIndexes; // index of every device by name, fixed after the constructor
+    std::map<std::string, std::pair<size_t, size_t>>
+        siteDeviceRanges;               // first index and count of the devices of every site
+    ShardMap::ShardMap shardMap;        // proxy node of every device prefix
+    size_t nodeCount;                   // proxy nodes of the live and durable paths
+    std::string configurationErrorText; // reason of an invalid configuration, empty when valid
+    std::set<std::pair<std::chrono::milliseconds, size_t>>
+        sampleTimes; // next sample round of every device by time
+    std::set<std::pair<std::chrono::milliseconds, size_t>>
+        presenceTimes; // next presence renewal of every device by time
+    std::set<std::pair<std::chrono::milliseconds, size_t>>
+        statusTimes; // next IDLE rollout status of every device by time
+    std::vector<std::unique_ptr<Socket::Socket>>
+        liveSockets; // one PUB per proxy node, or one per device in the secured mode
+    std::vector<std::unique_ptr<Socket::Socket>>
+        durableSockets; // one PUSH per proxy node, or one per device in the secured mode
+    std::vector<std::deque<PendingBatch>> pendingBatches; // batches that wait, per durable socket
+    std::unique_ptr<Socket::Socket> presenceSocket;       // PUSH to the registry
+    std::unique_ptr<RouterServer::RouterServer> commandServer;   // ROUTER of the command channel
     std::unique_ptr<RequestClient::RequestClient> rolloutClient; // DEALER to the rollout server
     std::unique_ptr<Socket::Socket> announceSocket; // SUB of the manifests of the sites
-    std::map<std::string, std::unique_ptr<FirmwareDownloader::FirmwareDownloader>>
-        firmwareDownloaders;                         // downloader of every device in a rollout
-    std::map<uint64_t, std::string> rolloutRequests; // device of every rollout request in flight
-    RetryPolicy::RetryPolicy retryPolicy;            // backoff of the refused batches
-    size_t commandIndex;                             // reactor index of the command channel
-    size_t rolloutIndex;                             // reactor index of the rollout client
-    size_t announceIndex;                            // reactor index of the manifest subscriber
-    mutable std::mutex stateMutex;                   // lock of the state that other threads read
-    std::map<std::string, std::chrono::milliseconds>
-        requestedDropouts;                               // dropouts asked by another thread
-    std::map<std::string, uint32_t> sampleRates;         // rate of every device for other threads
-    std::map<std::string, std::string> firmwareVersions; // firmware of every device for other threads
-    std::map<std::string, FleetDefinitions::RolloutStateType>
+    std::map<size_t, DeviceRollout>
+        deviceRollouts;                    // rollout state of every device that took a manifest
+    std::set<size_t> activeRolloutIndexes; // devices whose download runs or must report its end
+    std::map<uint64_t, RolloutRequest> rolloutRequests; // device of every rollout request in flight
+    RetryPolicy::RetryPolicy retryPolicy;               // backoff of the refused batches
+    RetryPolicy::RetryPolicy rolloutRetryPolicy; // backoff of a device that the server keeps BUSY
+    size_t commandIndex;                         // reactor index of the command channel
+    size_t rolloutIndex;                         // reactor index of the rollout client
+    size_t announceIndex;                        // reactor index of the manifest subscriber
+    std::chrono::milliseconds lastBatchWarningTime; // steady time of the last given up warning
+    uint64_t suppressedBatchWarningCount;           // given up batches since that warning
+    std::chrono::milliseconds lastSendWarningTime;  // steady time of the last refused send warning
+    uint64_t suppressedSendWarningCount;            // refused sends since that warning
+    mutable std::mutex stateMutex;                  // lock of the state that other threads read
+    std::vector<std::pair<size_t, std::chrono::milliseconds>>
+        requestedDropouts;                     // device index and duration of the asked dropouts
+    std::vector<uint32_t> sampleRates;         // rate of every device for other threads
+    std::vector<std::string> firmwareVersions; // firmware of every device for other threads
+    std::vector<FleetDefinitions::RolloutStateType>
         rolloutStateTypes;                   // rollout state of every device for other threads
     std::string lastRetryReportText;         // text of the last retry report
     std::string boundCommandEndpoint;        // bound endpoint of the command channel
@@ -319,6 +529,81 @@ private:
     std::atomic<uint64_t> givenUpBatchCount; // batches given up after their retries
     std::atomic<uint64_t> commandCount;      // commands answered
     std::atomic<size_t> dropoutCount;        // devices in a dropout
+};
+
+class DeviceCommandClient final : public RequestHandler::RequestHandler
+{
+public:
+    /*
+     * Client of the command channel of a running fleet, used by the control command of netcom_fleet_devices.
+     * It sends one device command over a RequestClient and waits for its outcome in the calling thread.
+     * An unanswered command goes out again with the same request id, bounded by the retry policy of Settings.
+     * The wait ends with the answer, the refusal of the fleet, the retry report or a stop of the process.
+     */
+    explicit DeviceCommandClient(Context::Context &context,
+                                 const Clock::Clock &clock,
+                                 const std::string &commandEndpoint,
+                                 uint32_t seed);
+    ~DeviceCommandClient() final;
+
+    // delete copy constructor and copy assignment operator
+    DeviceCommandClient(const DeviceCommandClient &) = delete;
+    DeviceCommandClient &operator=(const DeviceCommandClient &) = delete;
+
+    // delete move constructor and move assignment operator
+    DeviceCommandClient(DeviceCommandClient &&) = delete;
+    DeviceCommandClient &operator=(DeviceCommandClient &&) = delete;
+
+public:
+    /*
+     * Open the socket in the calling thread and connect it to the command endpoint, get CONNECTED or the failure.
+     */
+    [[nodiscard]] Definitions::SocketStatusType open();
+
+    /*
+     * Send a device command and wait for its outcome.
+     * Get ANSWERED with the body of the response, REJECTED for a refusal and EXHAUSTED after the retries.
+     * A stop of the process ends the wait with CANCELLED.
+     */
+    [[nodiscard]] Definitions::RequestStatusType sendDeviceCommand(
+        const FleetMessages::DeviceCommandRequest &deviceCommandRequest,
+        std::vector<uint8_t> &responseBody);
+
+    /*
+     * Close the socket.
+     */
+    void close();
+
+    /*
+     * Get the status with which the fleet refused the last command, UNKNOWN without a refusal.
+     */
+    [[nodiscard]] Definitions::MessageStatusType getRefusedMessageStatusType() const;
+
+    /*
+     * Get the text of the retry report of the last command, empty without one.
+     */
+    [[nodiscard]] std::string getRetryReportText() const;
+
+    /*
+     * Listen for the answer of the fleet or its refusal.
+     */
+    void onReceivedResponse(uint64_t requestId,
+                            uint16_t messageType,
+                            const std::vector<uint8_t> &body) final;
+
+    /*
+     * Listen for the report of a command whose retries are exhausted.
+     */
+    void onReceivedRetryReport(const RetryReport::RetryReport &retryReport) final;
+
+private:
+    const Clock::Clock &clock;                        // reference for clock
+    RequestClient::RequestClient requestClient;       // DEALER to the command channel
+    uint64_t requestId;                               // request id of the command in flight
+    Definitions::RequestStatusType requestStatusType; // outcome of the command, UNKNOWN while it waits
+    std::vector<uint8_t> responseBody;                // body of the answer
+    Definitions::MessageStatusType refusedMessageStatusType; // status of a refusal of the fleet
+    std::string retryReportText;                             // text of the retry report
 };
 
 } // namespace netcom::DeviceFleet
