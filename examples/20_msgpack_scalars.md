@@ -89,6 +89,17 @@ Then run `echo $?` to see the exit code. It prints `0`.
 - `NaN` is `CB 7F F8 00 00 00 00 00 00`, the quiet NaN of the compilers of the course.
 - The last line says that no value differed from the specification. The exit code `0` means the same.
 
+## Step 6: Ask for the usage
+
+Run `build/netcom_example_20_msgpack_scalars --help`. It prints the usage on the standard output and ends with the exit code `0`:
+
+```
+usage: netcom_example_20_msgpack_scalars [options]
+  --help  print this usage text and exit
+```
+
+An unknown option or argument, such as `build/netcom_example_20_msgpack_scalars --unknown-option`, prints its reason and the same usage on the standard error and ends with the exit code `64`.
+
 ## Try it yourself
 
 1. Pack the number 200. Add `msgpack::pack(buffer, 200);` and `printPacked("200", buffer, "CC C8", mismatchCount);` before `// every value must have the bytes of the specification`. The line shows `CC C8`.
