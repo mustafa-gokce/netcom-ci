@@ -1,15 +1,20 @@
+#include <algorithm>
 #include <cstdint>
 #include <limits>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "../../../core/include/Endpoint.h"
 #include "../../../core/include/HostClock.h"
+#include "../../../core/include/Settings.h"
 #include "../../../core/include/Utils.h"
 #include "../../../transport/include/Context.h"
 #include "../../common/include/CommandLine.h"
 #include "../../common/include/CommonSettings.h"
 #include "../../common/include/ProgramRunner.h"
+#include "../include/LedgerDefinitions.h"
+#include "../include/LedgerServer.h"
 #include "../include/LedgerSettings.h"
 
 /*
@@ -27,6 +32,7 @@ enum class OptionType : uint8_t {
     KEY_NAME = 8,       // name of the key pair of the server
     INSECURE = 9,       // lab mode without CURVE
     SEED = 10,          // seed of the retry jitter and the worker selection
+    SHARDS = 11,        // number of shards of the service
 };
 
 /*
@@ -104,6 +110,9 @@ std::string_view fromOptionType(const OptionType optionType)
     case OptionType::SEED: {
         return {"--seed"};
     }
+    case OptionType::SHARDS: {
+        return {"--shards"};
+    }
     case OptionType::UNKNOWN:
     default: {
         return {};
@@ -142,6 +151,9 @@ OptionType toOptionType(const std::string_view optionType)
     }
     if (optionType == std::string_view("--seed")) {
         return OptionType::SEED;
+    }
+    if (optionType == std::string_view("--shards")) {
+        return OptionType::SHARDS;
     }
     return OptionType::UNKNOWN;
 }
@@ -185,6 +197,12 @@ void addOptions(netcom::CommandLine::CommandLine &commandLine)
                                 defaultWorkers,
                                 minimumWorkers,
                                 maximumWorkers);
+    commandLine.addNumberOption(fromOptionType(OptionType::SHARDS),
+                                "N",
+                                "number of shards of the service, 0 for the shards up to this one",
+                                0,
+                                0,
+                                LedgerSettings::MAXIMUM_SHARD_COUNT);
     commandLine.addTextOption(
         fromOptionType(OptionType::SYNCHRONOUS),
         "MODE",
@@ -216,8 +234,98 @@ void addOptions(netcom::CommandLine::CommandLine &commandLine)
         "The control endpoint also moves by the shard when --control is not given.");
 }
 
-int run([[maybe_unused]] const netcom::CommandLine::CommandLine &commandLine)
+int run(const netcom::CommandLine::CommandLine &commandLine)
 {
-    // NETCOM_STUB
-    return netcom::CommonSettings::FAILED_EXIT_CODE;
+    using namespace netcom;
+
+    // the shard must be one of the shards of the service
+    const size_t shardIndex = static_cast<size_t>(
+        commandLine.getNumber(fromOptionType(OptionType::SHARD)));
+    const size_t shardCount = static_cast<size_t>(
+        commandLine.getNumber(fromOptionType(OptionType::SHARDS)));
+    if (shardCount > 0 && shardIndex >= shardCount) {
+        return commandLine.refuse("--shard must be below --shards");
+    }
+
+    // the defaults of the ports move with the shard
+    const bool secured = !commandLine.getFlag(fromOptionType(OptionType::INSECURE));
+    LedgerServer::LedgerServerOptions ledgerServerOptions;
+    ledgerServerOptions.shardIndex = shardIndex;
+    ledgerServerOptions.shardCount = shardCount;
+    ledgerServerOptions.databasePath = commandLine.getText(fromOptionType(OptionType::DATABASE));
+    ledgerServerOptions.workerCount = static_cast<size_t>(
+        commandLine.getNumber(fromOptionType(OptionType::WORKERS)));
+    ledgerServerOptions.synchronousType = LedgerDefinitions::toSynchronousType(
+        commandLine.getText(fromOptionType(OptionType::SYNCHRONOUS)));
+    ledgerServerOptions.secured = secured;
+    ledgerServerOptions.keyDirectory = commandLine.getText(fromOptionType(OptionType::KEYS));
+    ledgerServerOptions.keyName = commandLine.getText(fromOptionType(OptionType::KEY_NAME));
+    ledgerServerOptions.seed = static_cast<uint32_t>(
+        commandLine.getNumber(fromOptionType(OptionType::SEED)));
+    ledgerServerOptions.endpoint = commandLine.getGiven(fromOptionType(OptionType::ENDPOINT))
+                                       ? commandLine.getText(fromOptionType(OptionType::ENDPOINT))
+                                       : Endpoint::getTcpEndpoint(Settings::LOOPBACK_ADDRESS,
+                                                                  static_cast<uint16_t>(
+                                                                      LedgerSettings::SERVER_PORT
+                                                                      + shardIndex));
+    ledgerServerOptions.auditEndpoint
+        = commandLine.getGiven(fromOptionType(OptionType::AUDIT_ENDPOINT))
+              ? commandLine.getText(fromOptionType(OptionType::AUDIT_ENDPOINT))
+              : Endpoint::getTcpEndpoint(Settings::LOOPBACK_ADDRESS,
+                                         static_cast<uint16_t>(LedgerSettings::AUDIT_PORT
+                                                               + shardIndex));
+    if (ledgerServerOptions.auditEndpoint == "none") {
+        ledgerServerOptions.auditEndpoint.clear();
+    }
+    const std::string controlEndpoint
+        = commandLine.getGiven(CommonSettings::CONTROL_OPTION)
+              ? commandLine.getText(CommonSettings::CONTROL_OPTION)
+              : Endpoint::getTcpEndpoint(Settings::LOOPBACK_ADDRESS,
+                                         static_cast<uint16_t>(LedgerSettings::SERVER_CONTROL_PORT
+                                                               + shardIndex));
+
+    // the control endpoint answers STATUS, STATISTICS and STOP
+    HostClock::HostClock hostClock;
+    Context::Context context;
+    ProgramRunner::ProgramRunner programRunner(context, hostClock, "netcom_ledger_server");
+    LedgerServer::LedgerServer ledgerServer(context, hostClock, ledgerServerOptions);
+    if (!programRunner.start(controlEndpoint)) {
+        return CommonSettings::FAILED_EXIT_CODE;
+    }
+
+    // notify the user, the lab mode is named in the line
+    const std::string startingMessage
+        = "Starting the LedgerServer " + ledgerServer.getShardName() + " on "
+          + ledgerServerOptions.endpoint
+          + (secured ? "" : " (--insecure: no CURVE, no ZAP, no sessions, never for real money)");
+    Utils::logDebug(startingMessage);
+    if (!ledgerServer.open()) {
+        Utils::logWarning("The LedgerServer can not start");
+        return CommonSettings::FAILED_EXIT_CODE;
+    }
+    ProgramRunner::printStarted("LedgerServer", ledgerServer.getEndpoint());
+    if (!ledgerServer.getAuditEndpoint().empty()) {
+        ProgramRunner::printStarted("AuditPublisher", ledgerServer.getAuditEndpoint());
+    }
+
+    // serve the control endpoint and maintain the server until a stop
+    while (programRunner.serve(Settings::POLL_PERIOD_MSEC)) {
+        ledgerServer.maintain();
+        const std::vector<ControlMessages::ControlStatistic> controlStatistics
+            = ledgerServer.getControlStatistics();
+        std::for_each(controlStatistics.cbegin(),
+                      controlStatistics.cend(),
+                      [&programRunner](const ControlMessages::ControlStatistic &controlStatistic) {
+                          programRunner.setStatistic(controlStatistic.name, controlStatistic.value);
+                      });
+    }
+
+    // close in the reverse order
+    Utils::logDebug("Closing the LedgerServer");
+    ledgerServer.close();
+    Utils::printLine("Closed LedgerServer");
+    programRunner.close();
+
+    // program ran successfully
+    return CommonSettings::SUCCEEDED_EXIT_CODE;
 }
