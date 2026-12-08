@@ -1198,7 +1198,7 @@ TEST_CASE_METHOD(TestArenaDefinitions,
                  "Protocol constants keep the values of the specification",
                  "[ArenaDefinitions][testConstants]")
 {
-    // chapter 10 of the protocol specification
+    // chapter 13 of the protocol specification
     REQUIRE(ArenaDefinitions::ARENA_PROTOCOL_VERSION == 1);
     REQUIRE(ArenaDefinitions::MINIMUM_ARENA_PROTOCOL_VERSION == 1);
     REQUIRE(ArenaDefinitions::ENTITY_BLOCK_SIZE == static_cast<size_t>(10));
