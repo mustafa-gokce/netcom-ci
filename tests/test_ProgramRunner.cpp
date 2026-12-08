@@ -9,6 +9,7 @@
 #include <catch2/catch_all.hpp>
 
 #include "../apps/common/include/CommandLine.h"
+#include "../apps/common/include/CommonSettings.h"
 #include "../apps/common/include/ProgramRunner.h"
 #include "../core/include/Definitions.h"
 #include "../core/include/HostClock.h"
@@ -249,14 +250,14 @@ TEST_CASE_METHOD(TestProgramRunner,
 
     // the default is the endpoint of the program
     REQUIRE(commandLine.parseArguments({}, reason) == CommandLine::ParseStatusType::PARSED);
-    REQUIRE(commandLine.getText("--control") == "tcp://127.0.0.1:5600");
+    REQUIRE(commandLine.getText(CommonSettings::CONTROL_OPTION) == "tcp://127.0.0.1:5600");
 
     // the wildcard endpoint and an empty text are accepted
     REQUIRE(commandLine.parseArguments({"--control", "tcp://127.0.0.1:*"}, reason)
             == CommandLine::ParseStatusType::PARSED);
-    REQUIRE(commandLine.getText("--control") == "tcp://127.0.0.1:*");
+    REQUIRE(commandLine.getText(CommonSettings::CONTROL_OPTION) == "tcp://127.0.0.1:*");
     REQUIRE(commandLine.parseArguments({"--control", ""}, reason)
             == CommandLine::ParseStatusType::PARSED);
-    REQUIRE(commandLine.getText("--control").empty());
+    REQUIRE(commandLine.getText(CommonSettings::CONTROL_OPTION).empty());
     REQUIRE_FALSE(commandLine.getUsageText().find("--control ENDPOINT") == std::string::npos);
 }
