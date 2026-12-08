@@ -19,7 +19,7 @@ retries, quarantines and reports. The code lives in `apps/jobq/`, the programs a
 | Dead letters | A job that used its attempts is quarantined in a bounded list that an operator reads with `dead-letters SERVICE` |
 | Quotas | A client is limited by a token bucket (`CLIENT_BURST_COUNT` 200, one more per 5 ms) and by its unfinished jobs (1000) |
 | Bounded memory | Every queue, table and list has a maximum in `JobqSettings.h`; a full queue refuses with `QUEUE_FULL`, never grows |
-| Persistence | With `--journal`, an accepted job is on disk before its `ACCEPTED` goes out; a restarted broker replays it |
+| Persistence | With `--journal`, an accepted job is handed to the system before its `ACCEPTED` goes out; a restarted broker replays it (a crash of the broker loses nothing, a power cut may, `docs/PROTOCOL.md` section 10.6) |
 | Liveness | Heartbeats go both ways; a worker silent for 3 periods is expired and its jobs requeued |
 | Large results | A result above the inline limit travels in chunks under a credit window that the client grants |
 | Security | CURVE per role (client, worker, monitor, operator), service permissions per key, results only to the submitter |
@@ -175,6 +175,250 @@ broker and the integrity of the dead-letter list.
 
 ## 8. Operating the broker
 
-The run book with the commands of the drain, the restart, the failover and the chaos test, and the measured numbers
-of the strategies (L078), the flush modes (L077) and the large results (L079) are added by the lectures that measure
-them; numbers are always given with the machine they come from.
+The numbers of this section come from one machine: an Intel Core i7-12700H with 20 hardware threads, Linux 5.15,
+g++ 7 with `-O0 -g` (the Debug build), every program on 127.0.0.1, other jobs running on the same computer. A Release
+build and another computer give other numbers; run `tools/run_load_test.sh jobq` on your own machine and read the
+numbers of that report.
+
+### 8.1 Start, drain and stop
+
+```
+netcom_jobq_broker --journal broker.journal                 # single broker, ports 5520 to 5523 and control 5620
+netcom_jobq_worker --service checksum                       # connects to 5521, then to 5531 when 5521 is silent
+netcom_jobq_client submit-batch checksum 1000               # prints one summary line
+netcom_jobq_monitor --count 3                               # statistics table, three publications
+```
+
+- Every program prints `Started <Class> on <endpoint>`; use `tcp://127.0.0.1:*` for a free port and read the line.
+- A broker stops on Ctrl-C, SIGTERM or a control `STOP` (`netcom_cli control tcp://127.0.0.1:5620 stop`). It first
+  drains: it refuses new submissions, finishes the jobs that run and ends with exit code 0 after at most
+  `DRAIN_TIMEOUT_MSEC` (30 s). A job that was queued and not started stays in the journal and runs after the restart.
+- A worker drains the same way: it finishes the jobs it runs and exits with 0.
+- A drain that has not ended after `DRAIN_TIMEOUT_MSEC` plus one request timeout (2.5 s) stops anyway with a warning
+  and exit code 1; the broker runs the jobs of such a worker again, and the journal of such a broker is replayed at
+  its restart.
+- Exit codes of all four programs: 0 success, 1 failure (a fatal pair, a job that failed, reconnects that ran out,
+  a drain that did not end, a monitor that heard nothing), 64 wrong command line.
+
+### 8.2 Restart
+
+A broker with `--journal FILE` writes every accepted job before it answers `ACCEPTED` (`--flush record`, the default)
+or once per batch (`--flush batch`, faster, and a hard kill may lose the last batch). After a restart it replays the
+journal: the jobs that were not finished are queued again and the finished ones answer duplicates. A torn last record
+is cut off and counted. Workers and clients reconnect by themselves, with bounded retries and the report of
+`RetryReport` when they give up: a worker ends with exit code 1 and prints the attempts, the endpoints and the time
+it waited.
+
+```
+tests/e2e/jobq_once_test.sh build --restart-broker            # kill -9 the broker once and start it again
+tests/e2e/jobq_restart_test.sh build                          # the restart test with its two invariant lines
+```
+
+The jobs of a client come back in the order in which the broker accepted them. A result or a failure that the
+broker could not send because the client was not connected at that moment (the counter `unroutable`) stays with its
+job in the table: the broker sends it at the next message of that client, a `HEARTBEAT` or a `SUBMIT`, as long as
+the job is retained (`RESULT_RETENTION_PERIOD_MSEC`, 60 s). A chunked result is not kept; its job runs again when
+the client submits it again. On the machine above the restart test printed:
+
+```
+invariant,jobq,restart lost none,ok,72 open at the kill of 100 accepted, 28 finished and 0 failed, 72 recovered, 0 queued and 0 running at the end
+invariant,jobq,restart done once,ok,client exit 0, submitted=100 done=100 failed=0 wrong=0, 0 second results dropped, 0 resubmitted, 6 unroutable at the restarted broker
+measured,jobq,restart,flush=record,jobs=100,milliseconds=3518,client_ms=3460,p50_ms=2152,p99_ms=3447,recovered=72
+```
+
+The cost of a flush per record against a flush per batch is measured by the test case `[testFlushCost]`, which
+appends 5000 submissions of 33 bytes to a journal on the host clock and prints the time per record:
+
+```
+./build/netcom_test "[testFlushCost]"
+flush per record 16 us per record, flush per batch 10 us per record, 5000 records of 33 bytes
+```
+
+A flush hands the bytes to the system and does not call `fsync`, which is why it costs microseconds and not the
+milliseconds of a write to the device.
+
+### 8.3 Binary Star pair and failover
+
+```
+netcom_jobq_broker --primary --journal primary.journal        # 5520 to 5523
+netcom_jobq_broker --backup  --journal backup.journal         # every default port plus 10: 5530 to 5533, control 5630
+netcom_jobq_worker --brokers tcp://127.0.0.1:5521,tcp://127.0.0.1:5531
+netcom_jobq_client --brokers tcp://127.0.0.1:5520,tcp://127.0.0.1:5530 submit-batch checksum 1000
+```
+
+The brokers publish their state on the peer state endpoint every second (`PEER_STATE_PERIOD_MSEC`) and print
+`<broker>: <state>` at every change. Read the states like this: the primary starts as `PRIMARY` and the backup as
+`BACKUP`; when each has heard the other, the primary is `ACTIVE` and the backup is `PASSIVE`. The passive broker drops
+client requests without an answer, so the client fails over after its own silence timeout and tries the other
+endpoint; when the peer was silent for `PEER_SILENCE_TIMEOUT_MSEC` (2 s) the passive broker becomes `ACTIVE` at the
+first client request. A restarted primary comes back as `PASSIVE`: it stays `PRIMARY` until it hears the backup, a
+backup that is `ACTIVE` makes it `PASSIVE` at once, and a backup that is still `PASSIVE` turns `ACTIVE` when it hears a
+primary, whose next state then makes the primary `PASSIVE`, as in `bstar.c` of the guide. A backup that never heard its
+primary never takes over: it refuses every client request, as the Binary Star of the guide does. Two brokers started
+with the same role (two `--primary` or two `--backup`) are a wrong configuration: a broker that hears a state of
+its own role logs the warning `<broker>: FATAL` and stops with exit code 1. The other one stops the same way when a
+state of the first reached it before the first stopped; otherwise it keeps running alone.
+
+What the pair guarantees and what it does not:
+
+- **No job state is replicated.** The backup knows nothing of the jobs of the primary. After the failover the client
+  resubmits every unfinished job under the same job id, and the backup runs it. The jobs that the primary had finished
+  were answered before the kill. That is why a job id is chosen by the client and why jobs must be safe to run twice:
+  a job that was running on a worker at the kill runs again at the backup.
+- **A partition with clients on both sides can produce two active brokers.** When the link between the brokers breaks
+  and some clients still reach the primary while others reach the backup, the backup becomes `ACTIVE` after the
+  silence timeout and both accept jobs. They stay split until they see each other again: the first state that arrives
+  makes `ACTIVE` meet `ACTIVE`, and the broker that hears it logs the warning `<broker>: FATAL` and stops with exit
+  code 1; the other one stops too when a state of the first reached it in time, otherwise it serves alone. This is
+  the rule of the Binary Star and it is deliberate: a stopped broker is better than two brokers that answer
+  differently. Jobs that each side accepted in the meantime are in its journal; resubmit them to the restarted pair
+  by their job ids.
+- A gap in the peer state publication is harmless: the next state replaces it and a silent peer is the very case that
+  the timeout handles.
+
+The failover test measures the jobs that were unfinished at the kill and the jobs that the backup completed:
+
+```
+tests/e2e/jobq_failover_test.sh build --jobs 150 --seed 3
+jobs queued at the failover: 90; completed after: 90
+invariant,jobq,failover completed,ok,90 queued at the kill of 150 jobs, 90 completed by the backup, ...
+```
+
+The two counts change from run to run (89 and 91 in two later runs of the same command), they are equal in every
+run that passes.
+
+The script freezes the workers, waits until the results in flight arrived, reads the `finished` counter of the
+primary, kills the primary with `kill -9` (`Stop-Process -Force` in the PowerShell twin) and lets the workers go on.
+On the machine above the client took about 6 s to finish 100 jobs of 40 ms with two workers after the kill at
+a fifth to three fifths of the batch; most of that time is the 2 s silence timeout, the 3 s silence of the workers
+and their retry delays.
+
+### 8.4 Chaos
+
+```
+tests/e2e/jobq_once_test.sh build --jobs 200 --kill-workers 2 --relay wan          # the CI smoke
+tests/e2e/jobq_once_test.sh build --failover 2 --kill-workers 3 --relay lan --seed 7
+tests/e2e/jobq_once_test.sh build --restart-broker --jobs 300
+```
+
+The script kills workers at random times of the seed (and starts others in their place), fails the pair over and
+restarts brokers with their journals, and puts `tools/hostile_relay.py` with the profile between the client and the
+brokers. Its invariant lines are `done once` (every job has one result that matches its payload), `none lost` (nothing
+failed) and `memory flat` (every process with three samples stays within 25 percent plus 8 MiB of its second sample).
+When a script fails, `KEEP_WORK_DIRECTORY=1` keeps the logs of every program. The scripts ask the system for free
+ports; when another program takes one before a broker binds it, the broker ends at once and the script starts the
+brokers again on other ports, at most three times, and a failure prints every attempt.
+
+A broker that restarts while it is `PRIMARY` or `BACKUP` accepts workers until it has heard its peer, and keeps them
+silent when it then turns `PASSIVE`; the script therefore starts the dead broker again only after the workers have
+registered at the one that is active. It also waits until the restarted broker printed `PASSIVE` before the next
+kill: a broker that never heard its peer never takes over, so a kill of the active broker before that moment leaves
+the pair without an active broker. Do the same in a real operation: bring the failed broker back when the pair is
+quiet, and kill or stop the active one only when the other one is `PASSIVE`.
+
+### 8.5 Load and soak
+
+```
+tools/run_load_test.sh jobq --size smoke --build-dir build-release
+tools/run_load_test.sh jobq --size full --strategy all --workers 1,2,4,8 --skew 5
+tools/run_load_test.sh jobq --size soak --build-dir build-release       # 10 minutes
+tools/run_load_test.sh jobq --size smoke --large-result 200M
+```
+
+The driver (`tests/e2e/jobq_load_test.sh`) starts a broker, workers that burn 20 ms per job and four clients that
+submit batches under their own seeds, and prints the lines
+`measured,jobq,strategy=S;workers=W;skew=K,throughput|wait_p50|wait_p99`. The wait is the time from the submission to
+the result at the client, so it includes the queue. Numbers of the smoke size (400 jobs per case, four clients, Debug
+build, the machine above):
+
+| Workers | Throughput | p99 wait | Strategy |
+|---|---|---|---|
+| 1 | 48 jobs/s | 8.2 s | all five, the same within 1 percent |
+| 2 | 95 jobs/s | 4.1 s | all five, the same within 2 percent |
+| 4 | 190 jobs/s | 2.1 s | all but `STICKY_KEY` |
+| 4 | 92 jobs/s | 4.2 s | `STICKY_KEY`, which kept the work on two of the four workers in this run |
+
+Throughput is the number of workers times 50 jobs/s, as 20 ms per job allows: the broker is not the limit at this
+size. With one worker slower by a factor 5 (`--skew 5`, 4 workers) `ROUND_ROBIN`, `LEAST_RECENTLY_USED`, `LEAST_LOADED`
+and `POWER_OF_TWO_CHOICES` all give 145 to 149 jobs/s: a worker takes a job only when it has credit, so a slow worker
+asks less often and no strategy has to avoid it. `STICKY_KEY` gave 38 jobs/s there: its key is the FNV-1a hash of
+the client identity modulo the active workers, so every job of a client goes to one worker and waits for it even when
+another is free. The four clients of the driver use at most four workers, two clients whose hashes meet share one
+worker while another idles, and a client that lands on the slow worker finishes last. A client waits for a job as
+long as the slow worker would need for every job of a case, so such a run ends late but loses nothing.
+
+The comparison of lecture L078, `tools/run_load_test.sh jobq --size full --strategy all --workers 2,4,8 --skew 10`
+(4000 jobs per case, the last worker ten times slower, credit 1), took 25 minutes and finished 60000 of 60000 jobs:
+
+| Strategy | 2 workers | 4 workers | 8 workers | p99 wait with 8 workers |
+|---|---|---|---|---|
+| `ROUND_ROBIN` | 52.9 jobs/s | 147.6 jobs/s | 324.0 jobs/s | 12.1 s |
+| `LEAST_RECENTLY_USED` | 52.8 jobs/s | 148.1 jobs/s | 331.8 jobs/s | 11.7 s |
+| `LEAST_LOADED` | 52.4 jobs/s | 143.8 jobs/s | 337.8 jobs/s | 11.6 s |
+| `POWER_OF_TWO_CHOICES` | 53.1 jobs/s | 147.7 jobs/s | 338.4 jobs/s | 11.6 s |
+| `STICKY_KEY` | 9.8 jobs/s | 9.7 jobs/s | 19.1 jobs/s | 207 s |
+
+The fast workers give 50 jobs/s each and the slow one 5, so 55, 155 and 355 jobs/s are the ceilings. With credit 1 the
+four load-aware strategies stay within 5 percent of each other. `STICKY_KEY` depends on whether a client hash
+lands on the slow worker, and that depends on the order in which the workers registered: an earlier run of the same
+command gave 169 jobs/s with 8 workers, where no client landed on it.
+
+The strategies differ when the workers have more credit than one job. `--capacity N` gives every worker N credits;
+with `--size full --strategy all --workers 4 --skew 10 --capacity 4` the run gave:
+
+| Strategy | Throughput | p99 wait |
+|---|---|---|
+| `ROUND_ROBIN` | 536 jobs/s | 7.2 s |
+| `LEAST_RECENTLY_USED` | 555 jobs/s | 7.0 s |
+| `LEAST_LOADED` | 570 jobs/s | 6.9 s |
+| `POWER_OF_TWO_CHOICES` | 559 jobs/s | 6.9 s |
+| `STICKY_KEY` | 39 jobs/s | 101 s |
+
+`ROUND_ROBIN` fills the four credits of the slow worker as often as those of a fast one, `LEAST_LOADED` and
+`POWER_OF_TWO_CHOICES` send fewer jobs to a worker that still runs some, and the credit keeps every strategy within
+about 6 percent of the best: a slow worker never holds more jobs than its credit. Only a strategy that ignores the
+load, as `STICKY_KEY` does by design, loses an order of magnitude.
+
+A rendered result of 200 MiB streams to the output file of the client under chunk credit: the resident memory peak was
+6.6 MiB for the client and 6.2 MiB for the worker (`measured,jobq,process=client,rss_peak`), which is the point of the
+credit window.
+
+The soak size runs batches against one broker for 10 minutes (`SOAK_SECONDS`) and samples the resident memory of the
+broker and the workers after every round. The broker keeps the last 10000 finished jobs against duplicates, so its
+memory grows until that many are done and is flat after it; the warm-up therefore ends after 12000 jobs or half of the
+time. A run of 300 s on the machine above finished 56000 jobs without a failure and the memory stayed at its value
+after the warm-up (`invariant,jobq,memory flat,ok`). The band is `SOAK_BAND_PERCENT` (25).
+
+### 8.6 Where to look when something fails
+
+| Symptom | Look at |
+|---|---|
+| A client waits for a long time without a result | `netcom_jobq_monitor` (queued, running and workers of the service), then `netcom_jobq_client dead-letters SERVICE` |
+| Jobs queue and no worker takes them | The workers print `DISCONNECT NOT_ACTIVE` when they reach a passive broker; give them both brokers in `--brokers` |
+| One job fails again and again | The dead-letter list shows its attempts; the worker that crashes has `--crash-on` in the test, a real one shows in its log |
+| A broker logs `<broker>: FATAL` | A partition healed with two active brokers, or both were started with the same role, see 8.3; stop both, start the primary, then the backup |
+| A tap shows nothing | `--tap` needs the capture endpoint that `netcom_jobq_monitor --tap` reads, and it excludes `--keys` |
+
+### 8.7 The demos of the lectures
+
+Every command below ran on the machine above with the Debug build in `build`; the quoted lines are the output of
+that run. Ports are the defaults of section 8.1 unless the command names others.
+
+| Lecture | Command | What it shows |
+|---|---|---|
+| L071 | `./build/netcom_test "[JobTable]"` | `All tests passed (447 assertions in 34 test cases)`: the job states and their transitions |
+| L072 | `./build/netcom_example_40_job_pipeline --workers 4 --jobs 400 --skew 0.2` | `round robin, PUSH to PULL: makespan 1415 ms`, 100 jobs per worker; the ready queue 93 to 105; a hung worker loses 100 jobs under round robin and 1 under the ready queue |
+| L073 | `./build/netcom_jobq_broker &`, `./build/netcom_jobq_worker --service checksum &`, `./build/netcom_jobq_client submit checksum README.md` | `result of job ...: 2893617101`, the CRC32 of the file |
+| L074 | `./build/netcom_test "[JobqMessages]"`, `./build/netcom_jobq_client discover checksum` | `All tests passed (2881 assertions in 50 test cases)`; `service checksum: served (200)`, and `not served (404)` with exit code 1 for `render` |
+| L075 | a worker `w2` with `--capacity 3` behind `python3 tools/hostile_relay.py --target 127.0.0.1:5521 --profile blackhole --after 5`, a second worker direct, `submit-batch burn 150` | broker log `Broker broker expired the worker w2, requeued 3 jobs`; client `summary submitted=150 done=150 failed=0` |
+| L076 | three workers `--service checksum --crash-on 7 --control tcp://127.0.0.1:*`, then `submit-batch checksum 20` and `dead-letters checksum` | `job 7 failed: DEAD_LETTERED, the job failed every attempt`, `summary submitted=20 done=19 failed=1`; the broker quarantines the job after 3 attempts, each crashing worker exits with 70 |
+| L077 | `netcom_jobq_broker --journal build/jobq.journal &`, a `burn` worker, `submit-batch burn 500 &`, `kill -9` of the broker after 3 s and a restart with the same journal | `Broker broker recovered 355 jobs from its journal`; client `summary submitted=500 done=500 failed=0 duplicates=0` |
+| L078 | `tools/run_load_test.sh jobq --size full --strategy all --workers 2,4,8 --skew 10 > build/strategies.txt` | the table of section 8.5 |
+| L079 | `tools/run_load_test.sh jobq --size smoke --large-result 200M`, `./build/netcom_example_41_zero_copy_decode` | `rss_peak` 6412 KiB of the client and 6136 KiB of the worker for 200 MiB; `most chunks outstanding 8, buffers allocated 8` |
+| L080 | keys of `netcom_cli keygen` and a policy file, `netcom_jobq_worker --keys build/keys/worker-echo --service render` | `got DISCONNECT NOT_AUTHORISED from the broker: the key may not serve the service render`, exit code 1; a burst of 400 jobs logs `got QUOTA_EXCEEDED with the limit 200 for the job ...` and still ends with `done=400` |
+| L081 | `tests/e2e/jobq_failover_test.sh build` | `jobs queued at the failover: 71; completed after: 71`, the backup prints `backup: ACTIVE` |
+| L082 | `./build/netcom_jobq_monitor --count 2`, `tests/e2e/jobq_once_test.sh build --jobs 10000 --kill-workers 2 --restart-broker --failover 1 --seed 5` | the counters and the service table (`burn 261 queued, 1 running, 1 worker`); `invariant,jobq,done once,ok,10000 done of 10000, 0 wrong, 143 duplicate answers dropped by the client, ...` in 115 s |
+
+The poison demo needs more than one worker: a worker that crashes on job 7 exits, so a single one would leave the
+other jobs without a worker. The quota demo resubmits every refused job after the delay of `RetryPolicy`, which is
+why a client that submits faster than its bucket allows reports `resubmitted` above zero and still finishes every job.
