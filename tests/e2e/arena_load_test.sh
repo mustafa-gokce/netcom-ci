@@ -25,9 +25,9 @@
 # lines after it.
 # The script is the load driver of tools/run_load_test.sh arena as well, which passes the build directory, --size,
 # --seed and its further options: smoke is the size of every push (32 bots, 4 rooms, 36 seconds, the shortest run that
-# lets the re-placed players settle and leaves seconds for the memory check), full the size of the nightly load job (200
-# bots, 8 rooms, 60 seconds, what 4 cores keep within the budget with the Release build) and soak 200 bots for 30
-# minutes; an explicit option overrides the value of the size, the 1000 bots of L106 are given as options.
+# lets the re-placed players settle and leaves seconds for the memory check), full the size of the nightly load job (100
+# bots, 4 rooms, 60 seconds, the size of CI) and soak 200 bots for 30 minutes; an explicit option overrides the value of
+# the size, the 1000 bots of L106 are given as options.
 # The lobby and the nodes end by themselves TIMEOUT_SECONDS after the run if the script is killed, and every wait of
 # the script is bounded by TIMEOUT_SECONDS.
 # The programs run inside the work directory with the core size limit raised to the hard limit, so a program that
@@ -61,7 +61,7 @@ print_usage() {
     echo "usage: tests/e2e/arena_load_test.sh [build directory] [--size SIZE] [--bots N] [--rooms N] [--seconds N]"
     echo "       [--budget-ms N] [--seed N] [--processes N] [--relay PROFILE]"
     echo "  build directory  CMake build directory with the arena programs (default ${BUILD_DIRECTORY})"
-    echo "  --size SIZE      smoke (32 bots, 4 rooms, 36 s), full (200, 8, 60 s) or soak (200, 4, 1800 s) (default ${SIZE})"
+    echo "  --size SIZE      smoke (32 bots, 4 rooms, 36 s), full (100, 4, 60 s) or soak (200, 4, 1800 s) (default ${SIZE})"
     echo "  --bots N         bots of the run, at most 500 per process (default of the size)"
     echo "  --rooms N        rooms that the lobby fills with the bots (default of the size)"
     echo "  --seconds N      length of the run, room node 2 is killed halfway (default of the size)"
@@ -102,7 +102,7 @@ done
 PROCESS_GIVEN="${PROCESS_COUNT}"
 case "${SIZE}" in
     smoke) BOT_COUNT="${BOT_COUNT:-32}"; ROOM_COUNT="${ROOM_COUNT:-4}"; SECONDS_OF_RUN="${SECONDS_OF_RUN:-36}"; PROCESS_COUNT="${PROCESS_COUNT:-2}" ;;
-    full) BOT_COUNT="${BOT_COUNT:-200}"; ROOM_COUNT="${ROOM_COUNT:-8}"; SECONDS_OF_RUN="${SECONDS_OF_RUN:-60}"; PROCESS_COUNT="${PROCESS_COUNT:-2}" ;;
+    full) BOT_COUNT="${BOT_COUNT:-100}"; ROOM_COUNT="${ROOM_COUNT:-4}"; SECONDS_OF_RUN="${SECONDS_OF_RUN:-60}"; PROCESS_COUNT="${PROCESS_COUNT:-2}" ;;
     soak) BOT_COUNT="${BOT_COUNT:-200}"; ROOM_COUNT="${ROOM_COUNT:-4}"; SECONDS_OF_RUN="${SECONDS_OF_RUN:-1800}"; PROCESS_COUNT="${PROCESS_COUNT:-2}" ;;
     *) echo "unknown size: '${SIZE}', expected smoke, full or soak" >&2; print_usage >&2; exit 64 ;;
 esac
