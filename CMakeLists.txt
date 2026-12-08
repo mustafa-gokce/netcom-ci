@@ -558,401 +558,73 @@ if (NETCOM_BUILD_BINARIES OR NETCOM_BUILD_TESTS)
     )
 endif()
 
+# function to create an example executable from examples/NAME.cpp with the libraries after the name
+function(add_example NAME)
+    # create the executable of the example
+    add_executable(${PROJECT_NAME}_example_${NAME}
+        examples/${NAME}.cpp
+    )
+
+    # link the libraries of the example and the libraries of every example
+    target_link_libraries(${PROJECT_NAME}_example_${NAME} PRIVATE
+        ${PROJECT_NAME}_settings
+        ${ARGN}
+        ${PROJECT_NAME}_common_lib
+        ${PROJECT_NAME}_modules
+    )
+endfunction()
+
 # create example executables
 if (NETCOM_BUILD_BINARIES)
-    # create hello C API example executable
-    add_executable(${PROJECT_NAME}_example_01_hello_c_api
-        examples/01_hello_c_api.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_example_01_hello_c_api PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-    )
+    # create the ZeroMQ example executables
+    add_example(01_hello_c_api)
+    add_example(02_hello_cppzmq)
+    add_example(03_context_lifecycle)
+    add_example(04_messages_buffers)
+    add_example(05_transports)
+    add_example(06_multipart_envelopes)
+    add_example(07_req_rep)
+    add_example(08_dealer_router)
+    add_example(09_pub_sub)
+    add_example(10_xpub_sync_start)
+    add_example(11_pipeline)
+    add_example(12_pair_threads)
+    add_example(13_threaded_server)
+    add_example(14_stream_http)
+    add_example(15_backpressure)
+    add_example(16_heartbeats)
+    add_example(17_poll_and_timers)
+    add_example(18_reactor)
+    add_example(19_monitor)
 
-    # create hello cppzmq example executable
-    add_executable(${PROJECT_NAME}_example_02_hello_cppzmq
-        examples/02_hello_cppzmq.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_example_02_hello_cppzmq PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-    )
+    # create the msgpack-c example executables
+    add_example(20_msgpack_scalars)
+    add_example(21_msgpack_containers)
+    add_example(22_msgpack_pack)
+    add_example(23_msgpack_unpack)
+    add_example(24_msgpack_stream_visitor)
+    add_example(25_msgpack_define)
+    add_example(26_msgpack_std_adaptors)
+    add_example(27_msgpack_custom_adaptor)
+    add_example(28_msgpack_dynamic)
 
-    # create context lifecycle example executable
-    add_executable(${PROJECT_NAME}_example_03_context_lifecycle
-        examples/03_context_lifecycle.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_example_03_context_lifecycle PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-    )
-
-    # create messages and buffers example executable
-    add_executable(${PROJECT_NAME}_example_04_messages_buffers
-        examples/04_messages_buffers.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_example_04_messages_buffers PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-    )
-
-    # create transports example executable
-    add_executable(${PROJECT_NAME}_example_05_transports
-        examples/05_transports.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_example_05_transports PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-    )
-
-    # create multipart envelopes example executable
-    add_executable(${PROJECT_NAME}_example_06_multipart_envelopes
-        examples/06_multipart_envelopes.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_example_06_multipart_envelopes PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-    )
-
-    # create REQ and REP example executable
-    add_executable(${PROJECT_NAME}_example_07_req_rep
-        examples/07_req_rep.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_example_07_req_rep PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-    )
-
-    # create DEALER and ROUTER example executable
-    add_executable(${PROJECT_NAME}_example_08_dealer_router
-        examples/08_dealer_router.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_example_08_dealer_router PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-    )
-
-    # create publish and subscribe example executable
-    add_executable(${PROJECT_NAME}_example_09_pub_sub
-        examples/09_pub_sub.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_example_09_pub_sub PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-    )
-
-    # create XPUB synchronized start example executable
-    add_executable(${PROJECT_NAME}_example_10_xpub_sync_start
-        examples/10_xpub_sync_start.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_example_10_xpub_sync_start PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-    )
-
-    # create pipeline example executable
-    add_executable(${PROJECT_NAME}_example_11_pipeline
-        examples/11_pipeline.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_example_11_pipeline PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-    )
-
-    # create PAIR threads example executable
-    add_executable(${PROJECT_NAME}_example_12_pair_threads
-        examples/12_pair_threads.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_example_12_pair_threads PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-    )
-
-    # create threaded server example executable
-    add_executable(${PROJECT_NAME}_example_13_threaded_server
-        examples/13_threaded_server.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_example_13_threaded_server PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-    )
-
-    # create STREAM HTTP example executable
-    add_executable(${PROJECT_NAME}_example_14_stream_http
-        examples/14_stream_http.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_example_14_stream_http PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-    )
-
-    # create backpressure example executable
-    add_executable(${PROJECT_NAME}_example_15_backpressure
-        examples/15_backpressure.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_example_15_backpressure PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-    )
-
-    # create heartbeats example executable
-    add_executable(${PROJECT_NAME}_example_16_heartbeats
-        examples/16_heartbeats.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_example_16_heartbeats PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-    )
-
-    # create poll and timers example executable
-    add_executable(${PROJECT_NAME}_example_17_poll_and_timers
-        examples/17_poll_and_timers.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_example_17_poll_and_timers PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-    )
-
-    # create reactor example executable
-    add_executable(${PROJECT_NAME}_example_18_reactor
-        examples/18_reactor.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_example_18_reactor PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-    )
-
-    # create monitor example executable
-    add_executable(${PROJECT_NAME}_example_19_monitor
-        examples/19_monitor.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_example_19_monitor PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-    )
-
-    # create MessagePack scalars example executable
-    add_executable(${PROJECT_NAME}_example_20_msgpack_scalars
-        examples/20_msgpack_scalars.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_example_20_msgpack_scalars PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-    )
-
-    # create MessagePack containers example executable
-    add_executable(${PROJECT_NAME}_example_21_msgpack_containers
-        examples/21_msgpack_containers.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_example_21_msgpack_containers PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-    )
-
-    # create MessagePack pack example executable
-    add_executable(${PROJECT_NAME}_example_22_msgpack_pack
-        examples/22_msgpack_pack.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_example_22_msgpack_pack PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-    )
-
-    # create MessagePack unpack example executable
-    add_executable(${PROJECT_NAME}_example_23_msgpack_unpack
-        examples/23_msgpack_unpack.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_example_23_msgpack_unpack PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-    )
-
-    # create MessagePack stream and visitor example executable
-    add_executable(${PROJECT_NAME}_example_24_msgpack_stream_visitor
-        examples/24_msgpack_stream_visitor.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_example_24_msgpack_stream_visitor PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-    )
-
-    # create MessagePack define example executable
-    add_executable(${PROJECT_NAME}_example_25_msgpack_define
-        examples/25_msgpack_define.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_example_25_msgpack_define PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-    )
-
-    # create MessagePack standard adaptors example executable
-    add_executable(${PROJECT_NAME}_example_26_msgpack_std_adaptors
-        examples/26_msgpack_std_adaptors.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_example_26_msgpack_std_adaptors PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-    )
-
-    # create MessagePack custom adaptor example executable
-    add_executable(${PROJECT_NAME}_example_27_msgpack_custom_adaptor
-        examples/27_msgpack_custom_adaptor.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_example_27_msgpack_custom_adaptor PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-    )
-
-    # create MessagePack dynamic example executable
-    add_executable(${PROJECT_NAME}_example_28_msgpack_dynamic
-        examples/28_msgpack_dynamic.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_example_28_msgpack_dynamic PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-    )
-
-    # create message journal example executable
-    add_executable(${PROJECT_NAME}_example_29_message_journal
-        examples/29_message_journal.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_example_29_message_journal PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-    )
-
-    # create request client example executable
-    add_executable(${PROJECT_NAME}_example_30_request_client
-        examples/30_request_client.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_example_30_request_client PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-    )
-
-    # create router server example executable
-    add_executable(${PROJECT_NAME}_example_31_router_server
-        examples/31_router_server.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_example_31_router_server PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-    )
-
-    # create publish-subscribe proxy example executable
-    add_executable(${PROJECT_NAME}_example_32_pub_sub_proxy
-        examples/32_pub_sub_proxy.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_example_32_pub_sub_proxy PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-    )
-
-    # create heartbeat and control example executable
-    add_executable(${PROJECT_NAME}_example_33_heartbeat_control
-        examples/33_heartbeat_control.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_example_33_heartbeat_control PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-    )
-
-    # create CURVE example executable
-    add_executable(${PROJECT_NAME}_example_34_curve
-        examples/34_curve.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_example_34_curve PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-    )
-
-    # create ZAP example executable
-    add_executable(${PROJECT_NAME}_example_35_zap
-        examples/35_zap.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_example_35_zap PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-    )
-
-    # create benchmarks example executable
-    add_executable(${PROJECT_NAME}_example_36_benchmarks
-        examples/36_benchmarks.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_example_36_benchmarks PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-    )
-
-    # create job pipeline example executable
-    add_executable(${PROJECT_NAME}_example_40_job_pipeline
-        examples/40_job_pipeline.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_example_40_job_pipeline PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-    )
-
-    # create zero-copy decode example executable
-    add_executable(${PROJECT_NAME}_example_41_zero_copy_decode
-        examples/41_zero_copy_decode.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_example_41_zero_copy_decode PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-    )
+    # create the example executables of the netcom libraries
+    add_example(29_message_journal)
+    add_example(30_request_client)
+    add_example(31_router_server)
+    add_example(32_pub_sub_proxy)
+    add_example(33_heartbeat_control)
+    add_example(34_curve)
+    add_example(35_zap)
+    add_example(36_benchmarks)
+    add_example(40_job_pipeline)
+    add_example(41_zero_copy_decode)
 endif()
 
 # create draft API example executable, only in the draft API build
 if (NETCOM_BUILD_BINARIES AND LET_USE_DRAFT_API)
-    # create RADIO and DISH example executable
-    add_executable(${PROJECT_NAME}_example_42_draft_radio_dish
-        examples/42_draft_radio_dish.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_example_42_draft_radio_dish PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_arena_lib
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-    )
+    # create RADIO and DISH example executable with the arena library
+    add_example(42_draft_radio_dish ${PROJECT_NAME}_arena_lib)
 endif()
 
 # create program executables
