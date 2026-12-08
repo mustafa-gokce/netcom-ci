@@ -477,6 +477,39 @@ if (NETCOM_BUILD_BINARIES OR NETCOM_BUILD_TESTS)
     )
 endif()
 
+# create jobq library of the job broker case study
+if (NETCOM_BUILD_BINARIES OR NETCOM_BUILD_TESTS)
+    add_library(${PROJECT_NAME}_jobq_lib
+        apps/jobq/include/JobqSettings.h apps/jobq/src/JobqSettings.cpp
+        apps/jobq/include/JobqDefinitions.h apps/jobq/src/JobqDefinitions.cpp
+        apps/jobq/include/JobqMessages.h apps/jobq/src/JobqMessages.cpp
+        apps/jobq/include/JobTable.h apps/jobq/src/JobTable.cpp
+        apps/jobq/include/ServiceQueue.h apps/jobq/src/ServiceQueue.cpp
+        apps/jobq/include/BrokerJournal.h apps/jobq/src/BrokerJournal.cpp
+        apps/jobq/include/BrokerSecurity.h apps/jobq/src/BrokerSecurity.cpp
+        apps/jobq/include/BrokerStatistics.h apps/jobq/src/BrokerStatistics.cpp
+        apps/jobq/include/BrokerPair.h apps/jobq/src/BrokerPair.cpp
+        apps/jobq/include/Broker.h apps/jobq/src/Broker.cpp
+        apps/jobq/include/Worker.h apps/jobq/src/Worker.cpp
+        apps/jobq/include/JobClientHandler.h apps/jobq/src/JobClientHandler.cpp
+        apps/jobq/include/JobClient.h apps/jobq/src/JobClient.cpp
+        apps/jobq/include/JobqApplication.h apps/jobq/src/JobqApplication.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_jobq_lib PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_common_lib
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
+endif()
+
 # create example executables
 if (NETCOM_BUILD_BINARIES)
     # create hello C API example executable
@@ -1126,6 +1159,42 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_sodium
         Threads::Threads
     )
+
+    # create job pipeline example executable
+    add_executable(${PROJECT_NAME}_example_40_job_pipeline
+        examples/40_job_pipeline.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_example_40_job_pipeline PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_common_lib
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
+
+    # create zero-copy decode example executable
+    add_executable(${PROJECT_NAME}_example_41_zero_copy_decode
+        examples/41_zero_copy_decode.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_example_41_zero_copy_decode PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_common_lib
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
 endif()
 
 # create program executables
@@ -1272,6 +1341,86 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_messagepack
         ${PROJECT_NAME}_sodium
         ${PROJECT_NAME}_sqlite_lib
+        Threads::Threads
+    )
+
+    # create job broker executable
+    add_executable(${PROJECT_NAME}_jobq_broker
+        apps/jobq/programs/netcom_jobq_broker.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_jobq_broker PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_version
+        ${PROJECT_NAME}_jobq_lib
+        ${PROJECT_NAME}_common_lib
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
+
+    # create job worker executable
+    add_executable(${PROJECT_NAME}_jobq_worker
+        apps/jobq/programs/netcom_jobq_worker.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_jobq_worker PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_version
+        ${PROJECT_NAME}_jobq_lib
+        ${PROJECT_NAME}_common_lib
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
+
+    # create job client executable
+    add_executable(${PROJECT_NAME}_jobq_client
+        apps/jobq/programs/netcom_jobq_client.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_jobq_client PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_version
+        ${PROJECT_NAME}_jobq_lib
+        ${PROJECT_NAME}_common_lib
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
+
+    # create job monitor executable
+    add_executable(${PROJECT_NAME}_jobq_monitor
+        apps/jobq/programs/netcom_jobq_monitor.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_jobq_monitor PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_version
+        ${PROJECT_NAME}_jobq_lib
+        ${PROJECT_NAME}_common_lib
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
         Threads::Threads
     )
 endif()
@@ -1448,6 +1597,21 @@ if (NETCOM_BUILD_TESTS)
         tests/test_ClearingSaga.cpp
         tests/test_ClearingService.cpp
         tests/test_LedgerAdmin.cpp
+
+        tests/test_JobqDefinitions.cpp
+        tests/test_JobqMessages.cpp
+        tests/test_JobTable.cpp
+        tests/test_ServiceQueue.cpp
+        tests/test_BrokerJournal.cpp
+        tests/test_Broker.cpp
+        tests/test_BrokerLiveness.cpp
+        tests/test_BrokerSecurity.cpp
+        tests/test_BrokerStatistics.cpp
+        tests/test_BrokerPair.cpp
+        tests/test_Worker.cpp
+        tests/test_JobClient.cpp
+        tests/test_JobqLargeResult.cpp
+        tests/test_JobqApplication.cpp
     )
     target_compile_definitions(${PROJECT_NAME}_test PRIVATE
         NETCOM_TEST_EXPECTED_DRAFT=$<BOOL:${LET_USE_DRAFT_API}>
@@ -1456,6 +1620,7 @@ if (NETCOM_BUILD_TESTS)
     target_link_libraries(${PROJECT_NAME}_test PRIVATE
         ${PROJECT_NAME}_settings
         ${PROJECT_NAME}_ledger_lib
+        ${PROJECT_NAME}_jobq_lib
         ${PROJECT_NAME}_common_lib
         ${PROJECT_NAME}_core_lib
         ${PROJECT_NAME}_message_lib
