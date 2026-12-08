@@ -58,6 +58,7 @@ The draft API is off by default. A build from a git checkout of libzmq turns dra
 | TCP | `tcp://127.0.0.1:*` | yes, the wildcard port is read back from `last_endpoint` | yes |
 | TCP over IPv6 | `tcp://[::1]:*` with the `ipv6` option | yes where the host has `::1` | yes where the host has `::1` |
 | inter-process | `ipc:///path` | yes, see the path limit below | no, `zmq_has("ipc")` is 0 and bind or connect fails with `EPROTONOSUPPORT` |
+| UDP, `RADIO` and `DISH` of the draft API | `udp://127.0.0.1:PORT` | only in the draft API build, measured; no wildcard port, a program tries ports | expected the same in the draft API job of Windows, not measured yet: an exception that the job shows goes into the Windows notes |
 | TIPC, PGM, NORM, GSSAPI, VMCI | | not used by netcom | not used by netcom |
 
 A Linux host that offers no `::1`, such as a minimal container, skips the IPv6 cases of `tests/test_ApiTransport.cpp`.
