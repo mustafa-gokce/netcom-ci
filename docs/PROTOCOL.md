@@ -672,3 +672,53 @@ submission but too large for a record, because of header keys that the broker do
 keys only, which is still a valid `SUBMIT` body. A replay that meets a torn or corrupt record counts its bytes, and the
 broker then rewrites the journal as a snapshot, so that nothing is ever appended behind them. The jobs of a client come
 back in the order in which the broker accepted them.
+
+## 10. fleetscope, the telemetry fan-out (`0x0300` to `0x03FF`)
+
+The device fleet of `apps/fleet` (`docs/FLEETSCOPE.md`) owns the message types `0x0300` to `0x03FF`. Its bodies are
+arrays like the generic messages; section 5 of `docs/FLEETSCOPE.md` lists every type with its fields, the field counts
+and limits are constants of `apps/fleet/include/FleetDefinitions.h` and `FleetSettings.h`, and
+`tools/msgpack_reference.py --fleet` writes the golden files of `tests/test_data/fleet/` from that table.
+
+### 10.1 Framing
+
+Two paths of the fleet carry a first frame beside the envelope, the exceptions to the one-frame rule of section 8:
+
+| Path | Sockets | Frames |
+|------|---------|--------|
+| Live sample | device `PUB` to proxy `XSUB`, proxy `XPUB` to `SUB` | the topic `site.device.sensor`, the envelope of `SAMPLE` (section 8.3) |
+| Manifest | rollout `PUB` to proxy `XSUB`, proxy `XPUB` to the device `SUB` | the topic `rollout.<site>`, the envelope of `MANIFEST` |
+| Registry update | registry `XPUB` to mirror `SUB` | the device name, the envelope of `REGISTRY_UPDATE`; the heartbeat has the topic `~registry` |
+| Durable batch | device `PUSH` to proxy `PULL`, proxy `PUSH` to recorder `PULL` | the device name, the envelope of `ROW_BATCH` or `COLUMN_BATCH` |
+| Presence | device `PUSH` to registry `PULL` | the envelope of `PRESENCE_UPDATE` |
+| Snapshot, command, rollout | `DEALER` to `ROUTER` | the envelope (section 8.1) |
+| Legacy device | raw TCP to the gateway `STREAM` | the legacy frame of `docs/FLEETSCOPE.md` section 5, no ZMTP |
+
+The device name frame of a durable batch lets the proxy check the sender without decoding the body: with an
+allow-list, the `User-Id` property of that frame must name a line that may publish the prefix of the device (a device
+its own, a gateway its sites), otherwise the batch is dropped and counted as forged. A durable message of another frame
+count, with a device name that is not a valid name or with an envelope header that does not decode is dropped and
+counted as malformed. The recorder keeps the envelope only, the batch body names the device again.
+
+### 10.2 Sequences
+
+- A live sample and a manifest carry the sequence of their topic as the request id of the envelope (section 8.3), so
+  every subscriber counts the gaps of each topic; a device that starts again starts every topic at 1 again.
+- A batch carries the batch sequence of its device in its body. The recorder and the replayer find a lost batch from
+  that sequence; the request id of the envelope is the same number.
+- The registry has one global sequence that travels in the body of `REGISTRY_UPDATE` and `SNAPSHOT_RESPONSE`; the
+  request id of an update is the sequence of the device topic, so a mirror sees a gap per topic, and the heartbeat
+  carries the global sequence and the entry count.
+- A request on a `DEALER` keeps its request id over its retries (section 8.1), so a device that asks for a chunk again
+  gets the same chunk.
+
+### 10.3 Decoding rules
+
+- A reader tolerates what a newer format adds: it leaves the elements after the known fields of an array unread
+  (`MessageReader::readArray`), skips and counts a row or a column of an unknown sensor kind or number type, and reads
+  a single sample of an unknown sensor kind with the scale one, which the dashboard and the alerter skip and count. A
+  wrong type, a size above its limit or a column whose byte lengths do not match its sample count refuses the whole
+  message with `MALFORMED_PAYLOAD`.
+- A time is the timestamp extension (`-1`) of the wall time with millisecond precision, in any of its three layouts.
+- Column bytes are little-endian whatever the platform; the number type of a column says the element size.
+- A writer refuses a message outside its limits with `LIMIT_EXCEEDED` and sends nothing.
