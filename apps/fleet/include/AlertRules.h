@@ -8,6 +8,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -53,6 +54,17 @@ struct AlertEvent
 };
 
 /*
+ * Values of one topic within the window of a rate rule, kept as two monotonic queues.
+ * The front of the queue of the maximums holds the highest value of the window and the front of the other the lowest.
+ */
+struct RateWindow
+{
+    std::deque<std::pair<std::chrono::milliseconds, double>>
+        maximums; // falling values from the highest
+    std::deque<std::pair<std::chrono::milliseconds, double>> minimums; // rising values from the lowest
+};
+
+/*
  * Get the one line of an alert event for the log of the alerter.
  */
 [[nodiscard]] std::string getAlertEventText(const AlertEvent &alertEvent);
@@ -70,7 +82,8 @@ public:
      * So a value on the limit does not flap.
      * A silence rule tracks every device of its prefix with a heartbeat tracker and turns it OFFLINE.
      * The next sample of an OFFLINE device turns it back to NORMAL.
-     * A sample of an unknown sensor kind or outside every rule is counted and skipped, never an error.
+     * A sample of an unknown sensor kind, with a value that is not finite or outside every rule is counted and skipped.
+     * The rules of a sample are found through the prefixes of its topic, never by a scan of every rule.
      */
     AlertRules();
     ~AlertRules() = default;
@@ -125,14 +138,55 @@ public:
     [[nodiscard]] uint64_t getSkippedCount() const;
 
 private:
+    /*
+     * Check a sample against a threshold rule and get the state change, if any.
+     */
+    void checkThreshold(const std::string &topic,
+                        const FleetMessages::SampleValue &sampleValue,
+                        size_t ruleIndex,
+                        std::vector<AlertEvent> &alertEvents);
+
+    /*
+     * Check a sample against a rate rule and get the state change, if any.
+     */
+    void checkRate(const std::string &topic,
+                   const FleetMessages::SampleValue &sampleValue,
+                   std::chrono::milliseconds currentTime,
+                   size_t ruleIndex,
+                   std::vector<AlertEvent> &alertEvents);
+
+    /*
+     * Note a sample of a device for a silence rule and get the event of a device that came back.
+     */
+    void checkSilence(const std::string &deviceName,
+                      const FleetMessages::SampleValue &sampleValue,
+                      std::chrono::milliseconds currentTime,
+                      size_t ruleIndex,
+                      std::vector<AlertEvent> &alertEvents);
+
+    /*
+     * Set the state of a subject under a rule and add the event when it changed.
+     */
+    void setAlertStateType(const std::string &subject,
+                           size_t ruleIndex,
+                           FleetDefinitions::AlertStateType alertStateType,
+                           double value,
+                           std::chrono::milliseconds wallTime,
+                           std::vector<AlertEvent> &alertEvents);
+
+private:
     std::vector<AlertRule> alertRules; // rules in their order
     std::map<std::pair<std::string, size_t>, FleetDefinitions::AlertStateType>
         alertStateTypes; // state of every subject under every rule
-    std::map<std::pair<std::string, size_t>, std::deque<std::pair<std::chrono::milliseconds, double>>>
+    std::unordered_map<std::string, std::vector<size_t>>
+        ruleIndexesOfPrefixes;         // indexes of the rules of every prefix
+    std::vector<size_t> prefixLengths; // distinct lengths of the prefixes in ascending order
+    std::map<size_t, std::unordered_map<std::string, RateWindow>>
         rateWindows; // values of every topic within the window of every rate rule
     std::map<size_t, std::unique_ptr<HeartbeatTracker::HeartbeatTracker>>
-        silenceTrackers;   // tracker of every silence rule
-    uint64_t skippedCount; // samples that no rule took
+        silenceTrackers;                     // tracker of every silence rule
+    std::chrono::milliseconds nextSweepTime; // steady time of the next sweep of the rate windows
+    uint64_t skippedCount;                   // samples that no rule took
 };
 
 } // namespace netcom::AlertRules
