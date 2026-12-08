@@ -681,7 +681,7 @@ public:
         // wait for one chunk more or the end, again and again
         while (handler.resultCount == 0 && handler.failureCount == 0) {
             const uint64_t chunkCount = handler.chunkCount;
-            if (!run(reactors, [this, chunkCount]() {
+            if (!run(reactors, [this, chunkCount]() noexcept {
                     return handler.chunkCount > chunkCount || handler.resultCount > 0
                            || handler.failureCount > 0;
                 })) {
@@ -730,7 +730,8 @@ TEST_CASE_METHOD(
     Reactor::Reactor clientReactor(client, mockClock);
     REQUIRE(client.open(clientReactor));
     const std::vector<Reactor::Reactor *> reactors = {&workerReactor, &clientReactor};
-    REQUIRE(run(reactors, [this]() { return broker.getWorkerCount() == static_cast<size_t>(1); }));
+    REQUIRE(run(reactors,
+                [this]() noexcept { return broker.getWorkerCount() == static_cast<size_t>(1); }));
     submitRender(client, 9);
 
     // the result arrives complete
@@ -776,20 +777,22 @@ TEST_CASE_METHOD(TestJobqLargeResult,
     Reactor::Reactor clientReactor(client, mockClock);
     REQUIRE(client.open(clientReactor));
     const std::vector<Reactor::Reactor *> reactors = {&workerReactor, &clientReactor};
-    REQUIRE(run(reactors, [this]() { return broker.getWorkerCount() == static_cast<size_t>(1); }));
+    REQUIRE(run(reactors,
+                [this]() noexcept { return broker.getWorkerCount() == static_cast<size_t>(1); }));
     submitRender(client, 1);
 
     // exactly the window goes out, then the worker waits though the client asked for more
-    REQUIRE(run(reactors,
-                [this]() { return handler.chunkCount == JobqSettings::CHUNK_CREDIT_WINDOW; }));
-    REQUIRE(run(reactors, [this]() {
+    REQUIRE(run(reactors, [this]() noexcept {
+        return handler.chunkCount == JobqSettings::CHUNK_CREDIT_WINDOW;
+    }));
+    REQUIRE(run(reactors, [this]() noexcept {
         return broker.getRelayCounters().creditMessages
                >= JobqSettings::CHUNK_CREDIT_WINDOW / JobqSettings::CHUNK_CREDIT_STEP;
     }));
     static constexpr size_t quietRoundCount = 10;
     for (size_t round = 0; round < quietRoundCount; ++round) {
         // more rounds change nothing
-        REQUIRE(run(reactors, []() { return true; }));
+        REQUIRE(run(reactors, []() noexcept { return true; }));
     }
     REQUIRE(broker.getRelayCounters().chunksFromWorkers == JobqSettings::CHUNK_CREDIT_WINDOW);
     REQUIRE(broker.getRelayCounters().overrunCount == static_cast<uint64_t>(0));
@@ -815,14 +818,15 @@ TEST_CASE_METHOD(
     Reactor::Reactor clientReactor(client, mockClock);
     REQUIRE(client.open(clientReactor));
     REQUIRE(run({&firstReactor, &clientReactor},
-                [this]() { return broker.getWorkerCount() == static_cast<size_t>(1); }));
+                [this]() noexcept { return broker.getWorkerCount() == static_cast<size_t>(1); }));
     Worker::Worker secondWorker(context,
                                 mockClock,
                                 getWorkerConfiguration("renderer-2", resultSize));
     Reactor::Reactor secondReactor(secondWorker, mockClock);
     REQUIRE(secondWorker.open(secondReactor));
     const std::vector<Reactor::Reactor *> reactors = {&firstReactor, &secondReactor, &clientReactor};
-    REQUIRE(run(reactors, [this]() { return broker.getWorkerCount() == static_cast<size_t>(2); }));
+    REQUIRE(run(reactors,
+                [this]() noexcept { return broker.getWorkerCount() == static_cast<size_t>(2); }));
     submitRender(client, 3);
 
     // the result of the second attempt arrives once and complete
@@ -869,7 +873,8 @@ TEST_CASE_METHOD(TestJobqLargeResult,
     Reactor::Reactor clientReactor(client, mockClock);
     REQUIRE(client.open(clientReactor));
     const std::vector<Reactor::Reactor *> reactors = {&workerReactor, &clientReactor};
-    REQUIRE(run(reactors, [this]() { return broker.getWorkerCount() == static_cast<size_t>(1); }));
+    REQUIRE(run(reactors,
+                [this]() noexcept { return broker.getWorkerCount() == static_cast<size_t>(1); }));
     submitRender(client, 2);
 
     // every chunk reached the handler, the check of the whole failed
