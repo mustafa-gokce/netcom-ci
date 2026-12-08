@@ -5,6 +5,7 @@
 
 #include <zmq.h>
 
+#include "../apps/common/include/CommandLine.h"
 #include "../core/include/Endpoint.h"
 #include "../core/include/Settings.h"
 #include "../core/include/Utils.h"
@@ -52,17 +53,15 @@ void warnZmqError(const std::string &callName);
  */
 int main(int argc, char *argv[]);
 
-int main(int argc, [[maybe_unused]] char *argv[])
+int main(int argc, char *argv[])
 {
     using namespace netcom;
 
-    // settings of the example
-    static constexpr int invalidCommandLineExitCode = 64;
-
-    // command line must be empty
-    if (argc != 1) {
-        Utils::logWarning("Expected no arguments");
-        return invalidCommandLineExitCode;
+    // the command line answers --help and a wrong command line by itself
+    CommandLine::CommandLine commandLine("netcom_example_01_hello_c_api", "");
+    int commandLineExitCode = 0;
+    if (!commandLine.parse(argc, argv, commandLineExitCode)) {
+        return commandLineExitCode;
     }
 
     // create the context, which owns every socket of this process

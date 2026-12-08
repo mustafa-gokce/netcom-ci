@@ -79,6 +79,17 @@ Then run `echo $?` to see the exit code. It prints `0`. A wrong command line end
 
 The program prints only on standard output. A failed call writes `WARNING` and the text of the error to standard error.
 
+## Step 7: Ask for the usage
+
+Run `build/netcom_example_01_hello_c_api --help`. It prints the usage on the standard output and ends with the exit code `0`:
+
+```
+usage: netcom_example_01_hello_c_api [options]
+  --help  print this usage text and exit
+```
+
+An unknown option or argument, such as `build/netcom_example_01_hello_c_api --unknown-option`, prints its reason and the same usage on the standard error and ends with the exit code `64`.
+
 ## Try it yourself
 
 1. Break the lock step. In `runRounds()` call `sendText(requestSocket, "Hello")` twice in a row. The second call returns `-1` with `EFSM` ("Operation cannot be accomplished in current state"), standard error shows the warning `zmq_send failed with 156384763 (Operation cannot be accomplished in current state)` and the exit code is `1`.
