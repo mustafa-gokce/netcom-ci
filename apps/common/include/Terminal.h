@@ -1,0 +1,84 @@
+#ifndef NETCOM_TERMINAL_H
+#define NETCOM_TERMINAL_H
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "../include/TerminalSequence.h"
+
+namespace netcom::Terminal {
+
+class Terminal final
+{
+public:
+    /*
+     * Terminal of the program with raw keys and ANSI drawing, the one class of the library that has a source file for each platform.
+     * It reads keys without echo and without waiting, and a Windows console is switched to the virtual terminal mode.
+     * Read the keys from the maintain() of the owner of the sockets, never as an item of a poll: Windows polls sockets only.
+     */
+    Terminal();
+    ~Terminal();
+
+    // delete copy constructor and copy assignment operator
+    Terminal(const Terminal &) = delete;
+    Terminal &operator=(const Terminal &) = delete;
+
+    // delete move constructor and move assignment operator
+    Terminal(Terminal &&) = delete;
+    Terminal &operator=(Terminal &&) = delete;
+
+public:
+    /*
+     * Switch the terminal to raw keys without echo and to the ANSI mode.
+     * Get false with a warning when the standard input or the standard output is no terminal.
+     */
+    [[nodiscard]] bool open();
+
+    /*
+     * Read the next key without waiting.
+     * Get false when no key is waiting or the terminal is not open.
+     */
+    [[nodiscard]] bool readKey(TerminalSequence::KeyType &keyType, char &character);
+
+    /*
+     * Write text to the terminal at once.
+     * Get false when the text could not be written.
+     */
+    [[nodiscard]] bool write(std::string_view text);
+
+    /*
+     * Give the terminal back its modes and show the cursor.
+     */
+    void close();
+
+public:
+    /*
+     * Get whether the terminal is open.
+     */
+    [[nodiscard]] bool getOpened() const;
+
+    /*
+     * Get the size of the terminal in rows and columns.
+     * Get false when it is not known, the size is then 24 rows and 80 columns.
+     */
+    [[nodiscard]] bool getSize(size_t &rowCount, size_t &columnCount) const;
+
+private:
+    /*
+     * Read the bytes that wait on the standard input without waiting and append them to the pending bytes.
+     */
+    void receiveBytes();
+
+private:
+    bool opened; // terminal is switched to raw keys
+    std::vector<uint8_t>
+        savedModes; // modes of the terminal before the switch, written by the platform source
+    std::string pendingBytes; // received bytes that are not a decoded key yet
+};
+
+} // namespace netcom::Terminal
+
+#endif // NETCOM_TERMINAL_H
