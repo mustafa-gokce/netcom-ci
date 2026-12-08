@@ -530,7 +530,7 @@ broker accepts both. `tools/jobq_reference.py` writes the golden files of `tests
 | `0x0202` | `ACCEPTED` | broker, client | `jobId`, `queuedCount` (unsigned 64): jobs queued for the service, this one included |
 | `0x0203` | `REJECTED` | broker, client | `jobId`, `status` (10.4), `limit` (unsigned 64, `0` when the status has none) |
 | `0x0204` | `READY` | worker, broker | `protocolVersion` (unsigned 8), `workerName` (`str`, at most 32 bytes), `service` (`str`, at most 32 bytes), `credit` (unsigned 32, 1 to 64) |
-| `0x0205` | `JOB` | broker, worker | as `SUBMIT`, the header carries the `attempt` of this run |
+| `0x0205` | `JOB` | broker, worker | as `SUBMIT`, but `jobId` is the dispatch id of the broker (10.1) and the header carries the `attempt` of this run |
 | `0x0206` | `RESULT` | worker, broker, client | `jobId`, `attempt` (unsigned 32), `status`, `payload` (`bin`, inline result, empty for a chunked one), `chunkCount` (unsigned 64, `0` inline), `resultSize` (unsigned 64), `resultChecksum` (CRC32, unsigned 32) |
 | `0x0207` | `FAILED` | broker, client | `jobId`, `status`, `attemptCount` (unsigned 32), `reasonText` (`str`) |
 | `0x0208` | `DISCONNECT` | broker or worker | `status`, `reasonText` (`str`) |
@@ -539,6 +539,13 @@ broker accepts both. `tools/jobq_reference.py` writes the golden files of `tests
 | `0x020B` | `STATISTICS` | broker, monitor | `brokerName` (`str`), `pairState` (10.4), `draining` (`bool`), `counters` (array of `[name, value]` as in 3.4), `services` (array of service rows, 10.3) |
 | `0x020C` | `TRACE` | broker, monitor | `jobId`, `traceId` (unsigned 64), `event` (10.4), `service` (`str`), `workerName` (`str`, empty without one), `attempt`, `status` |
 | `0x020D` | `PEER_STATE` | broker, broker | `pairState`, `brokerName` (`str`) |
+
+Two clients may choose the same job id, so the broker names a job to its workers by a dispatch id of its own: `JOB`
+carries it, and the `jobId` of `RESULT`, `CHUNK` and `CREDIT` between broker and worker is the dispatch id. The broker
+puts the job id of the client in its place before it forwards a `RESULT` or a `CHUNK`, and the dispatch id in place of
+the job id before it forwards a `CREDIT`. The dispatch ids of a broker count up from its start time in milliseconds
+shifted left by 20 bits, so a restarted broker does not reuse an id of its previous run, and a `RESULT` with a dispatch id
+that the broker does not know is dropped and counted.
 
 `HEARTBEAT` is the generic heartbeat of section 3.1 (`0x0001`) between broker and worker in both directions, and the
 request of a client with unfinished jobs, which the broker answers with a heartbeat of the same request id.
