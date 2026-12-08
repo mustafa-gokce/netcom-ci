@@ -1,4 +1,4 @@
-"""Encode, decode and check the jobq messages with a second implementation of section 10 of docs/PROTOCOL.md.
+"""Encode, decode and check the jobq messages with a second implementation of section 11 of docs/PROTOCOL.md.
 
     python3 tools/jobq_reference.py --self-test
     python3 tools/jobq_reference.py --golden DIRECTORY
@@ -7,7 +7,7 @@
     python3 tools/jobq_reference.py --repository DIRECTORY
 
 The C++ classes of apps/jobq/include/JobqMessages.h are the production implementation, this one cross-checks them from
-a shell without a build. It is written from section 10 of docs/PROTOCOL.md and builds on the MessagePack encoder and
+a shell without a build. It is written from section 11 of docs/PROTOCOL.md and builds on the MessagePack encoder and
 decoder of tools/msgpack_reference.py, which shares no code with msgpack-c either (the msgpack package is not needed).
 The self-test checks the encoder against byte strings typed from the section, never against its own output alone.
 
@@ -55,14 +55,14 @@ UINT32 = (1 << 32) - 1
 UINT64 = (1 << 64) - 1
 INT64 = (1 << 63) - 1
 
-# message types of section 10.1
+# message types of section 11.1
 MESSAGE_TYPES = {
     'submit': 0x0201, 'accepted': 0x0202, 'rejected': 0x0203, 'ready': 0x0204, 'job': 0x0205, 'result': 0x0206,
     'failed': 0x0207, 'disconnect': 0x0208, 'chunk': 0x0209, 'credit': 0x020A, 'statistics': 0x020B,
     'trace': 0x020C, 'peer_state': 0x020D, 'dead_letters': 0x0000,
 }
 
-# numbers of section 10.4, the highest known number of every column
+# numbers of section 11.4, the highest known number of every column
 HIGHEST_STATUS = 16
 HIGHEST_PAIR_STATE = 4
 HIGHEST_EVENT = 10
@@ -175,7 +175,7 @@ def read_text(value, maximum, minimum=0):
 
 
 def read_number(value, highest, none_allowed=False):
-    """Return a number of a column of section 10.4: 1 to the highest, and 0 only when a step has no outcome."""
+    """Return a number of a column of section 11.4: 1 to the highest, and 0 only when a step has no outcome."""
     number = read_integer(value, UINT8)
     if not (1 <= number <= highest or (none_allowed and number == 0)):
         raise Malformed('number %d is not in the table' % number)
@@ -200,7 +200,7 @@ def read_timestamp(value):
 
 
 def read_header(value, attempt_read):
-    """Return the header of a job as a dict, with the defaults of section 10.2 for the keys that are missing."""
+    """Return the header of a job as a dict, with the defaults of section 11.2 for the keys that are missing."""
     if not isinstance(value, (dict, mp.Map)):
         raise Malformed('header must be a map')
     pairs = mp.as_pairs(value)
@@ -425,7 +425,7 @@ def get_golden_entries():
 
 
 def get_invalid_entries():
-    """Return the golden files of the refusals: each breaks one rule of section 10 and nothing else."""
+    """Return the golden files of the refusals: each breaks one rule of section 11 and nothing else."""
     entries = {}
 
     def submit(rule, header, message='submit'):
@@ -508,7 +508,7 @@ def write_golden(directory):
 
 
 def get_spec_vectors():
-    """Return bytes typed from section 10 with the message and the fields that they must decode to."""
+    """Return bytes typed from section 11 with the message and the fields that they must decode to."""
     return [
         # ACCEPTED: jobId 42, queuedCount 300
         ('accepted', bytes.fromhex('92 2a cd 01 2c'), {'jobId': 42, 'queuedCount': 300}),
@@ -535,7 +535,7 @@ def get_spec_vectors():
 
 
 def get_encoded_vectors():
-    """Return bytes that the encoder must write, typed from section 10: the smallest format of every integer."""
+    """Return bytes that the encoder must write, typed from section 11: the smallest format of every integer."""
     return [
         ('accepted', {'jobId': 42, 'queuedCount': 300}, bytes.fromhex('92 2a cd 01 2c')),
         ('accepted', {'jobId': UINT64, 'queuedCount': 0}, bytes.fromhex('92 cf ff ff ff ff ff ff ff ff 00')),
@@ -641,7 +641,7 @@ def check_files(failures):
 
 
 def self_test():
-    """Check the encoder and the decoder against section 10, return the exit code."""
+    """Check the encoder and the decoder against section 11, return the exit code."""
     failures = []
     check_vectors(failures)
     check_golden(failures)
