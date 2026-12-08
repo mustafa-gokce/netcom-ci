@@ -213,6 +213,9 @@ private:
     bool fatal;                                   // a fatal event happened
     std::chrono::milliseconds peerSeenTime;       // steady time of the last peer state
     std::chrono::milliseconds lastPublishTime;    // steady time of the last own state
+    std::chrono::milliseconds startTime;          // steady time at which the broker started
+    bool peerHeard;                               // a peer state arrived
+    bool published;                               // the current state was published
 };
 
 } // namespace netcom::BrokerPair
