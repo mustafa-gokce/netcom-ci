@@ -458,3 +458,57 @@ Audit records are published on the topic `audit/<shardName>`, `AUDIT_HEAD` on th
   signed with the session key of the key directory, which every shard and the clearing service share. Holds,
   credits, settlements and reversals need the clearing role, audit ranges the auditor role (section 7 of
   `docs/SECURITY.md`).
+
+### 10.4 Decoding rules and measured sizes
+
+The decoder of `apps/ledger/src/LedgerMessages.cpp` answers `MALFORMED_PAYLOAD` for: a body that is not an array of at
+least the fields of its row, a field of another type (a float where an integer or money stands, an integer where a
+string stands), an extension of another type than 1 or of another size than 11 bytes, money with a letter that is not an
+uppercase ASCII letter or a code outside the currency table, a `key` that is not exactly 16 bytes, a hash that is not
+exactly 32 bytes, a `holdKey` that is neither empty nor 16 bytes, a `token` above 512 bytes, a `userName` or an
+`ownerName` above 32 bytes, a `password` above 128 bytes, a `status` of 0 or above 24, an `entryKind` of 0 or above 8,
+an integer above its range (`maximumLineCount` is a `uint32`, a sequence a `uint64`), more than 100 statement lines,
+more than 64 audit records, a posting that is not an array of an account and an `int64`, and an audit entry whose
+`currencyCode` differs from the code of its `amount`. A body followed by more bytes is `TRAILING_BYTES`, a body that
+ends inside an object `TRUNCATED`, a count or size above a limit of the build `LIMIT_EXCEEDED`. The rules that need the
+state of the ledger are not the decoder's: an account name that breaks the naming rule, an amount of zero or below, a
+transfer to the same account, a `maximumLineCount` of 0 or above the page size and an audit range of any size decode,
+and the worker answers them with `INVALID_ACCOUNT_NAME`, `INVALID_AMOUNT`, `SAME_ACCOUNT` and a shortened page (a status
+instead of an `ERROR_RESPONSE`). A field that a newer writer appended behind the last field of a row, of a statement
+line, of a posting or of an audit record is ignored; the message keeps the bytes it was received with.
+
+The idempotency fingerprint of section 10.3 hashes `getContentBytes()`: the array of the request without its `token`
+(4 fields for a transfer), so a refreshed token keeps the fingerprint and a changed amount, name or key does not.
+
+The measured sizes of the bodies of the golden files in the default build, in bytes, without the envelope (the
+envelope of `transfer_request_envelope.msgpack` adds 17 bytes for request id 7: array header, version, message type,
+request id, sent time and the `bin 8` header of the body). `money` is 14 bytes (`c7 0b 01` and 11 bytes), a 48-byte
+token 50 bytes, a `key` 18 bytes, a timestamp with milliseconds 10 bytes.
+
+| Message | Body bytes | Contents of the golden file |
+|---------|-----------:|-----------------------------|
+| `LOGIN_REQUEST` | 36 | `alice`, a 28-byte password |
+| `LOGIN_RESPONSE` | 58 | `ACCEPTED`, a 48-byte token, the expiry time (10 for a refusal) |
+| `OPEN_ACCOUNT_REQUEST` | 94 | key, `alice-main`, 100.00 EUR, token |
+| `DEPOSIT_REQUEST` | 94 | key, `alice-main`, 50.00 EUR, token |
+| `WITHDRAW_REQUEST` | 94 | key, `alice-main`, 1500 JPY, token |
+| `TRANSFER_REQUEST` | 103 | key, `alice-main`, `bob-main`, 25.00 EUR, token (envelope 120) |
+| `ENTRY_RESPONSE` | 17 | `ACCEPTED`, entry id 42, balance 75.00 EUR (the refusal also 17) |
+| `BALANCE_REQUEST` | 62 | `alice-main`, token |
+| `BALANCE_RESPONSE` | 30 | `ACCEPTED`, balance, held amount |
+| `STATEMENT_REQUEST` | 64 | `alice-main`, after entry 0, 100 lines, token |
+| `STATEMENT_RESPONSE` | 82 | `ACCEPTED`, 2 lines of 37 and 41 bytes, `more` (4 for an empty page) |
+| `HOLD_REQUEST` | 68 | request key, hold key, `alice-main`, 25.00 EUR, `alice` |
+| `CREDIT_REQUEST` | 60 | request key, hold key, `bob-main`, 25.00 EUR |
+| `SETTLE_REQUEST` | 37 | request key, hold key |
+| `REVERSE_REQUEST` | 37 | request key, hold key |
+| `AUDIT_RANGE_REQUEST` | 3 | first sequence 1, last sequence 64 (11 for 0 to 2^64-1) |
+| `AUDIT_RECORD` | 147 | the 110 bytes of a transfer entry, a 32-byte hash |
+| `AUDIT_HEAD` | 44 | `shard-0`, sequence 2, a 32-byte hash |
+| `AUDIT_RANGE_RESPONSE` | 308 | `ACCEPTED`, 2 records of 157 and 147 bytes, head sequence 2 |
+| audit entry | 110 | a transfer with 2 postings (120 for an open entry with owner, 98 for a hold) |
+
+A statement line is 37 to 41 bytes (entry ids below 128, amounts of two or three digits, a timestamp with milliseconds),
+so a full page of 16 lines is 662 bytes and fits the small-limit build (message 1024, array 16, binary 768, depth 4),
+and the default page of 100 lines is about 4.1 kB. A page of audit records is the size of its entries: with 64 records of
+about 150 bytes it is above 9 kB, the server shortens it until it fits the message size of the build.
