@@ -20,11 +20,14 @@ SOURCE_DIRECTORY="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 readonly SOURCE_DIRECTORY
 BUILD_DIRECTORY="${BUILD_DIRECTORY:-${SOURCE_DIRECTORY}/build-draft-api}"
 
+readonly JOBS="${JOBS:-${CMAKE_BUILD_PARALLEL_LEVEL:-$(nproc)}}"
+
 # print the usage text
 print_usage() {
     echo "usage: tools/run_draft_api_test.sh [--build-dir DIR]"
     echo "  --build-dir DIR  build directory (default ${BUILD_DIRECTORY})"
     echo "  CC and CXX select the compilers as CMake reads them"
+    echo "  JOBS sets the build jobs (default ${JOBS}: CMAKE_BUILD_PARALLEL_LEVEL, else the processor count)"
 }
 
 # parse the arguments
@@ -41,7 +44,7 @@ readonly BUILD_DIRECTORY
 NETCOM_TEST_DRAFT_API=ON cmake -S "${SOURCE_DIRECTORY}" -B "${BUILD_DIRECTORY}" -DCMAKE_BUILD_TYPE=Debug
 
 # build the project
-cmake --build "${BUILD_DIRECTORY}" --parallel
+cmake --build "${BUILD_DIRECTORY}" --parallel "${JOBS}"
 
 # run every test in declaration order
 "${BUILD_DIRECTORY}/netcom_test" --order decl --reporter console
