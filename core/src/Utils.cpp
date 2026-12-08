@@ -1,6 +1,7 @@
 #include "../include/Utils.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cerrno>
 #include <chrono>
 #include <csignal>
@@ -16,9 +17,10 @@ namespace netcom::Utils {
 namespace {
 
 /*
- * Running flag that the stop handlers clear.
+ * Running flag that the stop handlers clear and the threads read, lock-free so that a signal handler may write it.
  */
-volatile std::sig_atomic_t runningFlag = 1;
+std::atomic<bool> runningFlag(true);
+static_assert(std::atomic<bool>::is_always_lock_free, "the running flag must be lock-free");
 
 /*
  * Lock that keeps the lines of different threads apart.
@@ -31,7 +33,7 @@ std::mutex outputLock;
 void handleStopSignal([[maybe_unused]] const int signalNumber)
 {
     // clear the running flag
-    runningFlag = 0;
+    runningFlag = false;
 }
 
 /*
@@ -160,13 +162,13 @@ void installStopHandlers()
 bool getRunning()
 {
     // expose whether no stop has been asked for
-    return runningFlag != 0;
+    return runningFlag;
 }
 
 void setRunning(const bool running)
 {
     // set the running flag
-    runningFlag = running ? 1 : 0;
+    runningFlag = running;
 }
 
 bool parseUint16(const std::string_view text, uint16_t &value)
