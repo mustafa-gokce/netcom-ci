@@ -328,7 +328,12 @@ R-255, R-256 and R-257 are checked by reading, R-258, R-259 and R-260 by `check_
   logic; every block opens with one lowercase `#` phrase; commands are lower case; source and link lists put one item
   per line (R-191 to R-194). Build values are UPPER_SNAKE `set()` lines and reach the code only through the
   `${PROJECT_NAME}_settings` interface target (R-195 to R-198). Every `target_link_libraries` call uses one keyword,
-  `PRIVATE` (R-253). Dependencies are git submodules in `dep/` and are never changed (R-207, R-208).
+  `PRIVATE`, or `INTERFACE` on an interface target; the wrapper targets of the dependencies and the thread library hang
+  on `${PROJECT_NAME}_settings`, the five module libraries on `${PROJECT_NAME}_modules`, so a target lists only its own
+  libraries (R-253). A block that repeats for several targets is one helper function called one line per target
+  (`add_wrapper_target`, `add_example`, `add_program`, `add_fuzzer`), and the aliases, export names and installs of the
+  libraries are one `foreach` (R-213); the source lists of the libraries stay inline and the test list one file per line
+  (R-202, R-205). Dependencies are git submodules in `dep/` and are never changed (R-207, R-208).
 - A shell script starts with `#!/bin/bash`, a framed `#` block and a `# usage:` line; every helper has `--help`,
   overridable defaults and a PowerShell twin where Windows needs one (R-216 to R-220).
 - Documents describe the intended behaviour and state results as measured numbers with units and sample sizes (R-230 to
