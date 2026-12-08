@@ -91,6 +91,7 @@ RoomServer::RoomServer(Context::Context &context,
     , tokenAuthority(nullptr)
     , heartbeatTracker(ArenaSettings::SESSION_TIMEOUT_MSEC)
     , sessions()
+    , peerSessions()
     , seatSessions()
     , rateLimiters()
     , usedTicketNonces()
@@ -187,7 +188,6 @@ bool RoomServer::openSockets(Reactor::Reactor &reactor)
     // the command channel is CURVE with the key of the room node, or NULL that carries session ids in clear
     SocketOptions::SocketOptions commandOptions;
     commandOptions.routerMandatory = true;
-    commandOptions.routerHandover = true;
     CurveKeyPair::CurveKeyPair curveKeyPair;
     if (!this->roomNodeConfiguration.keyDirectory.empty()) {
         const KeyStore::KeyStore keyStore(this->roomNodeConfiguration.keyDirectory);
@@ -397,13 +397,8 @@ void RoomServer::onReceivedMessage(const size_t socketIndex, std::vector<zmq::me
         return;
     }
 
-    // the routing id is the session id, a peer without one of its own gets an error
-    const std::string sessionId(static_cast<const char *>(frames.at(0).data()), frames.at(0).size());
-    if (sessionId.size() != ArenaSettings::SESSION_ID_SIZE) {
-        this->addCount(&RoomServerStatistics::malformedCount);
-        this->sendErrorResponse(sessionId, Definitions::MessageStatusType::MALFORMED_PAYLOAD, 0);
-        return;
-    }
+    // the routing id that libzmq gave names the connection, the join names the session
+    const std::string routingId(static_cast<const char *>(frames.at(0).data()), frames.at(0).size());
 
     // envelope must decode
     Envelope::Envelope envelope;
@@ -413,10 +408,10 @@ void RoomServer::onReceivedMessage(const size_t socketIndex, std::vector<zmq::me
                                  envelope);
     if (messageStatusType != Definitions::MessageStatusType::DECODED) {
         this->addCount(&RoomServerStatistics::malformedCount);
-        this->sendErrorResponse(sessionId, messageStatusType, 0);
+        this->sendErrorResponse(routingId, messageStatusType, 0);
         return;
     }
-    this->handlePlayerMessage(sessionId, envelope);
+    this->handlePlayerMessage(routingId, envelope);
 }
 
 void RoomServer::maintain(const std::chrono::milliseconds currentTime)
@@ -493,13 +488,15 @@ void RoomServer::maintain(const std::chrono::milliseconds currentTime)
     }
 }
 
-void RoomServer::handlePlayerMessage(const std::string &sessionId,
+void RoomServer::handlePlayerMessage(const std::string &routingId,
                                      const Envelope::Envelope &envelope)
 {
-    // a known session is alive and limited in its rate
+    // the connection of a known session is alive and limited in its rate
     const std::chrono::milliseconds currentTime = this->getClock().getTime();
-    const std::map<std::string, Session>::iterator sessionIterator = this->sessions.find(sessionId);
-    const bool known = sessionIterator != this->sessions.end();
+    const std::map<std::string, std::string>::const_iterator peerIterator = this->peerSessions.find(
+        routingId);
+    const bool known = peerIterator != this->peerSessions.cend();
+    const std::string sessionId = known ? peerIterator->second : std::string();
     if (known) {
         this->heartbeatTracker.setSeen(sessionId, currentTime);
         if (!this->rateLimiters.at(sessionId)->getAllowed(currentTime)) {
@@ -511,11 +508,11 @@ void RoomServer::handlePlayerMessage(const std::string &sessionId,
 
     // a lost session that sends anything else is back once the simulation knows it
     if (known
-        && sessionIterator->second.sessionStateType == ArenaDefinitions::SessionStateType::LOST
+        && this->sessions.at(sessionId).sessionStateType == ArenaDefinitions::SessionStateType::LOST
         && messageType
                != ArenaDefinitions::fromArenaMessageType(
                    ArenaDefinitions::ArenaMessageType::JOIN_REQUEST)) {
-        Session &session = sessionIterator->second;
+        Session &session = this->sessions.at(sessionId);
         if (session.entityId == 0) {
             session.sessionStateType = ArenaDefinitions::SessionStateType::JOINING;
         } else if (this->sendCommand(ArenaDefinitions::SimulationCommandType::RESUME,
@@ -535,30 +532,31 @@ void RoomServer::handlePlayerMessage(const std::string &sessionId,
     // act on the message
     switch (ArenaDefinitions::toArenaMessageType(messageType)) {
     case ArenaDefinitions::ArenaMessageType::JOIN_REQUEST: {
-        this->handleJoin(sessionId, envelope);
+        this->handleJoin(routingId, envelope);
         break;
     }
     case ArenaDefinitions::ArenaMessageType::INPUT:
     case ArenaDefinitions::ArenaMessageType::NACK: {
-        // a session that the node does not know has to join again
+        // a connection without a session has to join again
         if (!known) {
-            this->sendToSession(sessionId,
-                                ArenaDefinitions::fromArenaMessageType(
-                                    ArenaDefinitions::ArenaMessageType::KICK),
-                                0,
-                                ArenaMessages::KickMessage(ArenaDefinitions::KickReasonType::EXPIRED,
-                                                           "the session is unknown, join again")
-                                    .getBytes());
+            this->sendToPeer(routingId,
+                             ArenaDefinitions::fromArenaMessageType(
+                                 ArenaDefinitions::ArenaMessageType::KICK),
+                             0,
+                             ArenaMessages::KickMessage(ArenaDefinitions::KickReasonType::EXPIRED,
+                                                        "the session is unknown, join again")
+                                 .getBytes());
             break;
         }
-        this->forwardToSimulation(sessionIterator->second, envelope);
+        this->forwardToSimulation(this->sessions.at(sessionId), envelope);
         break;
     }
     case ArenaDefinitions::ArenaMessageType::LEAVE: {
         // the seat is free at once
         if (known) {
-            if (sessionIterator->second.entityId != 0) {
-                this->sendLeave(sessionIterator->second.roomId, sessionIterator->second.entityId);
+            const Session &session = this->sessions.at(sessionId);
+            if (session.entityId != 0) {
+                this->sendLeave(session.roomId, session.entityId);
             }
             this->removeSession(sessionId);
         }
@@ -568,7 +566,7 @@ void RoomServer::handlePlayerMessage(const std::string &sessionId,
     default: {
         // unknown types are answered, never ignored
         this->addCount(&RoomServerStatistics::unsupportedCount);
-        this->sendErrorResponse(sessionId,
+        this->sendErrorResponse(routingId,
                                 Definitions::MessageStatusType::UNSUPPORTED_MESSAGE_TYPE,
                                 envelope.getRequestId());
         break;
@@ -576,14 +574,14 @@ void RoomServer::handlePlayerMessage(const std::string &sessionId,
     }
 }
 
-void RoomServer::handleJoin(const std::string &sessionId, const Envelope::Envelope &envelope)
+void RoomServer::handleJoin(const std::string &routingId, const Envelope::Envelope &envelope)
 {
-    // request must be valid
+    // request must be valid, a session id of another size is malformed
     const ArenaMessages::JoinRequest joinRequest(envelope.getBody().data(),
                                                  envelope.getBody().size());
     if (!joinRequest.getValid()) {
         this->addCount(&RoomServerStatistics::malformedCount);
-        this->sendErrorResponse(sessionId,
+        this->sendErrorResponse(routingId,
                                 Definitions::MessageStatusType::MALFORMED_PAYLOAD,
                                 envelope.getRequestId());
         return;
@@ -592,7 +590,7 @@ void RoomServer::handleJoin(const std::string &sessionId, const Envelope::Envelo
     // version must be served
     if (joinRequest.getVersion() < ArenaDefinitions::MINIMUM_ARENA_PROTOCOL_VERSION
         || joinRequest.getVersion() > ArenaDefinitions::ARENA_PROTOCOL_VERSION) {
-        this->sendJoinRefusal(sessionId,
+        this->sendJoinRefusal(routingId,
                               envelope.getRequestId(),
                               ArenaDefinitions::ArenaStatusType::UNSUPPORTED_VERSION);
         return;
@@ -601,7 +599,7 @@ void RoomServer::handleJoin(const std::string &sessionId, const Envelope::Envelo
     // name must be valid
     const std::string name = joinRequest.getName();
     if (!ArenaMessages::getNameValid(name)) {
-        this->sendJoinRefusal(sessionId,
+        this->sendJoinRefusal(routingId,
                               envelope.getRequestId(),
                               ArenaDefinitions::ArenaStatusType::NAME_INVALID);
         return;
@@ -613,21 +611,33 @@ void RoomServer::handleJoin(const std::string &sessionId, const Envelope::Envelo
         = this->bannedNames.find(name);
     if (banIterator != this->bannedNames.end() && banIterator->second > currentTime) {
         this->addCount(&RoomServerStatistics::bannedJoinCount);
-        this->sendJoinRefusal(sessionId,
+        this->sendJoinRefusal(routingId,
                               envelope.getRequestId(),
                               ArenaDefinitions::ArenaStatusType::BANNED);
         return;
     }
 
-    // a known session resumes in its seat under its own name, no new ticket is needed
+    // a known session that joins over another connection is alive and limited in its rate there too
+    const std::string sessionId(joinRequest.getSessionId().cbegin(),
+                                joinRequest.getSessionId().cend());
     const std::map<std::string, Session>::iterator sessionIterator = this->sessions.find(sessionId);
     if (sessionIterator != this->sessions.end()) {
+        if (sessionIterator->second.routingId != routingId) {
+            this->heartbeatTracker.setSeen(sessionId, currentTime);
+            if (!this->rateLimiters.at(sessionId)->getAllowed(currentTime)) {
+                this->setRateLimited(sessionId, currentTime);
+                return;
+            }
+        }
+
+        // the session resumes in its seat under its own name and moves to this connection, no new ticket is needed
         if (sessionIterator->second.name != name) {
-            this->sendJoinRefusal(sessionId,
+            this->sendJoinRefusal(routingId,
                                   envelope.getRequestId(),
                                   ArenaDefinitions::ArenaStatusType::NAME_INVALID);
             return;
         }
+        this->setSessionPeer(sessionId, routingId);
         this->resumeSession(sessionId, envelope);
         return;
     }
@@ -637,14 +647,14 @@ void RoomServer::handleJoin(const std::string &sessionId, const Envelope::Envelo
     const ArenaDefinitions::ArenaStatusType ticketStatusType
         = this->getTicketStatus(joinRequest.getTicket(), joinRequest.getRoomId(), name, token);
     if (ticketStatusType != ArenaDefinitions::ArenaStatusType::ACCEPTED) {
-        this->sendJoinRefusal(sessionId, envelope.getRequestId(), ticketStatusType);
+        this->sendJoinRefusal(routingId, envelope.getRequestId(), ticketStatusType);
         return;
     }
 
     // node must have a session and a pending join left
     if (this->sessions.size() >= ArenaSettings::MAXIMUM_SESSION_COUNT
         || this->pendingJoins.size() >= ArenaSettings::MAXIMUM_SESSION_COUNT) {
-        this->sendJoinRefusal(sessionId,
+        this->sendJoinRefusal(routingId,
                               envelope.getRequestId(),
                               ArenaDefinitions::ArenaStatusType::NODE_FULL);
         return;
@@ -655,9 +665,10 @@ void RoomServer::handleJoin(const std::string &sessionId, const Envelope::Envelo
         this->usedTicketNonces[token.nonce] = token.expiryTime;
     }
 
-    // open the session and hand the join to the simulation
+    // open the session on the connection of the join and hand the join to the simulation
     Session session;
     session.sessionId = sessionId;
+    session.routingId.clear();
     session.name = name;
     session.roomId = joinRequest.getRoomId();
     session.entityId = 0;
@@ -672,6 +683,7 @@ void RoomServer::handleJoin(const std::string &sessionId, const Envelope::Envelo
         new RateLimiter::RateLimiter(ArenaSettings::INPUT_BURST_COUNT,
                                      ArenaSettings::INPUT_REFILL_PERIOD_MSEC));
     this->heartbeatTracker.setSeen(sessionId, currentTime);
+    this->setSessionPeer(sessionId, routingId);
     this->setSessionCount();
     this->sendJoinCommand(sessionId, name, joinRequest.getRoomId(), token.nonce);
 }
@@ -815,6 +827,27 @@ void RoomServer::sendToSession(const std::string &sessionId,
                                const uint64_t requestId,
                                const std::vector<uint8_t> &body)
 {
+    // session must be known, its latest join tells the connection
+    const std::map<std::string, Session>::const_iterator sessionIterator = this->sessions.find(
+        sessionId);
+    if (sessionIterator == this->sessions.cend()) {
+        this->addCount(&RoomServerStatistics::unroutableCount);
+        return;
+    }
+    this->sendToPeer(sessionIterator->second.routingId, messageType, requestId, body);
+}
+
+void RoomServer::sendToPeer(const std::string &routingId,
+                            const uint16_t messageType,
+                            const uint64_t requestId,
+                            const std::vector<uint8_t> &body)
+{
+    // a session without a connection can not be reached
+    if (routingId.empty()) {
+        this->addCount(&RoomServerStatistics::unroutableCount);
+        return;
+    }
+
     // message must be built
     const Envelope::Envelope envelope(messageType, requestId, this->getClock().getWallTime(), body);
     if (!envelope.getValid()) {
@@ -823,7 +856,7 @@ void RoomServer::sendToSession(const std::string &sessionId,
 
     // send the routing id and the envelope without blocking the node
     std::vector<zmq::message_t> frames;
-    frames.emplace_back(sessionId.data(), sessionId.size());
+    frames.emplace_back(routingId.data(), routingId.size());
     frames.emplace_back(envelope.getBytes().data(), envelope.getBytes().size());
     const Definitions::SocketStatusType socketStatusType = this->commandSocket.send(frames, true);
 
@@ -865,12 +898,12 @@ void RoomServer::kickSession(const std::string &sessionId,
         this->addCount(&RoomServerStatistics::kickCount);
     }
 
-    // tell the player once the node counts the kick
-    this->sendToSession(sessionId,
-                        ArenaDefinitions::fromArenaMessageType(
-                            ArenaDefinitions::ArenaMessageType::KICK),
-                        0,
-                        ArenaMessages::KickMessage(kickReasonType, text).getBytes());
+    // tell the player on the connection of its latest join once the node counts the kick
+    this->sendToPeer(session.routingId,
+                     ArenaDefinitions::fromArenaMessageType(
+                         ArenaDefinitions::ArenaMessageType::KICK),
+                     0,
+                     ArenaMessages::KickMessage(kickReasonType, text).getBytes());
 
     // notify the user without the session id
     const std::string kickedMessage = "Kicked a player from room " + std::to_string(session.roomId)
@@ -960,7 +993,7 @@ void RoomServer::sendNodeReport()
     this->reportFailing = true;
 }
 
-void RoomServer::sendJoinRefusal(const std::string &sessionId,
+void RoomServer::sendJoinRefusal(const std::string &routingId,
                                  const uint64_t requestId,
                                  const ArenaDefinitions::ArenaStatusType arenaStatusType)
 {
@@ -970,23 +1003,23 @@ void RoomServer::sendJoinRefusal(const std::string &sessionId,
     joinResult.tickPeriod = this->roomNodeConfiguration.tickPeriod;
     const ArenaMessages::JoinResponse joinResponse(joinResult);
     this->addCount(&RoomServerStatistics::refusedJoinCount);
-    this->sendToSession(sessionId,
-                        ArenaDefinitions::fromArenaMessageType(
-                            ArenaDefinitions::ArenaMessageType::JOIN_RESPONSE),
-                        requestId,
-                        joinResponse.getBytes());
+    this->sendToPeer(routingId,
+                     ArenaDefinitions::fromArenaMessageType(
+                         ArenaDefinitions::ArenaMessageType::JOIN_RESPONSE),
+                     requestId,
+                     joinResponse.getBytes());
 }
 
-void RoomServer::sendErrorResponse(const std::string &sessionId,
+void RoomServer::sendErrorResponse(const std::string &routingId,
                                    const Definitions::MessageStatusType messageStatusType,
                                    const uint64_t requestId)
 {
     // answer with the reason and the request id of the refused message
     const ControlMessages::ErrorResponse errorResponse(messageStatusType, requestId);
-    this->sendToSession(sessionId,
-                        Definitions::fromMessageType(Definitions::MessageType::ERROR_RESPONSE),
-                        requestId,
-                        errorResponse.getBytes());
+    this->sendToPeer(routingId,
+                     Definitions::fromMessageType(Definitions::MessageType::ERROR_RESPONSE),
+                     requestId,
+                     errorResponse.getBytes());
 }
 
 bool RoomServer::sendCommand(const ArenaDefinitions::SimulationCommandType simulationCommandType,
@@ -1050,7 +1083,10 @@ void RoomServer::removeSession(const std::string &sessionId)
         return;
     }
 
-    // forget the seat, the heartbeat and the rate limit, a pending join is answered into the void
+    // forget the connection, the seat, the heartbeat and the rate limit, a pending join is answered into the void
+    if (!sessionIterator->second.routingId.empty()) {
+        this->peerSessions.erase(sessionIterator->second.routingId);
+    }
     if (sessionIterator->second.entityId != 0) {
         this->seatSessions.erase(
             getSeatKey(sessionIterator->second.roomId, sessionIterator->second.entityId));
@@ -1059,6 +1095,32 @@ void RoomServer::removeSession(const std::string &sessionId)
     this->rateLimiters.erase(sessionId);
     this->heartbeatTracker.removePeer(sessionId);
     this->setSessionCount();
+}
+
+void RoomServer::setSessionPeer(const std::string &sessionId, const std::string &routingId)
+{
+    // session must not have the connection already
+    Session &session = this->sessions.at(sessionId);
+    if (session.routingId == routingId) {
+        return;
+    }
+
+    // the old connection of the session is forgotten, a message on it finds no session any more
+    if (!session.routingId.empty()) {
+        this->peerSessions.erase(session.routingId);
+        this->addCount(&RoomServerStatistics::movedSessionCount);
+    }
+
+    // another session of the connection loses it, its heartbeats find it lost
+    const std::map<std::string, std::string>::iterator peerIterator = this->peerSessions.find(
+        routingId);
+    if (peerIterator != this->peerSessions.end()) {
+        this->sessions.at(peerIterator->second).routingId.clear();
+    }
+
+    // the connection speaks for this session from now on
+    this->peerSessions[routingId] = sessionId;
+    session.routingId = routingId;
 }
 
 void RoomServer::sendJoinCommand(const std::string &sessionId,
@@ -1086,8 +1148,9 @@ void RoomServer::sendJoinCommand(const std::string &sessionId,
         this->usedTicketNonces.erase(nonce);
     }
     const uint64_t joinRequestId = session.joinRequestId;
+    const std::string routingId = session.routingId;
     this->removeSession(sessionId);
-    this->sendJoinRefusal(sessionId, joinRequestId, ArenaDefinitions::ArenaStatusType::NODE_FULL);
+    this->sendJoinRefusal(routingId, joinRequestId, ArenaDefinitions::ArenaStatusType::NODE_FULL);
 }
 
 void RoomServer::resumeSession(const std::string &sessionId, const Envelope::Envelope &envelope)
@@ -1180,8 +1243,9 @@ void RoomServer::handleJoined(const zmq::message_t &frame)
             this->usedTicketNonces.erase(pendingJoin.nonce);
         }
         const uint64_t joinRequestId = session.joinRequestId;
+        const std::string routingId = session.routingId;
         this->removeSession(pendingJoin.sessionId);
-        this->sendJoinRefusal(pendingJoin.sessionId, joinRequestId, joinResult.arenaStatusType);
+        this->sendJoinRefusal(routingId, joinRequestId, joinResult.arenaStatusType);
         return;
     }
 
@@ -1298,8 +1362,9 @@ void RoomServer::removeStalledJoins(const std::chrono::milliseconds currentTime)
                           this->usedTicketNonces.erase(pendingJoin.nonce);
                       }
                       const uint64_t joinRequestId = sessionIterator->second.joinRequestId;
+                      const std::string routingId = sessionIterator->second.routingId;
                       this->removeSession(pendingJoin.sessionId);
-                      this->sendJoinRefusal(pendingJoin.sessionId,
+                      this->sendJoinRefusal(routingId,
                                             joinRequestId,
                                             ArenaDefinitions::ArenaStatusType::NODE_FULL);
 
@@ -1367,7 +1432,7 @@ void RoomServer::forwardToSimulation(Session &session, const Envelope::Envelope 
                                                      envelope.getBody().size());
         if (!nackMessage.getValid()) {
             this->addCount(&RoomServerStatistics::malformedCount);
-            this->sendErrorResponse(session.sessionId,
+            this->sendErrorResponse(session.routingId,
                                     Definitions::MessageStatusType::MALFORMED_PAYLOAD,
                                     envelope.getRequestId());
             return;
@@ -1386,7 +1451,7 @@ void RoomServer::forwardToSimulation(Session &session, const Envelope::Envelope 
                                                    envelope.getBody().size());
     if (!inputMessage.getValid()) {
         this->addCount(&RoomServerStatistics::malformedCount);
-        this->sendErrorResponse(session.sessionId,
+        this->sendErrorResponse(session.routingId,
                                 Definitions::MessageStatusType::MALFORMED_PAYLOAD,
                                 envelope.getRequestId());
         return;

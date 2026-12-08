@@ -32,11 +32,13 @@
 namespace netcom::RoomServer {
 
 /*
- * Session of a player, keyed by the routing id that its DEALER chose.
+ * Session of a player, keyed by the session id that its join carries.
  */
 struct Session
 {
-    std::string sessionId; // routing id of the player DEALER, never logged or published
+    std::string sessionId; // session id of the join, never logged or published
+    std::string
+        routingId; // routing id that libzmq gave the connection of the latest join, empty without one
     std::string name;      // name of the player
     uint32_t roomId = 0;   // room of the seat
     uint16_t entityId = 0; // entity of the seat, zero while joining
@@ -69,7 +71,8 @@ struct RoomServerStatistics
 {
     uint64_t sessionCount = 0;        // sessions of every state but LEFT
     uint64_t acceptedJoinCount = 0;   // joins that got a seat
-    uint64_t resumedJoinCount = 0;    // lost sessions that came back, by handover or by a new join
+    uint64_t resumedJoinCount = 0;    // lost sessions that came back, by a message or by a new join
+    uint64_t movedSessionCount = 0;   // sessions that a join moved to a new connection
     uint64_t refusedJoinCount = 0;    // joins refused for any reason
     uint64_t refusedTicketCount = 0;  // joins with a missing, forged, expired or foreign ticket
     uint64_t reusedTicketCount = 0;   // joins with a ticket that was used before
@@ -93,8 +96,10 @@ class RoomServer final : public GenericWorker::GenericWorker
 public:
     /*
      * Network thread of a room node: the command ROUTER of the player sessions and the DEALER to the lobby (added in L099).
-     * A player DEALER sets its routing id to its session id, 16 random bytes, and the ROUTER runs with router_handover.
-     * A reconnect with the same session id takes the routing id over, the session resumes in its seat.
+     * The ROUTER keeps the routing ids of libzmq, a join carries the session id, 16 random bytes that the player chose.
+     * A join of a known session id moves the session to its connection, the session resumes in its seat.
+     * The old connection of a moved session is forgotten and speaks for no session any more.
+     * NOTE: The node never sets router_handover, libzmq 4.3.5 aborts when a takeover meets a full pipe.
      * The session id is the only secret of the session, it is never published, logged or sent to another session.
      * A session falls silent after SESSION_TIMEOUT_MSEC without input or heartbeat, its seat waits SESSION_EXPIRY_MSEC.
      * ZMTP heartbeats close dead connections only, a ROUTER does not tell its owner, the application heartbeats do.
@@ -168,14 +173,14 @@ protected:
 
 private:
     /*
-     * Handle one envelope of a player session.
+     * Handle one envelope of a player connection, a join names its session and every other message the connection.
      */
-    void handlePlayerMessage(const std::string &sessionId, const Envelope::Envelope &envelope);
+    void handlePlayerMessage(const std::string &routingId, const Envelope::Envelope &envelope);
 
     /*
      * Check a join and hand it to the simulation, or answer it at once with a refusal or a resume.
      */
-    void handleJoin(const std::string &sessionId, const Envelope::Envelope &envelope);
+    void handleJoin(const std::string &routingId, const Envelope::Envelope &envelope);
 
     /*
      * Check a ticket for the node and the room, get the status of the check and the token of the ticket.
@@ -193,12 +198,20 @@ private:
     void handleSimulationCommand(std::vector<zmq::message_t> &frames);
 
     /*
-     * Send an envelope to a session, count the session as gone when its connection is.
+     * Send an envelope to the connection of a session, count the session as gone when it has none.
      */
     void sendToSession(const std::string &sessionId,
                        uint16_t messageType,
                        uint64_t requestId,
                        const std::vector<uint8_t> &body);
+
+    /*
+     * Send an envelope to a connection, count the connection as gone when it is.
+     */
+    void sendToPeer(const std::string &routingId,
+                    uint16_t messageType,
+                    uint64_t requestId,
+                    const std::vector<uint8_t> &body);
 
     /*
      * Send a KICK to a session, free its seat and ban its name for a cheating reason.
@@ -213,16 +226,16 @@ private:
     void sendNodeReport();
 
     /*
-     * Answer a join with a refusal.
+     * Answer a join on its connection with a refusal.
      */
-    void sendJoinRefusal(const std::string &sessionId,
+    void sendJoinRefusal(const std::string &routingId,
                          uint64_t requestId,
                          ArenaDefinitions::ArenaStatusType arenaStatusType);
 
     /*
-     * Answer a message that can not be used with an error response.
+     * Answer a message that can not be used on its connection with an error response.
      */
-    void sendErrorResponse(const std::string &sessionId,
+    void sendErrorResponse(const std::string &routingId,
                            Definitions::MessageStatusType messageStatusType,
                            uint64_t requestId);
 
@@ -245,9 +258,15 @@ private:
     void sendUnsentLeaves();
 
     /*
-     * Forget a session with its heartbeat, rate limit and seat.
+     * Forget a session with its connection, heartbeat, rate limit and seat.
      */
     void removeSession(const std::string &sessionId);
+
+    /*
+     * Give a session the connection of its latest join, the connection speaks for this session only.
+     * The old connection of the session is forgotten and another session of the connection loses it.
+     */
+    void setSessionPeer(const std::string &sessionId, const std::string &routingId);
 
     /*
      * Hand a join to the simulation with a new join token, the answer finds the session again.
@@ -324,7 +343,8 @@ private:
         tokenAuthority; // checker of the tickets, empty for open rooms
     HeartbeatTracker::HeartbeatTracker heartbeatTracker; // last message of every session
     std::map<std::string, Session> sessions;             // sessions by session id
-    std::map<uint64_t, std::string> seatSessions; // session id of every seat by room and entity
+    std::map<std::string, std::string> peerSessions; // session id of every connection by routing id
+    std::map<uint64_t, std::string> seatSessions;    // session id of every seat by room and entity
     std::map<std::string, std::unique_ptr<RateLimiter::RateLimiter>>
         rateLimiters; // rate limit of every session
     std::map<std::vector<uint8_t>, std::chrono::milliseconds>
