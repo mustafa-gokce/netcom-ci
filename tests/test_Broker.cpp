@@ -53,6 +53,7 @@ public:
         : clock(clock)
         , socket(context, Definitions::SocketType::DEALER, name)
         , inbox()
+        , clientName()
     {}
     ~MockPeer() = default;
 
@@ -64,15 +65,29 @@ public:
 
 public:
     /*
-     * Open the DEALER with a routing id and connect it.
+     * Open the DEALER and connect it, a routing name chooses the routing id and the client name goes into every submission.
      */
-    [[nodiscard]] bool open(const std::string &endpoint, const std::string &routingName)
+    [[nodiscard]] bool open(const std::string &endpoint,
+                            const std::string &routingName,
+                            const std::string &clientName,
+                            const int receiveHighWaterMark = Settings::RECEIVE_HIGH_WATER_MARK)
     {
-        // open and connect
+        // a chosen routing id names a client that sends no name
         SocketOptions::SocketOptions socketOptions;
         socketOptions.routingId = std::vector<uint8_t>(routingName.cbegin(), routingName.cend());
+        socketOptions.receiveHighWaterMark = receiveHighWaterMark;
+        this->clientName = clientName;
         return this->socket.open(socketOptions) == Definitions::SocketStatusType::OPENED
                && this->socket.connect(endpoint) == Definitions::SocketStatusType::CONNECTED;
+    }
+
+    /*
+     * Get the name of the peer in its submissions, empty for a client that its routing id names.
+     */
+    [[nodiscard]] const std::string &getClientName() const
+    {
+        // expose the name
+        return this->clientName;
     }
 
     /*
@@ -192,6 +207,7 @@ private:
     const Clock::Clock &clock;         // reference for clock
     Socket::Socket socket;             // DEALER of the peer
     std::deque<ReceivedMessage> inbox; // messages that were received and not taken
+    std::string clientName; // name in the submissions, empty for one that its routing id names
 };
 
 class TestBroker
@@ -285,7 +301,10 @@ protected:
     /*
      * Make a peer that is connected to the client endpoint or the worker endpoint.
      */
-    [[nodiscard]] MockPeer &makePeer(const std::string &name, const bool worker)
+    [[nodiscard]] MockPeer &makePeer(
+        const std::string &name,
+        const bool worker,
+        const int receiveHighWaterMark = Settings::RECEIVE_HIGH_WATER_MARK)
     {
         // open and connect
         this->peers.push_back(
@@ -293,12 +312,12 @@ protected:
         MockPeer &peer = *this->peers.back();
         const std::string endpoint = worker ? this->broker->getWorkerEndpoint()
                                             : this->broker->getClientEndpoint();
-        REQUIRE(peer.open(endpoint, name));
+        REQUIRE(peer.open(endpoint, std::string(), name, receiveHighWaterMark));
         return peer;
     }
 
     /*
-     * Make a client with its own routing id, an empty one lets ZeroMQ generate a binary routing id.
+     * Make a client that sends no name with its own routing id, an empty one lets ZeroMQ generate a binary one.
      */
     [[nodiscard]] MockPeer &makeClientWithRoutingName(const std::string &name,
                                                       const std::string &routingName)
@@ -307,7 +326,7 @@ protected:
         this->peers.push_back(
             std::unique_ptr<MockPeer>(new MockPeer(*this->context, this->mockClock, name)));
         MockPeer &peer = *this->peers.back();
-        REQUIRE(peer.open(this->broker->getClientEndpoint(), routingName));
+        REQUIRE(peer.open(this->broker->getClientEndpoint(), routingName, std::string()));
         return peer;
     }
 
@@ -356,7 +375,10 @@ protected:
         jobHeader.priorityType = priorityType;
         jobHeader.deadline = deadline;
         jobHeader.traceId = traceId;
-        const JobqMessages::SubmitRequest submitRequest(jobId, jobHeader, payload);
+        const JobqMessages::SubmitRequest submitRequest(jobId,
+                                                        jobHeader,
+                                                        payload,
+                                                        client.getClientName());
         REQUIRE(submitRequest.getValid());
         return client.send(JobqDefinitions::fromMessageType(JobqDefinitions::MessageType::SUBMIT),
                            requestId,
@@ -983,6 +1005,51 @@ TEST_CASE_METHOD(TestBroker, "The same job id of two clients is two jobs", "[Bro
     REQUIRE(secondClient.getCount(
                 JobqDefinitions::fromMessageType(JobqDefinitions::MessageType::RESULT))
             == static_cast<size_t>(0));
+}
+
+TEST_CASE_METHOD(
+    TestBroker,
+    "A client that names itself on a new connection gets its result there, past a stuck old one",
+    "[Broker][testClientMoves]")
+{
+    // the old connection of the client submits a job and then reads nothing, a queue of one message
+    REQUIRE(startBroker());
+    MockPeer &worker = makePeer("worker-moves", true);
+    REQUIRE(sendReady(worker, "worker-moves", "checksum", 1));
+    MockPeer &stuck = makePeer("client-moves", false, 1);
+    REQUIRE(submit(stuck, 1, "checksum"));
+    JobqMessages::JobMessage jobMessage(nullptr, 0);
+    REQUIRE(waitJob(worker, jobMessage));
+
+    // the answers to its heartbeats fill the queue to the old connection
+    const ControlMessages::HeartbeatMessage heartbeatMessage("client-moves", 1);
+    const size_t maximumRequestCount = 4 * static_cast<size_t>(Settings::SEND_HIGH_WATER_MARK);
+    size_t requestCount = 0;
+    while (broker->getCount(BrokerStatistics::CounterType::UNROUTABLE) == static_cast<uint64_t>(0)
+           && requestCount < maximumRequestCount) {
+        ++requestCount;
+        REQUIRE(stuck.send(Definitions::fromMessageType(Definitions::MessageType::HEARTBEAT),
+                           requestCount,
+                           heartbeatMessage.getBytes()));
+        pump();
+    }
+    REQUIRE(broker->getCount(BrokerStatistics::CounterType::UNROUTABLE) >= static_cast<uint64_t>(1));
+
+    // the client submits the job again on a new connection under its name, the broker knows the job
+    MockPeer &fresh = makePeer("client-moves", false);
+    REQUIRE(submit(fresh, 1, "checksum", 2));
+    uint64_t queuedCount = 0;
+    REQUIRE(waitAccepted(fresh, 1, queuedCount));
+    REQUIRE(broker->getCount(BrokerStatistics::CounterType::DUPLICATED) == static_cast<uint64_t>(1));
+
+    // the result goes to the new connection, the old one reads its full queue again and holds no result
+    REQUIRE(sendResult(worker, jobMessage.getJobId(), 1));
+    JobqMessages::ResultMessage resultMessage(nullptr, 0);
+    REQUIRE(waitResult(fresh, resultMessage));
+    REQUIRE(resultMessage.getJobId() == static_cast<uint64_t>(1));
+    REQUIRE(stuck.getCount(JobqDefinitions::fromMessageType(JobqDefinitions::MessageType::RESULT))
+            == static_cast<size_t>(0));
+    REQUIRE(broker->getJobCount(JobqDefinitions::JobStateType::DONE) == static_cast<size_t>(1));
 }
 
 TEST_CASE_METHOD(TestBroker,
@@ -2092,7 +2159,8 @@ TEST_CASE_METHOD(TestBroker,
                                               jobHeader.service = "checksum";
                                               return jobHeader;
                                           }(),
-                                          std::vector<uint8_t>(2, 2))
+                                          std::vector<uint8_t>(2, 2),
+                                          "")
                                           .getBytes());
     std::vector<zmq::message_t> frames;
     frames.emplace_back("tap-client", 10);
