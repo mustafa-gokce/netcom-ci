@@ -420,7 +420,7 @@ TEST_CASE_METHOD(TestRegistryMirror,
     const std::unique_ptr<RegistryMirror::RegistryMirror> registryMirror = createRegistryMirror();
     REQUIRE(registryMirror->start());
     REQUIRE(waitForMirror(*registryMirror,
-                          [](const RegistryMirror::MirrorStatistics &mirrorStatistics) {
+                          [](const RegistryMirror::MirrorStatistics &mirrorStatistics) noexcept {
                               return mirrorStatistics.synchronised;
                           }));
     RegistryMirror::MirrorStatistics mirrorStatistics = registryMirror->getMirrorStatistics();
@@ -438,9 +438,10 @@ TEST_CASE_METHOD(TestRegistryMirror,
     sendPresence(FleetDefinitions::getDeviceName(1, 2),
                  FleetDefinitions::PresenceStateType::OFFLINE);
     sendPresence(FleetDefinitions::getDeviceName(2, 1), FleetDefinitions::PresenceStateType::ONLINE);
-    REQUIRE(waitForMirror(*registryMirror, [](const RegistryMirror::MirrorStatistics &statistics) {
-        return statistics.sequence >= deviceCount + 3;
-    }));
+    REQUIRE(waitForMirror(*registryMirror,
+                          [](const RegistryMirror::MirrorStatistics &statistics) noexcept {
+                              return statistics.sequence >= deviceCount + 3;
+                          }));
     mirrorStatistics = registryMirror->getMirrorStatistics();
     REQUIRE(mirrorStatistics.appliedCount == static_cast<uint64_t>(3));
     REQUIRE(mirrorStatistics.entryCount == deviceCount);
@@ -482,7 +483,7 @@ TEST_CASE_METHOD(TestRegistryMirror,
                {getEntry("site1.dev0003", 7), getEntry("site1.dev0004", 4)},
                true);
     REQUIRE(waitForMirror(*registryMirror,
-                          [](const RegistryMirror::MirrorStatistics &mirrorStatistics) {
+                          [](const RegistryMirror::MirrorStatistics &mirrorStatistics) noexcept {
                               return mirrorStatistics.synchronised;
                           }));
 
@@ -499,9 +500,10 @@ TEST_CASE_METHOD(TestRegistryMirror,
 
     // a live update after the snapshot applies at once
     publishUpdate(getEntry("site1.dev0004", 15), 1);
-    REQUIRE(waitForMirror(*registryMirror, [](const RegistryMirror::MirrorStatistics &statistics) {
-        return statistics.sequence >= 15;
-    }));
+    REQUIRE(waitForMirror(*registryMirror,
+                          [](const RegistryMirror::MirrorStatistics &statistics) noexcept {
+                              return statistics.sequence >= 15;
+                          }));
     REQUIRE(getReplicaTexts(*registryMirror)
             == std::vector<std::string>(
                 {"site1.dev0001@12", "site1.dev0002@8", "site1.dev0004@15", "site1.dev0005@14"}));
@@ -524,14 +526,14 @@ TEST_CASE_METHOD(TestRegistryMirror,
                 getEntry("site1.dev0003", 3)},
                true);
     REQUIRE(waitForMirror(*registryMirror,
-                          [](const RegistryMirror::MirrorStatistics &mirrorStatistics) {
+                          [](const RegistryMirror::MirrorStatistics &mirrorStatistics) noexcept {
                               return mirrorStatistics.synchronised;
                           }));
 
     // the first update of a topic applies
     publishUpdate(getEntry("site1.dev0001", 4), 1);
     REQUIRE(waitForMirror(*registryMirror,
-                          [](const RegistryMirror::MirrorStatistics &mirrorStatistics) {
+                          [](const RegistryMirror::MirrorStatistics &mirrorStatistics) noexcept {
                               return mirrorStatistics.appliedCount >= 1;
                           }));
 
@@ -539,7 +541,7 @@ TEST_CASE_METHOD(TestRegistryMirror,
     publishUpdate(getEntry("site1.dev0001", 6), 3);
     answerPage("", 6, {getEntry("site1.dev0001", 6), getEntry("site1.dev0003", 3)}, true);
     REQUIRE(waitForMirror(*registryMirror,
-                          [](const RegistryMirror::MirrorStatistics &mirrorStatistics) {
+                          [](const RegistryMirror::MirrorStatistics &mirrorStatistics) noexcept {
                               return mirrorStatistics.synchronised
                                      && mirrorStatistics.snapshotPageCount >= 2;
                           }));
@@ -554,9 +556,10 @@ TEST_CASE_METHOD(TestRegistryMirror,
 
     // the topics count anew after the resynchronisation, the next update applies
     publishUpdate(getEntry("site1.dev0003", 7), 1);
-    REQUIRE(waitForMirror(*registryMirror, [](const RegistryMirror::MirrorStatistics &statistics) {
-        return statistics.sequence >= 7;
-    }));
+    REQUIRE(waitForMirror(*registryMirror,
+                          [](const RegistryMirror::MirrorStatistics &statistics) noexcept {
+                              return statistics.sequence >= 7;
+                          }));
     REQUIRE(registryMirror->getMirrorStatistics().resyncCount == static_cast<uint64_t>(1));
 }
 
@@ -572,7 +575,7 @@ TEST_CASE_METHOD(TestRegistryMirror,
     publishHeartbeat(2, 2, 1);
     answerPage("", 2, {getEntry("site1.dev0001", 1), getEntry("site1.dev0002", 2)}, true);
     REQUIRE(waitForMirror(*registryMirror,
-                          [](const RegistryMirror::MirrorStatistics &mirrorStatistics) {
+                          [](const RegistryMirror::MirrorStatistics &mirrorStatistics) noexcept {
                               return mirrorStatistics.synchronised;
                           }));
 
@@ -580,7 +583,7 @@ TEST_CASE_METHOD(TestRegistryMirror,
     publishHeartbeat(2, 2, 2);
     publishUpdate(getEntry("site1.dev0003", 3), 1);
     REQUIRE(waitForMirror(*registryMirror,
-                          [](const RegistryMirror::MirrorStatistics &mirrorStatistics) {
+                          [](const RegistryMirror::MirrorStatistics &mirrorStatistics) noexcept {
                               return mirrorStatistics.appliedCount >= 1;
                           }));
     REQUIRE(registryMirror->getMirrorStatistics().resyncCount == static_cast<uint64_t>(0));
@@ -589,7 +592,7 @@ TEST_CASE_METHOD(TestRegistryMirror,
     publishHeartbeat(3, 2, 3);
     answerPage("", 3, {getEntry("site1.dev0001", 1), getEntry("site1.dev0003", 3)}, true);
     REQUIRE(waitForMirror(*registryMirror,
-                          [](const RegistryMirror::MirrorStatistics &mirrorStatistics) {
+                          [](const RegistryMirror::MirrorStatistics &mirrorStatistics) noexcept {
                               return mirrorStatistics.synchronised
                                      && mirrorStatistics.snapshotPageCount >= 2;
                           }));
@@ -601,7 +604,7 @@ TEST_CASE_METHOD(TestRegistryMirror,
     publishHeartbeat(5, 2, 4);
     answerPage("", 5, {getEntry("site1.dev0001", 1), getEntry("site1.dev0004", 5)}, true);
     REQUIRE(waitForMirror(*registryMirror,
-                          [](const RegistryMirror::MirrorStatistics &mirrorStatistics) {
+                          [](const RegistryMirror::MirrorStatistics &mirrorStatistics) noexcept {
                               return mirrorStatistics.synchronised
                                      && mirrorStatistics.snapshotPageCount >= 3;
                           }));
@@ -713,7 +716,7 @@ TEST_CASE_METHOD(TestRegistryMirror,
     const std::unique_ptr<RegistryMirror::RegistryMirror> registryMirror = createRegistryMirror();
     REQUIRE(registryMirror->start());
     REQUIRE(waitForMirror(*registryMirror,
-                          [](const RegistryMirror::MirrorStatistics &mirrorStatistics) {
+                          [](const RegistryMirror::MirrorStatistics &mirrorStatistics) noexcept {
                               return mirrorStatistics.synchronised;
                           }));
     REQUIRE(getReplicaTexts(*registryMirror)
@@ -724,7 +727,7 @@ TEST_CASE_METHOD(TestRegistryMirror,
     sendPresence("site10.dev0001", FleetDefinitions::PresenceStateType::OFFLINE);
     sendPresence("site1.dev0003", FleetDefinitions::PresenceStateType::ONLINE);
     REQUIRE(waitForMirror(*registryMirror,
-                          [](const RegistryMirror::MirrorStatistics &mirrorStatistics) {
+                          [](const RegistryMirror::MirrorStatistics &mirrorStatistics) noexcept {
                               return mirrorStatistics.sequence >= 7;
                           }));
     REQUIRE(getReplicaTexts(*registryMirror)
@@ -751,7 +754,7 @@ TEST_CASE_METHOD(TestRegistryMirror,
     // the replica of the prefix does not compare that count with itself, the next update applies in step
     sendPresence("site1.dev0001", FleetDefinitions::PresenceStateType::OFFLINE);
     REQUIRE(waitForMirror(*registryMirror,
-                          [](const RegistryMirror::MirrorStatistics &mirrorStatistics) {
+                          [](const RegistryMirror::MirrorStatistics &mirrorStatistics) noexcept {
                               return mirrorStatistics.sequence >= 8;
                           }));
     REQUIRE(getReplicaTexts(*registryMirror)
@@ -780,7 +783,7 @@ TEST_CASE_METHOD(TestRegistryMirror,
     publishHeartbeat(2, 50, 1);
     answerPage("", 2, {getEntry("site1.dev0001", 1), getEntry("site1.dev0002", 2)}, true);
     REQUIRE(waitForMirror(*registryMirror,
-                          [](const RegistryMirror::MirrorStatistics &mirrorStatistics) {
+                          [](const RegistryMirror::MirrorStatistics &mirrorStatistics) noexcept {
                               return mirrorStatistics.synchronised;
                           }));
 
@@ -798,7 +801,8 @@ TEST_CASE_METHOD(TestRegistryMirror,
         publishUpdate(getEntry("site1.dev0002", 2 + renewalCount), renewalCount);
         REQUIRE(
             waitForMirror(*registryMirror,
-                          [renewalCount](const RegistryMirror::MirrorStatistics &mirrorStatistics) {
+                          [renewalCount](
+                              const RegistryMirror::MirrorStatistics &mirrorStatistics) noexcept {
                               return mirrorStatistics.appliedCount >= renewalCount;
                           }));
     };
@@ -811,7 +815,7 @@ TEST_CASE_METHOD(TestRegistryMirror,
     // the time to live of the registry and the live silence after the snapshot remove the first device
     renew(safetyNetTime - advancedTime);
     REQUIRE(waitForMirror(*registryMirror,
-                          [](const RegistryMirror::MirrorStatistics &mirrorStatistics) {
+                          [](const RegistryMirror::MirrorStatistics &mirrorStatistics) noexcept {
                               return mirrorStatistics.expiredCount >= 1;
                           }));
     REQUIRE(getReplicaTexts(*registryMirror)
