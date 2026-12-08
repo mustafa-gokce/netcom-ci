@@ -69,6 +69,8 @@ Packet Based Networking Library in Plain C++17 with ZeroMQ and MessagePack for L
 16. Measure the line coverage of every library directory in `build-coverage`: `tools/run_coverage.sh`
 17. Fuzz every fuzz target for one minute each in `build-fuzz`: `fuzz/run_fuzzers.sh`, or one target alone: `fuzz/run_fuzzers.sh --seconds 30 fuzz_LedgerMessages`
 18. Build and run the consumer projects against this checkout, without the warning flags of netcom: `tools/run_consumers.sh`
+19. Run every end-to-end test of the case studies against the build directory: `for script in tests/e2e/*_test.sh; do "${script}" build; done`
+20. Run the chaos smokes of the case studies behind the hostile relay: `tests/e2e/ledger_faults_test.sh build --relay wan`, and the same for `ledger_day`, `jobq_once`, `fleet_fanout` and `arena_load`
 
 ### Windows
 1. Open PowerShell 7 with the path of the build steps.
@@ -78,6 +80,7 @@ Packet Based Networking Library in Plain C++17 with ZeroMQ and MessagePack for L
 5. Go to the source directory.
 6. Run every example of the build directory: `tools/run_examples.ps1 build`
 7. Build and run the consumer projects with MinGW 7.3.0: `tools/run_consumers.ps1`
+8. Run every end-to-end test of the case studies against the build directory: `Get-ChildItem tests/e2e -Filter *_test.ps1 | ForEach-Object { & $_.FullName build }`
 
 ## Run application
 ### Linux
@@ -86,12 +89,15 @@ Packet Based Networking Library in Plain C++17 with ZeroMQ and MessagePack for L
 3. Pick an example from the index of the examples with their step-by-step guides: [examples/README.md](examples/README.md)
 4. Run every example of the build directory: `tools/run_examples.sh build`
 5. Run the load driver of a case study at its smoke size: `tools/run_load_test.sh ledger --size smoke --build-dir build`
+6. Run a case study by its run book with its start order, metrics, alerts and procedures: [docs/LEDGER.md](docs/LEDGER.md) section 6, [docs/JOBQ.md](docs/JOBQ.md) section 8, [docs/FLEETSCOPE.md](docs/FLEETSCOPE.md) section 15 and [docs/ARENA.md](docs/ARENA.md) section 6
+7. Install the key files of a service with owner-only permissions: `tools/deploy_keys.sh STAGING_DIRECTORY KEY_DIRECTORY`
 
 ### Windows
 1. Open PowerShell 7 with the path of the build steps.
 2. Go to the source directory.
 3. Run every example of the build directory: `tools/run_examples.ps1 build`
 4. Run the load driver of a case study at its smoke size: `tools/run_load_test.ps1 ledger --size smoke --build-dir build`
+5. Install the key files of a service with an access list for the user only: `tools/deploy_keys.ps1 STAGING_DIRECTORY KEY_DIRECTORY`
 
 ## Contribution guidelines
 Contributions follow the rules below, the layout of the repository and the tools are described in [docs/OVERVIEW.md](docs/OVERVIEW.md).
