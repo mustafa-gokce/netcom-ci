@@ -1364,8 +1364,8 @@ DatabaseStatusType LedgerDatabase::storeAuditedEntry(const LedgerMessages::Audit
     }
 
     // write the rows of the entry with its own entry id and the record with its own hash
-    uint64_t entryId = 0;
     if (databaseStatusType == DatabaseStatusType::SUCCEEDED) {
+        uint64_t entryId = 0;
         databaseStatusType = writeEntryRows(this->database,
                                             this->preparedStatements,
                                             auditEntry.getBookEntry(),
