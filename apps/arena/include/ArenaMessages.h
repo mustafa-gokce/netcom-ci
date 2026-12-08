@@ -200,7 +200,7 @@ public:
                          uint32_t roomId,
                          std::string_view name,
                          const std::vector<uint8_t> &ticket,
-                         const std::vector<uint8_t> &sessionId = std::vector<uint8_t>());
+                         const std::vector<uint8_t> &sessionId);
     explicit JoinRequest(const uint8_t *data, size_t size);
     ~JoinRequest() = default;
 
