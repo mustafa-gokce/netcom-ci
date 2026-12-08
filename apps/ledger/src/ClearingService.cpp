@@ -1089,7 +1089,7 @@ void ClearingService::planNextAttempt(const uint64_t sagaId, const bool refused)
 
     // wait with the backoff of the attempts, a stuck saga waits the maximum period
     const std::chrono::milliseconds delay = refused ? LedgerSettings::SAGA_MAXIMUM_RETRY_PERIOD_MSEC
-                                                    : this->getStepDelay(attemptCount);
+                                                    : getStepDelay(attemptCount);
     sagaTimer.nextSendTime = this->getClock().getTime() + delay;
 }
 
@@ -1176,7 +1176,7 @@ std::vector<uint8_t> ClearingService::getAnswerBytes(
     return envelope.getBytes();
 }
 
-std::chrono::milliseconds ClearingService::getStepDelay(const uint32_t attemptCount) const
+std::chrono::milliseconds ClearingService::getStepDelay(const uint32_t attemptCount)
 {
     // the first wait is the retry period, every further attempt doubles it up to the maximum period
     std::chrono::milliseconds delay = LedgerSettings::SAGA_RETRY_PERIOD_MSEC;

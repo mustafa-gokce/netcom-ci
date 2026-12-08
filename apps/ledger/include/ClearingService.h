@@ -219,7 +219,7 @@ private:
     /*
      * Get the wait before the next attempt of a step after the given attempts.
      */
-    [[nodiscard]] std::chrono::milliseconds getStepDelay(uint32_t attemptCount) const;
+    [[nodiscard]] static std::chrono::milliseconds getStepDelay(uint32_t attemptCount);
 
     /*
      * Forget the ended sagas that are older than the retention of the idempotency records.
