@@ -128,6 +128,8 @@ private:
     std::map<std::string, WaitSamples> waitSamples; // waiting times of every service
     std::chrono::milliseconds lastPublishTime;      // steady time of the last publication
     bool published;                                 // a publication happened
+    uint64_t sampleCounter;                         // waiting times added
+    std::map<std::string, uint64_t> sampleNumbers;  // newest sample number of every service
 };
 
 } // namespace netcom::BrokerStatistics
