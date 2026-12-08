@@ -11,19 +11,26 @@ LastValueCache::LastValueCache(Context::Context &context,
                                const Clock::Clock &clock,
                                const std::string_view name,
                                const std::string &upstreamEndpoint,
-                               const std::string &downstreamEndpoint)
+                               const std::string &downstreamEndpoint,
+                               const size_t maximumTopicCount,
+                               const std::chrono::milliseconds maximumTopicAge)
     : GenericWorker::GenericWorker(context, clock, name)
     , upstreamEndpoint(upstreamEndpoint)
     , downstreamEndpoint(downstreamEndpoint)
+    , maximumTopicCount(std::max(maximumTopicCount, static_cast<size_t>(1)))
+    , maximumTopicAge(std::max(maximumTopicAge, std::chrono::milliseconds::zero()))
     , upstreamSocket(context, Definitions::SocketType::XSUB, std::string(name) + ".upstream")
     , downstreamSocket(context, Definitions::SocketType::XPUB, std::string(name) + ".downstream")
-    , lastEnvelopes()
+    , lastPublications()
+    , updateOrder()
     , upstreamIndex(0)
     , downstreamIndex(0)
     , endpointMutex()
     , boundDownstreamEndpoint()
     , topicCount(0)
     , replayCount(0)
+    , evictedCount(0)
+    , expiredCount(0)
 {}
 
 LastValueCache::~LastValueCache()
@@ -50,6 +57,30 @@ uint64_t LastValueCache::getReplayCount() const
 {
     // expose the count
     return this->replayCount;
+}
+
+uint64_t LastValueCache::getEvictedCount() const
+{
+    // expose the count
+    return this->evictedCount;
+}
+
+uint64_t LastValueCache::getExpiredCount() const
+{
+    // expose the count
+    return this->expiredCount;
+}
+
+size_t LastValueCache::getMaximumTopicCount() const
+{
+    // expose the maximum topic count
+    return this->maximumTopicCount;
+}
+
+std::chrono::milliseconds LastValueCache::getMaximumTopicAge() const
+{
+    // expose the maximum topic age
+    return this->maximumTopicAge;
 }
 
 bool LastValueCache::openSockets(Reactor::Reactor &reactor)
@@ -85,8 +116,10 @@ bool LastValueCache::openSockets(Reactor::Reactor &reactor)
         this->boundDownstreamEndpoint = this->downstreamSocket.getLastEndpoint();
     }
 
-    // count the replays of this run
+    // count the replays, the replaced and the forgotten topics of this run
     this->replayCount = 0;
+    this->evictedCount = 0;
+    this->expiredCount = 0;
 
     // watch both sockets
     this->upstreamIndex = reactor.addSocket(this->upstreamSocket);
@@ -113,7 +146,8 @@ void LastValueCache::closeSockets()
     this->downstreamSocket.close();
 
     // forget the cached topics
-    this->lastEnvelopes.clear();
+    this->lastPublications.clear();
+    this->updateOrder.clear();
 
     // forget the endpoint and the count under the lock
     const std::lock_guard<std::mutex> locker(this->endpointMutex);
@@ -126,17 +160,11 @@ void LastValueCache::onReceivedMessage(const size_t socketIndex, std::vector<zmq
     // cache and forward a publication of the upstream
     if (socketIndex == this->upstreamIndex) {
         // keep the newest envelope of the topic of a two-frame publication
-        const size_t knownTopicCount = this->lastEnvelopes.size();
         if (frames.size() == 2) {
-            const uint8_t *envelopeData = frames.at(1).data<uint8_t>();
-            const uint8_t *envelopeEnd = envelopeData + frames.at(1).size();
-            this->lastEnvelopes[frames.at(0).to_string()].assign(envelopeData, envelopeEnd);
-        }
-
-        // count a new topic under the lock
-        if (this->lastEnvelopes.size() != knownTopicCount) {
-            const std::lock_guard<std::mutex> locker(this->endpointMutex);
-            this->topicCount = this->lastEnvelopes.size();
+            this->cachePublication(frames.at(0).to_string(),
+                                   frames.at(1).data<uint8_t>(),
+                                   frames.at(1).size(),
+                                   this->getClock().getTime());
         }
 
         // forward the publication to the matching subscribers
@@ -182,21 +210,21 @@ void LastValueCache::onReceivedMessage(const size_t socketIndex, std::vector<zmq
     }
 
     // replay the newest envelope of every matching topic
-    std::for_each(this->lastEnvelopes.cbegin(),
-                  this->lastEnvelopes.cend(),
+    std::for_each(this->lastPublications.cbegin(),
+                  this->lastPublications.cend(),
                   [this, &prefix](
-                      const std::pair<const std::string, std::vector<uint8_t>> &lastEnvelope) {
+                      const std::pair<const std::string, CachedPublication> &lastPublication) {
                       // topic must start with the prefix
-                      if (lastEnvelope.first.compare(0, prefix.size(), prefix) != 0) {
+                      if (lastPublication.first.compare(0, prefix.size(), prefix) != 0) {
                           return;
                       }
 
                       // send the cached publication to every subscriber of its topic
                       std::vector<zmq::message_t> replayFrames;
-                      replayFrames.emplace_back(lastEnvelope.first.data(),
-                                                lastEnvelope.first.size());
-                      replayFrames.emplace_back(lastEnvelope.second.data(),
-                                                lastEnvelope.second.size());
+                      replayFrames.emplace_back(lastPublication.first.data(),
+                                                lastPublication.first.size());
+                      replayFrames.emplace_back(lastPublication.second.envelopeBytes.data(),
+                                                lastPublication.second.envelopeBytes.size());
                       if (this->downstreamSocket.send(replayFrames, true)
                           == Definitions::SocketStatusType::SENT) {
                           ++this->replayCount;
@@ -208,9 +236,77 @@ void LastValueCache::onReceivedMessage(const size_t socketIndex, std::vector<zmq
         = this->upstreamSocket.send(frames, true);
 }
 
-void LastValueCache::maintain([[maybe_unused]] const std::chrono::milliseconds currentTime)
+void LastValueCache::maintain(const std::chrono::milliseconds currentTime)
 {
-    // the cache has no timers
+    // topics must have a maximum age
+    if (this->maximumTopicAge == std::chrono::milliseconds::zero()) {
+        return;
+    }
+
+    // forget the topics that were updated longest ago until the oldest one is young enough
+    const size_t knownTopicCount = this->lastPublications.size();
+    while (!this->updateOrder.empty()
+           && currentTime - this->updateOrder.cbegin()->first >= this->maximumTopicAge) {
+        const std::string topic = this->updateOrder.cbegin()->second;
+        this->removeTopic(topic);
+        ++this->expiredCount;
+    }
+
+    // count the forgotten topics under the lock
+    if (this->lastPublications.size() != knownTopicCount) {
+        this->setTopicCount(this->lastPublications.size());
+    }
+}
+
+void LastValueCache::cachePublication(const std::string &topic,
+                                      const uint8_t *envelopeData,
+                                      const size_t envelopeSize,
+                                      const std::chrono::milliseconds currentTime)
+{
+    // make room for a new topic by forgetting the topic updated longest ago
+    const size_t knownTopicCount = this->lastPublications.size();
+    const bool topicKnown = this->lastPublications.find(topic) != this->lastPublications.end();
+    if (!topicKnown && this->lastPublications.size() >= this->maximumTopicCount
+        && !this->updateOrder.empty()) {
+        const std::string evictedTopic = this->updateOrder.cbegin()->second;
+        this->removeTopic(evictedTopic);
+        ++this->evictedCount;
+    }
+
+    // move the topic to the end of the update order
+    CachedPublication &cachedPublication = this->lastPublications[topic];
+    if (topicKnown) {
+        this->updateOrder.erase(std::make_pair(cachedPublication.updateTime, topic));
+    }
+    cachedPublication.envelopeBytes.assign(envelopeData, envelopeData + envelopeSize);
+    cachedPublication.updateTime = currentTime;
+    this->updateOrder.insert(std::make_pair(currentTime, topic));
+
+    // count a new topic under the lock
+    if (this->lastPublications.size() != knownTopicCount) {
+        this->setTopicCount(this->lastPublications.size());
+    }
+}
+
+void LastValueCache::removeTopic(const std::string &topic)
+{
+    // topic must be cached
+    const std::map<std::string, CachedPublication>::iterator lastPublication
+        = this->lastPublications.find(topic);
+    if (lastPublication == this->lastPublications.end()) {
+        return;
+    }
+
+    // forget the topic and its place in the update order
+    this->updateOrder.erase(std::make_pair(lastPublication->second.updateTime, topic));
+    this->lastPublications.erase(lastPublication);
+}
+
+void LastValueCache::setTopicCount(const size_t topicCount)
+{
+    // set the count under the lock
+    const std::lock_guard<std::mutex> locker(this->endpointMutex);
+    this->topicCount = topicCount;
 }
 
 } // namespace netcom::LastValueCache
