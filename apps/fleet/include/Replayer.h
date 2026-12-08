@@ -76,13 +76,27 @@ private:
      */
     [[nodiscard]] bool readNextRecord();
 
+    /*
+     * Report the bytes that the reader skipped since the last report, they start at the consumed offset.
+     */
+    void reportSkippedBytes();
+
+    /*
+     * Open the file of the index at the file index and get false when it can not be opened.
+     */
+    [[nodiscard]] bool openFile();
+
 private:
     ReplayHandler::ReplayHandler &replayHandler;           // reference for the replay handler
     RecordingIndex::RecordingIndex recordingIndex;         // index of the recording
     MessageStreamReader::MessageStreamReader streamReader; // records of the current file
     std::ifstream stream;                                  // current file
     size_t fileIndex;                                      // index of the current file
-    uint64_t fileOffset;                         // bytes of the current file fed to the reader
+    uint64_t fileOffset;             // bytes of the current file fed to the reader
+    uint64_t consumedOffset;         // bytes of the current file that records or skips used
+    size_t reportedSkippedByteCount; // skipped bytes of the reader that were reported
+    bool fileOpened;                 // current file is open
+    bool streamEnded;                // reader got the end of the current file
     MessageJournal::JournalRecord waitingRecord; // next record to replay
     bool recordWaiting;                          // a record waits for its time
     bool started;                                // the first call set the start
