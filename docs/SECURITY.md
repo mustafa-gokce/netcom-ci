@@ -326,8 +326,10 @@ chapter holds the parts that belong to keys, tickets and sessions.
   the player name, audience `arena.node.<node>.room.<room>`, binding the bytes of the name, lifetime
   `TICKET_LIFETIME_MSEC` (30 s). A room node checks the HMAC, the audience of its own node and room, the name, the
   expiry, and takes the nonce once: a second use is `TICKET_REUSED`, an old one `TICKET_EXPIRED`, a forged or foreign
-  one `TICKET_INVALID`, a missing one `TICKET_REQUIRED`. The node keeps at most `MAXIMUM_USED_TICKET_COUNT` nonces and
-  drops a nonce when its ticket has expired, so the table is bounded and a ticket never works twice. A ticket is not a
+  one `TICKET_INVALID`, a missing one `TICKET_REQUIRED`. The node keeps at most `maximumUsedTicketCount` nonces of its
+  configuration (`MAXIMUM_USED_TICKET_COUNT` by default) and drops a nonce when its ticket has expired; a full table
+  answers a ticket with `NODE_FULL` until the oldest nonce expires, because a forgotten nonce would let its ticket in a
+  second time (`[ArenaCheats][testTicket]`). So the table is bounded and a ticket never works twice. A ticket is not a
   secret of the player: it is useless to a thief after one use and after 30 seconds, and useless for another name, node
   or room.
 - **Node tokens.** Every `NODE_REPORT` carries a token with the subject `node.<node>`, the audience `arena.lobby` and
@@ -348,6 +350,10 @@ chapter holds the parts that belong to keys, tickets and sessions.
   ROUTER, and a reconnect with the same routing id takes the session over (`router_handover`). Whoever learns the id can
   send inputs as that player and push it out of its session. The id is never published, never put in a snapshot, a
   roster or a log, and the room never sends it to anybody. Under CURVE it travels inside the encrypted handshake.
+  The handover has a fault in libzmq 4.3.5: a client that stops reading its session until the queue of the node to it
+  is full, connects a second time with the same id and then reads on the first connection again can abort the room
+  node ([ARENA.md](ARENA.md) section 2.5). The counter `sends_blocked` of the node shows a session queue that filled
+  up.
   **Under NULL it is visible to every machine on the path**: a NULL arena is for a loopback test or a trusted network
   only.
 - **Bans.** A name that is kicked for cheating or flooding, and its session, is banned for `BAN_PERIOD_MSEC` (10 min).
