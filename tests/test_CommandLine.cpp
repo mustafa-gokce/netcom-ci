@@ -276,6 +276,20 @@ TEST_CASE_METHOD(TestCommandLine,
 }
 
 TEST_CASE_METHOD(TestCommandLine,
+                 "Refusal by the program ends with the exit code 64",
+                 "[CommandLine][refuse]")
+{
+    // a reason that only the program can judge gets the exit code of a wrong command line
+    std::vector<std::string> arguments = {"input.txt"};
+    REQUIRE(commandLine.parseArguments(arguments, reason) == CommandLine::ParseStatusType::PARSED);
+    REQUIRE(commandLine.refuse("the file input.txt is not of this program")
+            == CommonSettings::INVALID_COMMAND_LINE_EXIT_CODE);
+
+    // the refusal keeps the parsed arguments
+    REQUIRE(commandLine.getArguments() == arguments);
+}
+
+TEST_CASE_METHOD(TestCommandLine,
                  "Enum converters of the command line round trip",
                  "[CommandLine][testConverters]")
 {
