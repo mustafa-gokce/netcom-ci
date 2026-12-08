@@ -698,16 +698,18 @@ TEST_CASE_METHOD(TestJobClient,
 
     // the broker accepts the job
     accept(firstBroker, submissions.at(0), 4);
-    REQUIRE(
-        waitUntil(reactor, [this]() { return handler.accepted.size() == static_cast<size_t>(1); }));
+    REQUIRE(waitUntil(reactor, [this]() noexcept {
+        return handler.accepted.size() == static_cast<size_t>(1);
+    }));
     REQUIRE(handler.accepted.at(0).first == jobId);
     REQUIRE(handler.accepted.at(0).second == static_cast<uint64_t>(4));
     REQUIRE(client.getUnfinishedCount() == static_cast<size_t>(1));
 
     // the result ends the job exactly once
     sendResult(firstBroker, submissions.at(0).routingId, jobId, getBytes("12345"));
-    REQUIRE(
-        waitUntil(reactor, [this]() { return handler.results.size() == static_cast<size_t>(1); }));
+    REQUIRE(waitUntil(reactor, [this]() noexcept {
+        return handler.results.size() == static_cast<size_t>(1);
+    }));
     REQUIRE(handler.results.at(0).first == jobId);
     REQUIRE(handler.results.at(0).second.getPayload() == getBytes("12345"));
     REQUIRE(client.getUnfinishedCount() == static_cast<size_t>(0));
@@ -871,7 +873,7 @@ TEST_CASE_METHOD(TestJobClient,
 
     // nothing was kept or sent
     REQUIRE(client.getUnfinishedCount() == static_cast<size_t>(0));
-    REQUIRE(waitUntil(reactor, []() { return true; }));
+    REQUIRE(waitUntil(reactor, []() noexcept { return true; }));
     REQUIRE(firstBroker.getTotalCount() == static_cast<size_t>(0));
     REQUIRE(handler.callCount == static_cast<size_t>(0));
 
@@ -909,8 +911,9 @@ TEST_CASE_METHOD(TestJobClient,
     // a result of one job makes room
     REQUIRE(waitForCount(reactor, firstBroker, getType(JobqDefinitions::MessageType::SUBMIT), 1));
     sendResult(firstBroker, client.getRoutingName(), jobIds.at(0), std::vector<uint8_t>());
-    REQUIRE(
-        waitUntil(reactor, [this]() { return handler.results.size() == static_cast<size_t>(1); }));
+    REQUIRE(waitUntil(reactor, [this]() noexcept {
+        return handler.results.size() == static_cast<size_t>(1);
+    }));
     REQUIRE(client.submitJob(getHeader("echo"), std::vector<uint8_t>(), jobId)
             == JobqDefinitions::JobqStatusType::DONE);
 }
@@ -932,7 +935,7 @@ TEST_CASE_METHOD(TestJobClient,
     REQUIRE(jobIds.size() == jobCount);
 
     // every job is accepted and answered once
-    REQUIRE(waitUntil(reactor, [this]() { return handler.results.size() == jobCount; }));
+    REQUIRE(waitUntil(reactor, [this]() noexcept { return handler.results.size() == jobCount; }));
     REQUIRE(handler.accepted.size() == jobCount);
     REQUIRE(handler.failures.empty());
     REQUIRE(client.getUnfinishedCount() == static_cast<size_t>(0));
@@ -971,8 +974,9 @@ TEST_CASE_METHOD(TestJobClient,
         reject(firstBroker,
                firstBroker.getMessages(getType(JobqDefinitions::MessageType::SUBMIT)).at(index),
                refusals.at(index));
-        REQUIRE(
-            waitUntil(reactor, [this, index]() { return handler.failures.size() == index + 1; }));
+        REQUIRE(waitUntil(reactor, [this, index]() noexcept {
+            return handler.failures.size() == index + 1;
+        }));
 
         // the job ended with the reason, once
         REQUIRE(handler.failures.at(index).jobId == jobId);
@@ -1027,8 +1031,9 @@ TEST_CASE_METHOD(
 
     // the broker accepts at last
     accept(firstBroker, firstBroker.getMessages(submitType).at(refusals.size()), 1);
-    REQUIRE(
-        waitUntil(reactor, [this]() { return handler.accepted.size() == static_cast<size_t>(1); }));
+    REQUIRE(waitUntil(reactor, [this]() noexcept {
+        return handler.accepted.size() == static_cast<size_t>(1);
+    }));
     REQUIRE(handler.failures.empty());
     REQUIRE(client.getUnfinishedCount() == static_cast<size_t>(1));
 }
@@ -1085,7 +1090,8 @@ TEST_CASE_METHOD(TestJobClient,
                routingName,
                failedJobId,
                JobqDefinitions::JobqStatusType::DEAD_LETTERED);
-    REQUIRE(waitUntil(reactor, [this]() { return handler.callCount == static_cast<size_t>(2); }));
+    REQUIRE(waitUntil(reactor,
+                      [this]() noexcept { return handler.callCount == static_cast<size_t>(2); }));
     REQUIRE(client.getDuplicateCount() == static_cast<uint64_t>(0));
 
     // a second result, a second failure and a failure of the job that had a result
@@ -1112,7 +1118,7 @@ TEST_CASE_METHOD(TestJobClient,
 
     // a result for a job that this client never had is no duplicate
     sendResult(firstBroker, routingName, 0xDEADBEEF, getBytes("stranger"));
-    REQUIRE(waitUntil(reactor, []() { return true; }));
+    REQUIRE(waitUntil(reactor, []() noexcept { return true; }));
     REQUIRE(client.getDuplicateCount() == static_cast<uint64_t>(4));
     REQUIRE(handler.callCount == static_cast<size_t>(2));
 }
@@ -1135,8 +1141,9 @@ TEST_CASE_METHOD(TestJobClient,
                routingName,
                firstJobId,
                JobqDefinitions::JobqStatusType::DEADLINE_EXPIRED);
-    REQUIRE(
-        waitUntil(reactor, [this]() { return handler.failures.size() == static_cast<size_t>(1); }));
+    REQUIRE(waitUntil(reactor, [this]() noexcept {
+        return handler.failures.size() == static_cast<size_t>(1);
+    }));
     REQUIRE(handler.failures.at(0).jobId == firstJobId);
     REQUIRE(handler.failures.at(0).jobqStatusType
             == JobqDefinitions::JobqStatusType::DEADLINE_EXPIRED);
@@ -1154,8 +1161,9 @@ TEST_CASE_METHOD(TestJobClient,
                             getType(JobqDefinitions::MessageType::RESULT),
                             0,
                             resultMessage.getBytes());
-    REQUIRE(
-        waitUntil(reactor, [this]() { return handler.failures.size() == static_cast<size_t>(2); }));
+    REQUIRE(waitUntil(reactor, [this]() noexcept {
+        return handler.failures.size() == static_cast<size_t>(2);
+    }));
     REQUIRE(handler.failures.at(1).jobId == secondJobId);
     REQUIRE(handler.failures.at(1).jobqStatusType == JobqDefinitions::JobqStatusType::WORKER_FAILED);
     REQUIRE(handler.failures.at(1).reasonText == "no good");
@@ -1203,8 +1211,9 @@ TEST_CASE_METHOD(
                             getType(JobqDefinitions::MessageType::RESULT),
                             submissions.at(0).requestId,
                             foundResult.getBytes());
-    REQUIRE(
-        waitUntil(reactor, [this]() { return handler.results.size() == static_cast<size_t>(1); }));
+    REQUIRE(waitUntil(reactor, [this]() noexcept {
+        return handler.results.size() == static_cast<size_t>(1);
+    }));
     REQUIRE(handler.results.at(0).first == discoverJobId);
     REQUIRE(handler.results.at(0).second.getPayload() == getBytes("200"));
 
@@ -1229,8 +1238,9 @@ TEST_CASE_METHOD(
                             getType(JobqDefinitions::MessageType::RESULT),
                             submissions.at(1).requestId,
                             listResult.getBytes());
-    REQUIRE(
-        waitUntil(reactor, [this]() { return handler.results.size() == static_cast<size_t>(2); }));
+    REQUIRE(waitUntil(reactor, [this]() noexcept {
+        return handler.results.size() == static_cast<size_t>(2);
+    }));
     const JobqMessages::DeadLetterList received(handler.results.at(1).second.getPayload().data(),
                                                 handler.results.at(1).second.getPayload().size());
     REQUIRE(received.getValid());
@@ -1266,8 +1276,9 @@ TEST_CASE_METHOD(TestJobClient,
 
     // at the timeout it ends once
     mockClock.advanceTime(1ms);
-    REQUIRE(
-        waitUntil(reactor, [this]() { return handler.failures.size() == static_cast<size_t>(1); }));
+    REQUIRE(waitUntil(reactor, [this]() noexcept {
+        return handler.failures.size() == static_cast<size_t>(1);
+    }));
     REQUIRE(handler.failures.at(0).jobId == jobId);
     REQUIRE(handler.failures.at(0).jobqStatusType == JobqDefinitions::JobqStatusType::CANCELLED);
     REQUIRE(client.getUnfinishedCount() == static_cast<size_t>(0));
@@ -1307,8 +1318,9 @@ TEST_CASE_METHOD(TestJobClient,
     step(reactor);
     REQUIRE(handler.failures.empty());
     mockClock.advanceTime(1ms);
-    REQUIRE(
-        waitUntil(reactor, [this]() { return handler.failures.size() == static_cast<size_t>(1); }));
+    REQUIRE(waitUntil(reactor, [this]() noexcept {
+        return handler.failures.size() == static_cast<size_t>(1);
+    }));
     REQUIRE(handler.failures.at(0).jobId == jobId);
     REQUIRE(handler.failures.at(0).jobqStatusType
             == JobqDefinitions::JobqStatusType::DEADLINE_EXPIRED);
@@ -1342,8 +1354,9 @@ TEST_CASE_METHOD(TestJobClient,
     accept(firstBroker,
            firstBroker.getMessages(getType(JobqDefinitions::MessageType::SUBMIT)).at(0),
            1);
-    REQUIRE(
-        waitUntil(reactor, [this]() { return handler.accepted.size() == static_cast<size_t>(1); }));
+    REQUIRE(waitUntil(reactor, [this]() noexcept {
+        return handler.accepted.size() == static_cast<size_t>(1);
+    }));
     mockClock.advanceTime(JobqSettings::CLIENT_PING_PERIOD_MSEC - 1ms);
     step(reactor);
     REQUIRE(firstBroker.getCount(getHeartbeatType()) == static_cast<size_t>(0));
@@ -1395,8 +1408,9 @@ TEST_CASE_METHOD(TestJobClient,
     REQUIRE(waitForCount(reactor, firstBroker, submitType, 2));
     accept(firstBroker, firstBroker.getMessages(submitType).at(0), 1);
     accept(firstBroker, firstBroker.getMessages(submitType).at(1), 2);
-    REQUIRE(
-        waitUntil(reactor, [this]() { return handler.accepted.size() == static_cast<size_t>(2); }));
+    REQUIRE(waitUntil(reactor, [this]() noexcept {
+        return handler.accepted.size() == static_cast<size_t>(2);
+    }));
     jobIds.push_back(submit(client, "echo", getBytes("three")));
     REQUIRE(waitForCount(reactor, firstBroker, submitType, 3));
     const std::string routingName = client.getRoutingName();
@@ -1425,8 +1439,9 @@ TEST_CASE_METHOD(TestJobClient,
     for (size_t index = 0; index < jobIds.size(); ++index) {
         sendResult(secondBroker, routingName, jobIds.at(index), getBytes("done"));
     }
-    REQUIRE(
-        waitUntil(reactor, [this, &jobIds]() { return handler.results.size() == jobIds.size(); }));
+    REQUIRE(waitUntil(reactor, [this, &jobIds]() noexcept {
+        return handler.results.size() == jobIds.size();
+    }));
     REQUIRE(client.getUnfinishedCount() == static_cast<size_t>(0));
     REQUIRE(handler.failures.empty());
     std::set<uint64_t> answeredJobIds;
@@ -1494,7 +1509,9 @@ TEST_CASE_METHOD(TestJobClient,
     REQUIRE(handler.failures.empty());
 
     // nothing answers, so the job ends once at its time
-    REQUIRE(advanceUntil(reactor, 250ms, 120000ms, [this]() { return !handler.failures.empty(); }));
+    REQUIRE(advanceUntil(reactor, 250ms, 120000ms, [this]() noexcept {
+        return !handler.failures.empty();
+    }));
     REQUIRE(handler.failures.size() == static_cast<size_t>(1));
     REQUIRE(handler.failures.at(0).jobId == jobId);
     REQUIRE(handler.failures.at(0).jobqStatusType == JobqDefinitions::JobqStatusType::CANCELLED);
@@ -1526,7 +1543,7 @@ TEST_CASE_METHOD(TestJobClient,
         sendChunk(firstBroker, routingName, jobId, 1, index, chunkCount, data);
         whole.insert(whole.end(), data.cbegin(), data.cend());
     }
-    REQUIRE(waitUntil(reactor, [this]() { return handler.chunks.size() == chunkCount; }));
+    REQUIRE(waitUntil(reactor, [this]() noexcept { return handler.chunks.size() == chunkCount; }));
 
     // the handler saw every chunk in order, nothing was kept, the job is still open
     for (uint64_t index = 0; index < chunkCount; ++index) {
@@ -1564,8 +1581,9 @@ TEST_CASE_METHOD(TestJobClient,
                 chunkCount,
                 whole.size(),
                 CRC32::getCRC32(whole.data(), whole.size()));
-    REQUIRE(
-        waitUntil(reactor, [this]() { return handler.results.size() == static_cast<size_t>(1); }));
+    REQUIRE(waitUntil(reactor, [this]() noexcept {
+        return handler.results.size() == static_cast<size_t>(1);
+    }));
     REQUIRE(handler.results.at(0).first == jobId);
     REQUIRE(handler.results.at(0).second.getChunkCount() == chunkCount);
     REQUIRE(handler.results.at(0).second.getResultSize() == whole.size());
@@ -1604,8 +1622,9 @@ TEST_CASE_METHOD(TestJobClient,
     sendTrailer(firstBroker, routingName, jobIds.at(1), 1, 3, whole.size() + 1, checksum);
     sendTrailer(firstBroker, routingName, jobIds.at(2), 1, 4, whole.size(), checksum);
     sendTrailer(firstBroker, routingName, jobIds.at(3), 2, 3, whole.size(), checksum);
-    REQUIRE(
-        waitUntil(reactor, [this]() { return handler.failures.size() == static_cast<size_t>(4); }));
+    REQUIRE(waitUntil(reactor, [this]() noexcept {
+        return handler.failures.size() == static_cast<size_t>(4);
+    }));
     for (size_t index = 0; index < jobIds.size(); ++index) {
         REQUIRE(handler.failures.at(index).jobId == jobIds.at(index));
         REQUIRE(handler.failures.at(index).jobqStatusType
@@ -1641,8 +1660,9 @@ TEST_CASE_METHOD(TestJobClient,
                 4,
                 4 * data.size(),
                 CRC32::getCRC32(data.data(), data.size()));
-    REQUIRE(
-        waitUntil(reactor, [this]() { return handler.failures.size() == static_cast<size_t>(1); }));
+    REQUIRE(waitUntil(reactor, [this]() noexcept {
+        return handler.failures.size() == static_cast<size_t>(1);
+    }));
     REQUIRE(handler.failures.at(0).jobqStatusType
             == JobqDefinitions::JobqStatusType::CORRUPT_RESULT);
 
@@ -1667,13 +1687,15 @@ TEST_CASE_METHOD(
     const std::vector<uint8_t> newData(200, 2);
     sendChunk(firstBroker, routingName, jobId, 1, 0, 3, oldData);
     sendChunk(firstBroker, routingName, jobId, 1, 1, 3, oldData);
-    REQUIRE(
-        waitUntil(reactor, [this]() { return handler.chunks.size() == static_cast<size_t>(2); }));
+    REQUIRE(waitUntil(reactor, [this]() noexcept {
+        return handler.chunks.size() == static_cast<size_t>(2);
+    }));
 
     // the worker died, attempt two starts from chunk zero
     sendChunk(firstBroker, routingName, jobId, 2, 0, 2, newData);
-    REQUIRE(
-        waitUntil(reactor, [this]() { return handler.chunks.size() == static_cast<size_t>(3); }));
+    REQUIRE(waitUntil(reactor, [this]() noexcept {
+        return handler.chunks.size() == static_cast<size_t>(3);
+    }));
     REQUIRE(handler.chunks.at(2).attempt == static_cast<uint32_t>(2));
     REQUIRE(handler.chunks.at(2).chunkIndex == static_cast<uint64_t>(0));
     REQUIRE(handler.chunks.at(2).data == newData);
@@ -1688,8 +1710,9 @@ TEST_CASE_METHOD(
                 900,
                 CRC32::getCRC32(oldData.data(), oldData.size()));
     sendChunk(firstBroker, routingName, jobId, 2, 1, 2, newData);
-    REQUIRE(
-        waitUntil(reactor, [this]() { return handler.chunks.size() == static_cast<size_t>(4); }));
+    REQUIRE(waitUntil(reactor, [this]() noexcept {
+        return handler.chunks.size() == static_cast<size_t>(4);
+    }));
     REQUIRE(handler.failures.empty());
     REQUIRE(handler.results.empty());
     REQUIRE(client.getUnfinishedCount() == static_cast<size_t>(1));
@@ -1704,8 +1727,9 @@ TEST_CASE_METHOD(
                 2,
                 whole.size(),
                 CRC32::getCRC32(whole.data(), whole.size()));
-    REQUIRE(
-        waitUntil(reactor, [this]() { return handler.results.size() == static_cast<size_t>(1); }));
+    REQUIRE(waitUntil(reactor, [this]() noexcept {
+        return handler.results.size() == static_cast<size_t>(1);
+    }));
     REQUIRE(handler.results.at(0).second.getAttempt() == static_cast<uint32_t>(2));
     REQUIRE(handler.failures.empty());
 }
@@ -1734,8 +1758,9 @@ TEST_CASE_METHOD(TestJobClient,
 
     // a chunk after these still goes through
     sendChunk(firstBroker, routingName, jobId, 1, 0, 2, data);
-    REQUIRE(
-        waitUntil(reactor, [this]() { return handler.chunks.size() == static_cast<size_t>(1); }));
+    REQUIRE(waitUntil(reactor, [this]() noexcept {
+        return handler.chunks.size() == static_cast<size_t>(1);
+    }));
     REQUIRE(handler.chunks.at(0).jobId == jobId);
     REQUIRE(handler.failures.empty());
 }
@@ -1766,8 +1791,9 @@ TEST_CASE_METHOD(TestJobClient,
 
     // the job is still open and a real result ends it
     sendResult(firstBroker, routingName, jobId, getBytes("fine"));
-    REQUIRE(
-        waitUntil(reactor, [this]() { return handler.results.size() == static_cast<size_t>(1); }));
+    REQUIRE(waitUntil(reactor, [this]() noexcept {
+        return handler.results.size() == static_cast<size_t>(1);
+    }));
     REQUIRE(handler.failures.empty());
     REQUIRE(client.getDuplicateCount() == static_cast<uint64_t>(0));
 }
@@ -1784,8 +1810,9 @@ TEST_CASE_METHOD(TestJobClient,
     const uint64_t jobId = submit(client, "echo", std::vector<uint8_t>());
     REQUIRE(waitForCount(reactor, firstBroker, getType(JobqDefinitions::MessageType::SUBMIT), 1));
     sendResult(firstBroker, client.getRoutingName(), jobId, getBytes("first"));
-    REQUIRE(
-        waitUntil(reactor, [this]() { return handler.results.size() == static_cast<size_t>(1); }));
+    REQUIRE(waitUntil(reactor, [this]() noexcept {
+        return handler.results.size() == static_cast<size_t>(1);
+    }));
 
     // the follow-up job was sent
     REQUIRE(handler.followUpStatusType == JobqDefinitions::JobqStatusType::DONE);
@@ -1854,7 +1881,7 @@ TEST_CASE_METHOD(TestJobClient,
             }
         }
         submittedCount += batchCount;
-        REQUIRE(waitUntil(reactor, [this, submittedCount]() {
+        REQUIRE(waitUntil(reactor, [this, submittedCount]() noexcept {
             return handler.results.size() == submittedCount;
         }));
     }
@@ -1869,7 +1896,8 @@ TEST_CASE_METHOD(TestJobClient,
 
     // the result of a new job comes after it on the same pipe, so the forgotten one was taken first
     [[maybe_unused]] const uint64_t lastJobId = submit(client, "echo", std::vector<uint8_t>());
-    REQUIRE(waitUntil(reactor, [this]() { return handler.results.size() == jobCount + 1; }));
+    REQUIRE(
+        waitUntil(reactor, [this]() noexcept { return handler.results.size() == jobCount + 1; }));
     REQUIRE(client.getDuplicateCount() == static_cast<uint64_t>(1));
 
     // a job id that the set still holds stays a duplicate
