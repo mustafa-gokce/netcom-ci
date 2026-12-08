@@ -105,7 +105,7 @@ The configure step of Before you start also printed netcom's status block:
 Run the program of the project with `--help`, for example `build/consume_with_add_subdirectory --help`. It prints the usage on the standard output and ends with the exit code `0`:
 
 ```
-usage: netcom_example_37_consume_with_add_subdirectory [options]
+usage: consume_with_add_subdirectory [options]
   --help  print this usage text and exit
 ```
 
