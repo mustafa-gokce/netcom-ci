@@ -447,6 +447,26 @@ protected:
     }
 
     /*
+     * Get a counter of the control statistics of the broker, 0 when the broker does not list it.
+     */
+    [[nodiscard]] uint64_t getControlValue(const std::string &name) const
+    {
+        // look through the list
+        const std::vector<ControlMessages::ControlStatistic> controlStatistics
+            = this->broker->getControlStatistics();
+        const std::vector<ControlMessages::ControlStatistic>::const_iterator iterator
+            = std::find_if(controlStatistics.cbegin(),
+                           controlStatistics.cend(),
+                           [&name](const ControlMessages::ControlStatistic &controlStatistic) {
+                               return controlStatistic.name == name;
+                           });
+        if (iterator == controlStatistics.cend()) {
+            return 0;
+        }
+        return iterator->value;
+    }
+
+    /*
      * Send a SUBMIT of a client.
      */
     [[nodiscard]] bool submit(
@@ -1194,6 +1214,11 @@ TEST_CASE_METHOD(TestBrokerSecurity,
     REQUIRE(strangerWorker.getCount(
                 JobqDefinitions::fromMessageType(JobqDefinitions::MessageType::DISCONNECT))
             == static_cast<size_t>(0));
+
+    // the control statistics count both denials of the stranger and the handshake of alice
+    REQUIRE(waitCondition([this]() { return getControlValue("zap_denied") >= 2; }));
+    REQUIRE(getControlValue("zap_allowed") >= static_cast<uint64_t>(1));
+    REQUIRE(getControlValue("zap_malformed") == static_cast<uint64_t>(0));
 }
 
 TEST_CASE_METHOD(
