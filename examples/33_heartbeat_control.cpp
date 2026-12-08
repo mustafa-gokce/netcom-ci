@@ -7,7 +7,6 @@
 #include <functional>
 #include <future>
 #include <string>
-#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -110,15 +109,6 @@ private:
 };
 
 /*
- * Parse the command line, no argument or "--seconds N" with N from 1 to 3600 and "--endpoint ENDPOINT".
- * Get false when the command line is wrong.
- */
-[[nodiscard]] bool parseCommandLine(int argc,
-                                    char *argv[],
-                                    uint32_t &seconds,
-                                    std::string &endpoint);
-
-/*
  * Answer every waiting request of the control server, also a request that its socket dropped for its frame count.
  */
 void serveControlRequests(netcom::ControlServer::ControlServer &controlServer);
@@ -143,24 +133,27 @@ int main(int argc, char *argv[])
     using namespace netcom;
 
     // the command line answers --help and a wrong command line by itself
+    static constexpr uint64_t defaultSeconds = 2;
+    static constexpr uint64_t maximumSeconds = 3600;
+    static constexpr uint16_t controlPort = 5590;
     CommandLine::CommandLine commandLine("netcom_example_33_heartbeat_control", "");
-    commandLine.addTextOption("--seconds", "SECONDS", "run time, 2 by default", "");
-    commandLine.addTextOption("--endpoint", "ENDPOINT", "control endpoint of the server", "");
+    commandLine.addNumberOption("--seconds",
+                                "N",
+                                "run time in seconds",
+                                defaultSeconds,
+                                1,
+                                maximumSeconds);
+    commandLine.addTextOption("--endpoint",
+                              "ENDPOINT",
+                              "control endpoint of the server, tcp://127.0.0.1:* picks a port",
+                              Endpoint::getTcpEndpoint(Settings::LOOPBACK_ADDRESS, controlPort));
     int commandLineExitCode = 0;
     if (!commandLine.parse(argc, argv, commandLineExitCode)) {
         return commandLineExitCode;
     }
-
-    // command line must be empty or have the options
-    static constexpr int invalidCommandLineExitCode = 64;
-    static constexpr uint32_t defaultSeconds = 2;
-    static constexpr uint16_t controlPort = 5590;
-    uint32_t seconds = defaultSeconds;
-    std::string endpoint = Endpoint::getTcpEndpoint(Settings::LOOPBACK_ADDRESS, controlPort);
-    if (!parseCommandLine(argc, argv, seconds, endpoint)) {
-        Utils::printErrorLine(commandLine.getUsageText());
-        return invalidCommandLineExitCode;
-    }
+    const std::chrono::milliseconds runTime = std::chrono::seconds(
+        static_cast<int64_t>(commandLine.getNumber("--seconds")));
+    const std::string endpoint = commandLine.getText("--endpoint");
 
     // a Ctrl-C ends the loop like a STOP request does
     Utils::installStopHandlers();
@@ -182,7 +175,6 @@ int main(int argc, char *argv[])
     Utils::printLine("Started ControlServer on " + controlServer.getEndpoint());
 
     // a control client in a thread of its own stops the server when the run time is over
-    const std::chrono::milliseconds runTime = std::chrono::seconds(seconds);
     std::atomic<bool> serverEnded(false);
     std::future<bool> controlClientResult = std::async(std::launch::async,
                                                        runControlClient,
@@ -250,35 +242,6 @@ int main(int argc, char *argv[])
 
     // example finished successfully
     return controlClientAnswered && expectedPeers ? 0 : 1;
-}
-
-bool parseCommandLine(const int argc, char *argv[], uint32_t &seconds, std::string &endpoint)
-{
-    // read the options in pairs
-    for (int index = 1; index < argc; index += 2) {
-        // option must have a value
-        const std::string option = argv[index] != nullptr ? argv[index] : "";
-        if (index + 1 >= argc || argv[index + 1] == nullptr) {
-            return false;
-        }
-        const std::string value = argv[index + 1];
-
-        // run time of the example in seconds
-        static constexpr uint32_t maximumSeconds = 3600;
-        if (option == "--seconds") {
-            if (!netcom::Utils::parseUint32(value, seconds) || seconds < 1
-                || seconds > maximumSeconds) {
-                return false;
-            }
-        } else if (option == "--endpoint") {
-            endpoint = value;
-        } else {
-            return false;
-        }
-    }
-
-    // command line is right
-    return true;
 }
 
 void serveControlRequests(netcom::ControlServer::ControlServer &controlServer)

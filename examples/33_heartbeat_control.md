@@ -75,7 +75,7 @@ To stop the program from outside, run it with a long run time, `build/netcom_exa
 - `Peer beta expired` comes about 300 ms after the last heartbeat of `beta`, which is a third of the run time. The line may come before or after `STATUS`, because the two run in two threads.
 - `alive_peers=1` says that the tracker has forgotten `beta` and still knows `alpha`.
 - `STOP: stopping` is the response of the server before it ends. The server closes its socket with a linger, so the response leaves before the program exits.
-- A wrong command line, such as `--seconds many`, prints the usage text and ends with the exit code `64`. The exit code `1` means that the control port was busy, that a request was not answered or that the peers did not behave as described.
+- A wrong command line, such as `--seconds many`, prints its reason, `option --seconds needs a number, got many`, and the usage text on the standard error and ends with the exit code `64`. The exit code `1` means that the control port was busy, that a request was not answered or that the peers did not behave as described.
 
 ## Step 7: Ask for the usage
 
@@ -84,8 +84,8 @@ Run `build/netcom_example_33_heartbeat_control --help`. It prints the usage on t
 ```
 usage: netcom_example_33_heartbeat_control [options]
   --help               print this usage text and exit
-  --seconds SECONDS    run time, 2 by default
-  --endpoint ENDPOINT  control endpoint of the server
+  --seconds N          run time in seconds (1 to 3600, default 2)
+  --endpoint ENDPOINT  control endpoint of the server, tcp://127.0.0.1:* picks a port (default tcp://127.0.0.1:5590)
 ```
 
 An unknown option or argument, such as `build/netcom_example_33_heartbeat_control --unknown-option`, prints its reason and the same usage on the standard error and ends with the exit code `64`.
