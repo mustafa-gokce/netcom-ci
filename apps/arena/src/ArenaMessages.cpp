@@ -1048,14 +1048,14 @@ DeltaMessage::DeltaMessage(const uint8_t *data, const size_t size)
     uint64_t readBaseTick = 0;
     uint64_t readAcknowledgedSequence = 0;
     std::vector<uint8_t> changeBytes;
-    std::vector<EntityChange> readEntityChanges;
+    std::vector<EntityChange> decodedEntityChanges;
     if (!MessageReader::readUint64(elements[0], readTick)
         || !MessageReader::readUint64(elements[1], readBaseTick)
         || !MessageReader::readUint64(elements[2], readAcknowledgedSequence)
         || !MessageReader::readBinary(elements[3], Settings::MaximumBinarySize, changeBytes)
         || !ArenaMessages::readEntityChanges(changeBytes.data(),
                                              changeBytes.size(),
-                                             readEntityChanges)) {
+                                             decodedEntityChanges)) {
         this->messageStatusType = Definitions::MessageStatusType::MALFORMED_PAYLOAD;
         return;
     }
@@ -1064,7 +1064,7 @@ DeltaMessage::DeltaMessage(const uint8_t *data, const size_t size)
     this->tick = readTick;
     this->baseTick = readBaseTick;
     this->acknowledgedSequence = readAcknowledgedSequence;
-    this->entityChanges = readEntityChanges;
+    this->entityChanges = decodedEntityChanges;
     this->bytes.assign(data, data + size);
 }
 
