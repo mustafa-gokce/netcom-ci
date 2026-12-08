@@ -133,6 +133,7 @@ public:
      * The touched accounts get their new balances, the postings their balance after, a hold starts or ends.
      * The sealed audit record of the entry goes into the outbox with the next sequence and the chained hash.
      * The pair of scope and request key is unique among the entries, a second entry of a request is CONSTRAINT.
+     * The book must agree with the balances of the rows after the entry, else CONSTRAINT and nothing is stored.
      */
     [[nodiscard]] DatabaseStatusType storeEntry(const AccountBook::BookEntry &bookEntry,
                                                 const AccountBook::AccountBook &accountBook,
@@ -145,6 +146,7 @@ public:
     /*
      * Store an entry of a replayed audit record with its own entry id, sequence and record hash, for a restore.
      * The record must follow the audit head of the database, else CONSTRAINT.
+     * The book that applied the entry must agree with the balances of the rows, else CONSTRAINT and nothing is stored.
      */
     [[nodiscard]] DatabaseStatusType storeAuditedEntry(const LedgerMessages::AuditEntry &auditEntry,
                                                        const LedgerMessages::AuditRecord &auditRecord,
