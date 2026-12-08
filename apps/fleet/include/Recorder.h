@@ -15,6 +15,7 @@
 #include "../../../core/include/Clock.h"
 #include "../../../transport/include/Context.h"
 #include "../../../transport/include/GenericWorker.h"
+#include "../../../transport/include/Poller.h"
 #include "../../../transport/include/Reactor.h"
 #include "../../../transport/include/Socket.h"
 #include "../../../transport/include/SocketOptions.h"
@@ -32,6 +33,8 @@ public:
      * The PULL takes a batch only when the inproc PUSH can take it, so a full writer queue stops the receiving.
      * Then the durable path blocks up to the devices instead of dropping.
      * A message that is not a device frame and a batch envelope is counted and dropped.
+     * At the stop the batches that wait in the PULL still go to the writer, for at most the request timeout.
+     * A batch that the writer did not take then is counted as failed, never lost in silence.
      */
     explicit Recorder(Context::Context &context,
                       const Clock::Clock &clock,
@@ -49,6 +52,12 @@ public:
     // delete move constructor and move assignment operator
     Recorder(Recorder &&) = delete;
     Recorder &operator=(Recorder &&) = delete;
+
+public:
+    /*
+     * Stop the loop of the recorder through its flag and join the thread, then the writer stops.
+     */
+    void stop() final;
 
 public:
     /*
@@ -83,19 +92,47 @@ protected:
     [[nodiscard]] bool openSockets(Reactor::Reactor &reactor) final;
 
     /*
-     * Close the sockets, then stop the writer so that it writes every batch that it got.
+     * Hand the batches that wait to the writer, close the sockets, then stop the writer so that it writes them.
      */
     void closeSockets() final;
 
     /*
-     * Hand a batch of the PULL to the writer.
+     * Poll the PULL only while the writer has room and hand its batches over, until the stop flag is set.
+     */
+    void runLoop(Reactor::Reactor &reactor) final;
+
+    /*
+     * The loop reads its sockets itself, the reactor hands it nothing.
      */
     void onReceivedMessage(size_t socketIndex, std::vector<zmq::message_t> &frames) final;
 
     /*
-     * The recorder has no timers.
+     * The recorder has no timers, its writer keeps the flush period.
      */
     void maintain(std::chrono::milliseconds currentTime) final;
+
+private:
+    /*
+     * Receive batches of the PULL while the writer has room for them, at most one queue.
+     * Get false when the PULL had no more batch, true when the writer is full or the queue was taken.
+     */
+    [[nodiscard]] bool receiveBatches(Poller::Poller &writerPoller);
+
+    /*
+     * Check that a message is a device frame and a batch envelope and make it the record that waits.
+     * Get false and count the message when it is not a batch.
+     */
+    [[nodiscard]] bool takeBatch(const std::vector<zmq::message_t> &frames);
+
+    /*
+     * Hand the record that waits to the writer without waiting, get whether the writer took it.
+     */
+    [[nodiscard]] bool sendPendingRecord();
+
+    /*
+     * Hand the record that waits and the batches of the PULL to the writer at the stop, up to the request timeout.
+     */
+    void drainBatches();
 
 private:
     const std::vector<std::string> sourceEndpoints;         // durable outputs of the proxy nodes
@@ -104,9 +141,12 @@ private:
     RecordWriter::RecordWriter recordWriter;                // writer thread
     Socket::Socket sourceSocket;                            // PULL of the proxy
     Socket::Socket writerSocket;                            // inproc PUSH to the writer
-    size_t sourceIndex;                                     // reactor index of the PULL
+    std::vector<zmq::message_t> pendingFrames;              // record that waits for the writer
+    bool pending;                                           // a record waits
+    std::atomic<bool> stopRequested;                        // stop flag of the loop
     std::atomic<uint64_t> receivedCount;                    // batches received
     std::atomic<uint64_t> malformedCount;                   // messages dropped
+    std::atomic<uint64_t> refusedCount;                     // records that the writer did not take
 };
 
 } // namespace netcom::Recorder
