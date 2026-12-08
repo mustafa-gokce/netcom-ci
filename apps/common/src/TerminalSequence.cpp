@@ -91,13 +91,9 @@ namespace {
         keyType = KeyType::RIGHT;
     } else if (finalByte == 'D') {
         keyType = KeyType::LEFT;
-    } else if (finalByte == 'H') {
+    } else if (finalByte == 'H' || (finalByte == '~' && (digits == "1" || digits == "7"))) {
         keyType = KeyType::HOME;
-    } else if (finalByte == 'F') {
-        keyType = KeyType::END;
-    } else if (finalByte == '~' && (digits == "1" || digits == "7")) {
-        keyType = KeyType::HOME;
-    } else if (finalByte == '~' && (digits == "4" || digits == "8")) {
+    } else if (finalByte == 'F' || (finalByte == '~' && (digits == "4" || digits == "8"))) {
         keyType = KeyType::END;
     } else if (finalByte == '~' && digits == "3") {
         keyType = KeyType::DELETE;
