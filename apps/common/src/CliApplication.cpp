@@ -1089,8 +1089,8 @@ void CliApplication::addReceived(const std::string &topic, const Envelope::Envel
 
 bool CliApplication::writeCsv(const std::string &path) const
 {
-    // open the file
-    std::ofstream stream(path, std::ios::out | std::ios::trunc);
+    // open the file in binary mode, so its lines end with the same byte on every platform
+    std::ofstream stream(path, std::ios::out | std::ios::binary | std::ios::trunc);
     if (!stream.is_open()) {
         const std::string warningMessage = "The file " + path + " can not be written";
         Utils::logWarning(warningMessage);
