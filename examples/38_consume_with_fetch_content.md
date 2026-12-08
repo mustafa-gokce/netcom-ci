@@ -92,7 +92,7 @@ The configure step printed netcom's status block with `PROJECT_NAME : netcom (su
 Run the program of the project with `--help`, for example `build/consume_with_fetch_content --help`. It prints the usage on the standard output and ends with the exit code `0`:
 
 ```
-usage: netcom_example_38_consume_with_fetch_content [options]
+usage: consume_with_fetch_content [options]
   --help  print this usage text and exit
 ```
 

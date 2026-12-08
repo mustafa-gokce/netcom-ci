@@ -58,7 +58,7 @@ int main(int argc, char *argv[])
 
     // the usage names the one option, --help prints it on the standard output
     static constexpr int invalidCommandLineExitCode = 64;
-    const std::string programName = "netcom_example_38_consume_with_fetch_content";
+    const std::string programName = "consume_with_fetch_content";
     const std::string usageText = "usage: " + programName
                                   + " [options]\n  --help  print this usage text and exit";
     if (argc == 2 && std::string(argv[1]) == "--help") {
