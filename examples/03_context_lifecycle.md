@@ -24,7 +24,7 @@ To build only this example, run `cmake --build build --target netcom_example_03_
 
 ## Step 1: Read main() and the helpers
 
-Open `examples/03_context_lifecycle.cpp`. `parseCommandLine()` accepts no argument or the single argument `hang`. Every other command line prints a warning and the usage text and ends with the exit code 64. In the default mode `main()` runs four checks, and each check creates, uses and terminates a context of its own, so one check can not disturb the next.
+Open `examples/03_context_lifecycle.cpp`. `parseArguments()` accepts no argument or the single argument `hang` from the arguments that the `CommandLine` of `apps/common` left outside the options. Every other command line prints its reason and the usage text on the standard error and ends with the exit code 64. In the default mode `main()` runs four checks, and each check creates, uses and terminates a context of its own, so one check can not disturb the next.
 
 Every check ends with `closeAndTerminate()`. It closes every socket that the check created with `zmq_close()`, and only then calls `zmq_ctx_term()`. A socket that could not be created is a null pointer in the list and is skipped. Because the work of a check sits in a function of its own (`exchangeMessage()`, `bindTwice()`, `queueUnsentMessage()`), a failure in the middle returns early and the check still closes and terminates in the right order.
 
@@ -109,7 +109,7 @@ An unknown option or argument, such as `build/netcom_example_03_context_lifecycl
 2. Terminate before closing. In `closeAndTerminate()` move the block of `zmq_ctx_term()` above the `std::for_each()` that closes the sockets. `zmq_ctx_term()` blocks until every socket is closed, and the sockets are closed only after it returns, so the program hangs in the first check. The sockets must always be closed first.
 3. Forget the shutdown. In `checkBlockedCall()` remove the `zmq_ctx_shutdown()` call. The receive of the thread blocks and `blockedThread.join()` hangs, which is the reason that a real program always has a stop path through `zmq_ctx_shutdown()`.
 4. Use the context option. In `checkCleanOrder()` add `zmq_ctx_set(context, ZMQ_BLOCKY, 0);` after `zmq_ctx_new()`. New sockets of this context now have linger 0 by default, and `default linger of a socket` prints `0`.
-5. Ask for help. Run `build/netcom_example_03_context_lifecycle stop`. The program warns `Expected no arguments or: hang`, prints the usage text and ends with the exit code `64`.
+5. Ask for help. Run `build/netcom_example_03_context_lifecycle stop`. The program prints `netcom_example_03_context_lifecycle: expected no argument or hang` and the usage text and ends with the exit code `64`.
 
 ## Where this is used
 

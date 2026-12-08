@@ -18,9 +18,11 @@
 #include "../core/include/Utils.h"
 
 /*
- * Parse the command line, warn the user and get false on any error.
+ * Parse the arguments outside the options and get false with the reason on any error.
  */
-[[nodiscard]] bool parseCommandLine(int argc, char *argv[], bool &hangRequested);
+[[nodiscard]] bool parseArguments(const std::vector<std::string> &arguments,
+                                  bool &hangRequested,
+                                  std::string &reason);
 
 /*
  * Warn the user that a call of the libzmq C API returned -1 or null, with the text of zmq_errno.
@@ -123,14 +125,11 @@ int main(int argc, char *argv[])
         return commandLineExitCode;
     }
 
-    // settings of the example
-    static constexpr int invalidCommandLineExitCode = 64;
-
-    // command line must be valid
+    // the arguments outside the options must be valid
     bool hangRequested = false;
-    if (!parseCommandLine(argc, argv, hangRequested)) {
-        Utils::printErrorLine(commandLine.getUsageText());
-        return invalidCommandLineExitCode;
+    std::string reason;
+    if (!parseArguments(commandLine.getArguments(), hangRequested, reason)) {
+        return commandLine.refuse(reason);
     }
 
     // hang mode shows the classic hang and does not end by itself
@@ -148,26 +147,25 @@ int main(int argc, char *argv[])
     return cleanOrderChecked && addressInUseChecked && lingerChecked && blockedCallChecked ? 0 : 1;
 }
 
-bool parseCommandLine(const int argc, char *argv[], bool &hangRequested)
+bool parseArguments(const std::vector<std::string> &arguments,
+                    bool &hangRequested,
+                    std::string &reason)
 {
-    using namespace netcom;
-
     // no arguments run the checks
-    const std::vector<std::string> arguments(argv + 1, argv + argc);
     if (arguments.empty()) {
         return true;
     }
 
     // the only argument is hang
     if (arguments.size() != 1 || arguments.at(0) != "hang") {
-        Utils::logWarning("Expected no arguments or: hang");
+        reason = "expected no argument or hang";
         return false;
     }
 
     // set the hang mode
     hangRequested = true;
 
-    // command line parsed successfully
+    // arguments parsed successfully
     return true;
 }
 
