@@ -44,11 +44,12 @@ public:
      * Keyframes and deltas of one channel: the room topic, one player session or the spectator topic (added in L100).
      * A keyframe goes out on the first tick, every keyframe interval and after a NACK, a delta on the other ticks.
      * Every delta is against the latest keyframe, so a lost delta costs nothing and only a lost keyframe is NACKed.
+     * A delta that the wire can not carry, with more changes than a room has entities or too many bytes, becomes a keyframe.
      * The spectator channel sends keyframes only, single-frame messages that a conflated socket may replace.
      * The bytes of every snapshot are counted for the bandwidth budget.
      */
     explicit SnapshotBuilder(ArenaDefinitions::ChannelType channelType, uint32_t keyframeInterval);
-    ~SnapshotBuilder() = default;
+    ~SnapshotBuilder();
 
     // delete copy constructor and copy assignment operator
     SnapshotBuilder(const SnapshotBuilder &) = delete;
