@@ -264,7 +264,7 @@ int runControl(const netcom::CommandLine::CommandLine &commandLine)
         || arguments.at(0) != "control" || arguments.at(2) != "rate") {
         return commandLine.refuse("the arguments must be control DEVICE rate [N]");
     }
-    const std::string deviceName = arguments.at(1);
+    const std::string &deviceName = arguments.at(1);
     if (!FleetDefinitions::getDeviceNameValid(deviceName)) {
         return commandLine.refuse("the device name " + deviceName
                                   + " is not a name such as site1.dev0007");
