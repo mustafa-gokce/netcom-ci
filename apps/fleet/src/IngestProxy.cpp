@@ -186,11 +186,11 @@ IngestProxy::~IngestProxy()
 }
 
 void IngestProxy::setTopicAccessTable(
-    const std::shared_ptr<const TopicAccessTable::TopicAccessTable> &topicAccessTable)
+    const std::shared_ptr<const TopicAccessTable::TopicAccessTable> &changedTopicAccessTable)
 {
     // hand the table over to the thread of the proxy, which takes it at its next maintain
     const std::lock_guard<std::mutex> locker(this->statisticsMutex);
-    this->nextTopicAccessTable = topicAccessTable;
+    this->nextTopicAccessTable = changedTopicAccessTable;
     this->nextTopicAccessTableSet = true;
 }
 

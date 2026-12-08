@@ -122,7 +122,7 @@ public:
      * A null table turns the ACLs off; the ACL mode of the public XPUB is chosen at start from the table then.
      */
     void setTopicAccessTable(
-        const std::shared_ptr<const TopicAccessTable::TopicAccessTable> &topicAccessTable);
+        const std::shared_ptr<const TopicAccessTable::TopicAccessTable> &changedTopicAccessTable);
 
     /*
      * Get a copy of the counters, read under a lock.
