@@ -7,7 +7,6 @@
 #include <mutex>
 #include <set>
 #include <string>
-#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -235,7 +234,7 @@ private:
 };
 
 /*
- * Parse the command line, get false for a wrong one.
+ * Parse the command line and get false with the reason for a wrong one.
  */
 [[nodiscard]] bool parseCommandLine(
     int argc,
@@ -243,7 +242,8 @@ private:
     std::string &endpoint,
     uint32_t &workerCount,
     uint32_t &requestCount,
-    netcom::WorkerSelector::SelectionStrategyType &selectionStrategyType);
+    netcom::WorkerSelector::SelectionStrategyType &selectionStrategyType,
+    std::string &reason);
 
 /*
  * Wait until the socket has a message, get false when the timeout passes first.
@@ -334,18 +334,16 @@ int main(int argc, char *argv[])
         return commandLineExitCode;
     }
 
-    // exit code of a wrong command line
-    static constexpr int invalidCommandLineExitCode = 64;
-
     // command line must be valid
     std::string endpoint;
     uint32_t workerCount = 4;
     uint32_t requestCount = 0;
     WorkerSelector::SelectionStrategyType selectionStrategyType
         = WorkerSelector::SelectionStrategyType::LEAST_RECENTLY_USED;
-    if (!parseCommandLine(argc, argv, endpoint, workerCount, requestCount, selectionStrategyType)) {
-        Utils::printErrorLine(commandLine.getUsageText());
-        return invalidCommandLineExitCode;
+    std::string reason;
+    if (!parseCommandLine(
+            argc, argv, endpoint, workerCount, requestCount, selectionStrategyType, reason)) {
+        return commandLine.refuse(reason);
     }
     Utils::installStopHandlers();
 
@@ -379,7 +377,8 @@ bool parseCommandLine(const int argc,
                       std::string &endpoint,
                       uint32_t &workerCount,
                       uint32_t &requestCount,
-                      netcom::WorkerSelector::SelectionStrategyType &selectionStrategyType)
+                      netcom::WorkerSelector::SelectionStrategyType &selectionStrategyType,
+                      std::string &reason)
 {
     using namespace netcom;
 
@@ -390,7 +389,7 @@ bool parseCommandLine(const int argc,
         const bool known = argument == "--serve" || argument == "--workers"
                            || argument == "--requests" || argument == "--strategy";
         if (!known || index + 1 >= arguments.size()) {
-            Utils::logWarning("Unknown option or missing value: " + argument);
+            reason = "unknown option or missing value: " + argument;
             return false;
         }
         const std::string &value = arguments.at(index + 1);
@@ -400,18 +399,18 @@ bool parseCommandLine(const int argc,
             endpoint = value;
         } else if (argument == "--workers") {
             if (!Utils::parseUint32(value, workerCount) || workerCount == 0) {
-                Utils::logWarning("The worker count is no number above zero: " + value);
+                reason = "the worker count is no number above zero: " + value;
                 return false;
             }
         } else if (argument == "--requests") {
             if (!Utils::parseUint32(value, requestCount)) {
-                Utils::logWarning("The request count is no number: " + value);
+                reason = "the request count is no number: " + value;
                 return false;
             }
         } else {
             selectionStrategyType = WorkerSelector::toSelectionStrategyType(value);
             if (selectionStrategyType == WorkerSelector::SelectionStrategyType::UNKNOWN) {
-                Utils::logWarning("The selection strategy is unknown: " + value);
+                reason = "the selection strategy is unknown: " + value;
                 return false;
             }
         }
@@ -419,7 +418,7 @@ bool parseCommandLine(const int argc,
 
     // options must come with the endpoint of the server that they are meant for
     if (endpoint.empty() && !arguments.empty()) {
-        Utils::logWarning("The options --workers, --requests and --strategy need --serve");
+        reason = "the options --workers, --requests and --strategy need --serve";
         return false;
     }
 
