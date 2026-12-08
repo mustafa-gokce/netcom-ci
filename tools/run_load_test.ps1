@@ -7,7 +7,8 @@
 # The driver is the program netcom_<study>_load of the build directory; it takes --size smoke|full|soak and --seed N
 # and prints the invariant and measured lines that tools/load_report.py reads.
 # This script adds the machine lines and, once a second, the working set of the driver from Get-Process.
-# The soak size also checks that the working set stays within SOAK_BAND_PERCENT of its first sample.
+# The soak size also checks that the working set stays within SOAK_BAND_PERCENT of its sample after
+# SOAK_WARM_UP_SECONDS, because a driver builds its tables and fills its queues first.
 # A study that runs several programs has the script tests/e2e/<study>_load_test.ps1 as its driver instead: it gets the
 # build directory first, then --size, --seed and every further option of this command line, and it samples the
 # memory of its own programs, so this script samples nothing for it.
@@ -29,6 +30,7 @@ $SOURCE_DIRECTORY = Split-Path -Parent $PSScriptRoot
 $BUILD_DIRECTORY = if ($env:BUILD_DIRECTORY) { $env:BUILD_DIRECTORY } else { Join-Path $SOURCE_DIRECTORY 'build' }
 $SEED = if ($env:SEED) { $env:SEED } else { '1' }
 $SOAK_BAND_PERCENT = if ($env:SOAK_BAND_PERCENT) { [int]$env:SOAK_BAND_PERCENT } else { 25 }
+$SOAK_WARM_UP_SECONDS = if ($env:SOAK_WARM_UP_SECONDS) { [int]$env:SOAK_WARM_UP_SECONDS } else { 60 }
 $EXECUTABLE_SUFFIX = if ($IsWindows) { '.exe' } else { '' }
 
 # print the usage text
@@ -40,6 +42,7 @@ function print_usage {
     Write-Output "  --build-dir DIR  build directory with the load driver (default $BUILD_DIRECTORY)"
     Write-Output '  driver options   further --name VALUE pairs for a script driver, such as --strategy all for jobq'
     Write-Output "  SOAK_BAND_PERCENT is the allowed growth of the working set in a soak run (default $SOAK_BAND_PERCENT)"
+    Write-Output "  SOAK_WARM_UP_SECONDS is the time before the base sample of the band (default $SOAK_WARM_UP_SECONDS)"
 }
 
 # parse the arguments, the options that this script does not know go to a script driver
@@ -131,8 +134,10 @@ $process = Start-Process -FilePath $DRIVER -ArgumentList $driverArguments -NoNew
                          -RedirectStandardOutput $outputFile -RedirectStandardError "$outputFile.err"
 $null = $process.Handle
 $firstMemory = 0
+$warmMemory = 0
 $lastMemory = 0
 $peakMemory = 0
+$sampleCount = 0
 while (-not $process.HasExited) {
     if (Test-Path $DRIVER_SCRIPT) {
         Start-Sleep -Seconds 1
@@ -142,6 +147,10 @@ while (-not $process.HasExited) {
     if ($process.WorkingSet64 -gt 0) {
         if ($firstMemory -eq 0) {
             $firstMemory = [int64]($process.WorkingSet64 / 1024)
+        }
+        $sampleCount += 1
+        if ($sampleCount -gt $SOAK_WARM_UP_SECONDS -and $warmMemory -eq 0) {
+            $warmMemory = [int64]($process.WorkingSet64 / 1024)
         }
         $lastMemory = [int64]($process.WorkingSet64 / 1024)
         $peakMemory = [int64]($process.PeakWorkingSet64 / 1024)
@@ -154,14 +163,17 @@ Remove-Item $outputFile, "$outputFile.err" -ErrorAction SilentlyContinue
 
 # write the memory lines and the soak invariant
 if ($firstMemory -gt 0) {
+    Add-Content -Path $REPORT_FILE -Value "measured,$STUDY,size=$SIZE,rss_first,$firstMemory,KiB"
+    if ($warmMemory -gt 0) {
+        Add-Content -Path $REPORT_FILE -Value "measured,$STUDY,size=$SIZE,rss_warm,$warmMemory,KiB"
+    }
     Add-Content -Path $REPORT_FILE -Value @(
-        "measured,$STUDY,size=$SIZE,rss_first,$firstMemory,KiB",
         "measured,$STUDY,size=$SIZE,rss_last,$lastMemory,KiB",
         "measured,$STUDY,size=$SIZE,rss_peak,$peakMemory,KiB"
     )
 }
 if ($SIZE -eq 'soak' -and -not (Test-Path $DRIVER_SCRIPT)) {
-    $allowedMemory = [int64]($firstMemory * (100 + $SOAK_BAND_PERCENT) / 100)
+    $allowedMemory = [int64]($warmMemory * (100 + $SOAK_BAND_PERCENT) / 100)
     $state = if ($lastMemory -gt 0 -and $lastMemory -le $allowedMemory) { 'ok' } else { 'FAILED' }
     Add-Content -Path $REPORT_FILE -Value "invariant,$STUDY,memory flat,$state,$lastMemory KiB of at most $allowedMemory KiB"
 }
