@@ -65,6 +65,17 @@ Then run `echo $?` to see the exit code. It prints `0`.
 - `object built in a zone` shows `93 01 02 03` for the vector of 1, 2 and 3.
 - The last line says that every round trip matched.
 
+## Step 7: Ask for the usage
+
+Run `build/netcom_example_28_msgpack_dynamic --help`. It prints the usage on the standard output and ends with the exit code `0`:
+
+```
+usage: netcom_example_28_msgpack_dynamic [options]
+  --help  print this usage text and exit
+```
+
+An unknown option or argument, such as `build/netcom_example_28_msgpack_dynamic --unknown-option`, prints its reason and the same usage on the standard error and ends with the exit code `64`.
+
 ## Try it yourself
 
 1. Add a binary to the nested map: change its `packer.pack_map(2)` to `packer.pack_map(3)` and append `packer.pack(std::string("raw"));`, `packer.pack_bin(2);` and `packer.pack_bin_body("ab", 2);`. The walker prints `raw:bin(2)` and the `walk by type` line shows `FAIL`, because its expected text has no such pair.
