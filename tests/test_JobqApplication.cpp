@@ -321,8 +321,9 @@ public:
                                         std::ref(this->workerCount),
                                         std::cref(this->stopRequested));
         const size_t expectedCount = serviceTypes.size();
-        REQUIRE(TestSupport::waitFor(
-            [this, expectedCount]() { return this->workerCount.load() >= expectedCount; }));
+        REQUIRE(TestSupport::waitFor([this, expectedCount]() noexcept {
+            return this->workerCount.load() >= expectedCount;
+        }));
     }
 
     /*
