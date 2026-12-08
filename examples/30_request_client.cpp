@@ -202,14 +202,15 @@ private:
 };
 
 /*
- * Parse the command line, get false for a wrong one.
+ * Parse the command line and get false with the reason for a wrong one.
  */
 [[nodiscard]] bool parseCommandLine(int argc,
                                     char *argv[],
                                     bool &scheduleOnly,
                                     uint32_t &seed,
                                     std::vector<std::string> &endpoints,
-                                    uint32_t &requestCount);
+                                    uint32_t &requestCount,
+                                    std::string &reason);
 
 /*
  * Print the delays that the retry policy of the seed draws and the times of the attempts that follow from them.
@@ -283,17 +284,14 @@ int main(int argc, char *argv[])
         return commandLineExitCode;
     }
 
-    // exit code of a wrong command line
-    static constexpr int invalidCommandLineExitCode = 64;
-
     // command line must be valid
     bool scheduleOnly = false;
     uint32_t seed = 3;
     std::vector<std::string> endpoints;
     uint32_t requestCount = 1;
-    if (!parseCommandLine(argc, argv, scheduleOnly, seed, endpoints, requestCount)) {
-        Utils::printErrorLine(commandLine.getUsageText());
-        return invalidCommandLineExitCode;
+    std::string reason;
+    if (!parseCommandLine(argc, argv, scheduleOnly, seed, endpoints, requestCount, reason)) {
+        return commandLine.refuse(reason);
     }
     Utils::installStopHandlers();
 
@@ -354,7 +352,8 @@ bool parseCommandLine(const int argc,
                       bool &scheduleOnly,
                       uint32_t &seed,
                       std::vector<std::string> &endpoints,
-                      uint32_t &requestCount)
+                      uint32_t &requestCount,
+                      std::string &reason)
 {
     using namespace netcom;
 
@@ -374,7 +373,7 @@ bool parseCommandLine(const int argc,
         const bool known = argument == "--seed" || argument == "--endpoint"
                            || argument == "--count";
         if (!known || index + 1 >= arguments.size()) {
-            Utils::logWarning("Unknown option or missing value: " + argument);
+            reason = "unknown option or missing value: " + argument;
             return false;
         }
         ++index;
@@ -382,12 +381,12 @@ bool parseCommandLine(const int argc,
         if (argument == "--endpoint") {
             endpoints.push_back(value);
         } else if (argument == "--seed" && !Utils::parseUint32(value, seed)) {
-            Utils::logWarning("The seed is no number: " + value);
+            reason = "the seed is no number: " + value;
             return false;
         } else if (argument == "--count") {
             countGiven = true;
             if (!Utils::parseUint32(value, requestCount)) {
-                Utils::logWarning("The count is no number: " + value);
+                reason = "the count is no number: " + value;
                 return false;
             }
         }
@@ -395,7 +394,7 @@ bool parseCommandLine(const int argc,
 
     // count must come with the real servers that it is meant for
     if (countGiven && endpoints.empty()) {
-        Utils::logWarning("The option --count needs at least one --endpoint");
+        reason = "the option --count needs at least one --endpoint";
         return false;
     }
 
