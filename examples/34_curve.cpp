@@ -4,7 +4,6 @@
 #include <cstdint>
 #include <cstdio>
 #include <string>
-#include <string_view>
 #include <vector>
 
 #include <zmq.hpp>
@@ -94,12 +93,6 @@ private:
 };
 
 /*
- * Parse the command line, no argument or "--keep" to leave the key files in the working directory.
- * Get false when the command line is wrong.
- */
-[[nodiscard]] bool parseCommandLine(int argc, char *argv[], bool &keepFiles);
-
-/*
  * Print what the key functions give for a generated pair and check the derivation and the Z85 text.
  */
 [[nodiscard]] bool printKeys(const netcom::CurveKeyPair::CurveKeyPair &curveKeyPair);
@@ -163,13 +156,8 @@ int main(int argc, char *argv[])
         return commandLineExitCode;
     }
 
-    // command line must be empty or "--keep"
-    static constexpr int invalidCommandLineExitCode = 64;
-    bool keepFiles = false;
-    if (!parseCommandLine(argc, argv, keepFiles)) {
-        Utils::printErrorLine(commandLine.getUsageText());
-        return invalidCommandLineExitCode;
-    }
+    // the flag --keep leaves the key files in the working directory
+    const bool keepFiles = commandLine.getFlag("--keep");
 
     // generate the key pairs of the server and of the client
     Utils::printLine("== key pairs");
@@ -287,23 +275,6 @@ int main(int argc, char *argv[])
 
     // example finished successfully
     return succeeded ? 0 : 1;
-}
-
-bool parseCommandLine(const int argc, char *argv[], bool &keepFiles)
-{
-    // no argument keeps the default
-    if (argc == 1) {
-        return true;
-    }
-
-    // one option is known
-    if (argc == 2 && argv[1] != nullptr && std::string(argv[1]) == "--keep") {
-        keepFiles = true;
-        return true;
-    }
-
-    // anything else is wrong
-    return false;
 }
 
 bool printKeys(const netcom::CurveKeyPair::CurveKeyPair &curveKeyPair)

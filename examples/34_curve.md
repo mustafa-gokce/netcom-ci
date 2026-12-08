@@ -85,7 +85,7 @@ Then run `echo $?`. It prints `0`. With `--keep` the files stay, and `cat exampl
 - The order `HANDSHAKE_SUCCEEDED` before the received line is not fixed: the monitor reports the event a moment after the message arrives. The program waits for both.
 - `HANDSHAKE_FAILED_PROTOCOL` means that the peer broke the rules of the handshake. A client with the wrong server key does exactly that. A client that the server knows but does not allow gives `HANDSHAKE_FAILED_AUTH` instead; example 35 shows it.
 - The last check is the pitfall of the key file: a text file ends with a newline, and a key of 41 characters is no key. `getKeyStatusType()` says `WRONG_SIZE`, and `KeyStore` cuts the line ending of its own files, so a file that you edit by hand with an editor still loads.
-- A wrong command line, such as `--keeep`, prints the usage text and ends with the exit code `64`.
+- A wrong command line, such as `--keeep`, prints its reason, `unknown option --keeep`, and the usage text and ends with the exit code `64`.
 
 ## Step 7: Ask for the usage
 
