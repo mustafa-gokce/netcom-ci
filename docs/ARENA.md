@@ -5,7 +5,7 @@ tick, compact snapshots and deltas, sessions that survive a reconnect, a termina
 interpolation, bots and golden replays, anti-cheat, a lobby that places rooms by load, spectators that only get what
 somebody watches, a load day with a tick budget, and an optional lecture with UDP snapshots over the draft API. This
 document is the design of `apps/arena`; it is written in L096 and grows with the lectures L097 to L108. The wire format
-is chapter 10 of [PROTOCOL.md](PROTOCOL.md), the ports are in the port table of [OVERVIEW.md](OVERVIEW.md) and the
+is chapter 13 of [PROTOCOL.md](PROTOCOL.md), the ports are in the port table of [OVERVIEW.md](OVERVIEW.md) and the
 keys and tickets in [SECURITY.md](SECURITY.md).
 
 ## 1. What the seed lacked
