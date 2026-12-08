@@ -291,13 +291,14 @@ connects to in the column "Connects to".
 | netcom_jobq_worker | none | 5621 | 5521 and 5531 | none, a second worker on the same computer takes `--control tcp://127.0.0.1:*` |
 | netcom_jobq_client | none | none | 5520 and 5530 | none |
 | netcom_jobq_monitor | none | none | 5522, or with `--tap` the capture endpoint that `--tap` of the broker names | none |
-| netcom_fleet_devices | 5560 live `PUB` | 5640 | 5561 and 5563 | none |
-| netcom_fleet_proxy | 5561 ingest `XSUB`, 5562 public `XPUB`, 5563 durable `PULL`, 5557 capture, 5900 legacy gateway | 5591 | none | `--node N` (1 to 3) adds 100 x N to every port, so node 1 is 5661, 5662, 5663, 5657, 6000 and 5691 |
-| netcom_fleet_cache | 5564 last values `XPUB`, 5565 registry `ROUTER` | 5642 | 5562 | none |
-| netcom_fleet_recorder | none | 5643 | 5562 | none |
-| netcom_fleet_dashboard | none | none | 5562 | none |
-| netcom_fleet_alerter | none | 5644 | 5562 | none |
-| netcom_fleet_admin | 5566 rollout `ROUTER` | 5645 | none | none |
+| netcom_fleet_devices | 5560 live `PUB`, 5641 command `ROUTER` | 5640 | 5561, 5563, 5559, 5566 and 5562 | none, a second process takes `--first-site`, `--bind ""`, `--command ""` and `--control ""` |
+| netcom_fleet_proxy | 5561 ingest `XSUB`, 5562 public `XPUB`, 5567 alerter `XPUB`, 5563 durable `PULL`, 5568 durable `PUSH`, 5557 capture, 5900 legacy gateway with `--legacy` | 5591 | the ingest `XSUB` of a central proxy with `--upstream` | `--node N` (1 to 3) adds 100 x N to every port, so node 1 is 5661, 5662, 5667, 5663, 5668, 5657, 6000 and 5691 |
+| netcom_fleet_cache | 5564 last values `XPUB` (lvc), 5565 snapshot `ROUTER`, 5569 updates `PUB` and 5559 presence `PULL` (registry) | 5642 | 5562 (lvc), 5565 and 5569 (mirror) | none, the mirror takes `--control ""` beside the registry |
+| netcom_fleet_recorder | none | 5643 | 5568 | none |
+| netcom_fleet_dashboard | none | none | 5564, 5565 and 5569 | none |
+| netcom_fleet_alerter | none | 5644 | 5567 | none |
+| netcom_fleet_admin | 5566 rollout `ROUTER` | 5645 | 5561 for the manifests | none |
+| netcom_fleet_load | none | none | its own devices, proxy and consumers in one process on `tcp://127.0.0.1:*` | none |
 
 Every default port above lies in one of these ranges, so a new program picks a free number inside its range:
 
@@ -305,11 +306,11 @@ Every default port above lies in one of these ranges, so a new program picks a f
 |---|---|
 | 5520 to 5539 | jobq data |
 | 5556 and 5557 | demos of `netcom_cli` and of the proxy capture |
-| 5560 to 5566 | fleetscope data |
+| 5559 to 5569 | fleetscope data |
 | 5570 to 5579 | ledger data |
 | 5580 to 5589 | arena data |
 | 5590 and 5591 | control endpoints of example 33 and of the fleetscope proxy |
-| 5600 to 5649 | control endpoints of the other programs |
+| 5600 to 5649 | control endpoints of the other programs and the command channel of the fleetscope devices |
 | 5657 to 5891, 6000, 6100 and 6200 | fleetscope proxy nodes 1 to 3 (offsets of 100) |
 | 5900 | legacy gateway of the fleetscope proxy |
 | 8080 | web client demo of example 14 |
