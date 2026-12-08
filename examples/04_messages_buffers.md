@@ -113,6 +113,17 @@ Then run `echo $?` to see the exit code. It prints `0`. A wrong command line end
 - The lines with the status names come from `Socket`. The lines that start with the time in brackets and `WARNING` or `Starting the socket` go to standard error, they are the log of the `Socket`. The warning `Socket request can not send (Operation cannot be accomplished in current state)` belongs to `WRONG_STATE`, the warning about the thread belongs to `WRONG_THREAD`.
 - The last line says that the request socket counted one sent and one received message, even though a second send was tried and refused. The counters count messages that went through, not tries.
 
+## Step 8: Ask for the usage
+
+Run `build/netcom_example_04_messages_buffers --help`. It prints the usage on the standard output and ends with the exit code `0`:
+
+```
+usage: netcom_example_04_messages_buffers [options]
+  --help  print this usage text and exit
+```
+
+An unknown option or argument, such as `build/netcom_example_04_messages_buffers --unknown-option`, prints its reason and the same usage on the standard error and ends with the exit code `64`.
+
 ## Try it yourself
 
 1. Break the lifetime rule. In `checkZeroCopy()` add `payload.at(0) = 'T';` right after `connectSocket.send(sentMessage, ...)`. The program still ends with 0, but the line `received message` now shows `"This buffer is sent without a copy"`: the receiver looks at bytes that the sender changed after the send. Never change a buffer before its free function was called.
