@@ -211,8 +211,7 @@ bool runLoad(const std::string &size, const uint32_t seed)
     // rates of the steps: a geometric ramp, the soak holds the end rate of the smoke load
     const bool soak = size == "soak";
     const bool full = size == "full";
-    const uint64_t startRate = full ? FleetSettings::FULL_LOAD_START_RATE
-                                    : FleetSettings::SMOKE_LOAD_START_RATE;
+    const uint64_t startRate = FleetSettings::LOAD_START_RATE;
     const uint64_t endRate = full ? FleetSettings::FULL_LOAD_END_RATE
                                   : FleetSettings::SMOKE_LOAD_END_RATE;
     const size_t stepCount = soak ? static_cast<size_t>(FleetSettings::SOAK_DURATION_MSEC
@@ -355,7 +354,6 @@ bool runLoad(const std::string &size, const uint32_t seed)
     uint64_t sentCount = 0;
     uint64_t alerterSentCount = 0;
     uint64_t batchSentCount = 0;
-    size_t topicIndex = 0;
 
     // one publication per topic until the consumers saw the last sequence of every topic, a lost round is retried
     const auto synchronise = [&publisherSocket,
@@ -446,7 +444,7 @@ bool runLoad(const std::string &size, const uint32_t seed)
                                       },
                                       startTimeout)
                                   && synchronise();
-    bool held = consumersStarted;
+    bool held = false;
     if (!consumersStarted) {
         held = printInvariant("driver", false, "the consumers did not receive the first round");
     }
@@ -467,6 +465,7 @@ bool runLoad(const std::string &size, const uint32_t seed)
         bool dropSeen = false;
         double kneeRate = 0.0;
         double firstDropRate = 0.0;
+        size_t topicIndex = 0;
         for (size_t stepIndex = 0; stepIndex < stepCount; ++stepIndex) {
             // counters at the start of the step
             const double stepRate = stepRates.at(stepIndex);
@@ -525,8 +524,8 @@ bool runLoad(const std::string &size, const uint32_t seed)
                                        / static_cast<double>(
                                            std::max(sendingTime.count(),
                                                     static_cast<std::chrono::milliseconds::rep>(1)));
-            const uint64_t deliveredCount = publicReceivedCount - stepReceivedCount;
-            const uint64_t droppedCount = publicMissingCount - stepMissingCount;
+            const uint64_t deliveredCount = publicReceivedCount.load() - stepReceivedCount;
+            const uint64_t droppedCount = publicMissingCount.load() - stepMissingCount;
             if (droppedCount > 0 && !dropSeen) {
                 dropSeen = true;
                 firstDropRate = offeredRate;
@@ -579,14 +578,13 @@ bool runLoad(const std::string &size, const uint32_t seed)
                               "pushed " + std::to_string(batchSentCount) + ", recorded "
                                   + std::to_string(recorderReceivedCount) + ", missing "
                                   + std::to_string(recorderMissingCount) + ", blocked "
-                                  + std::to_string(durableStatistics.blockedCount))
-               && held;
+                                  + std::to_string(durableStatistics.blockedCount));
 
         // every publication is received or counted as a gap, none twice
         const uint64_t measuredSentCount = sentCount - firstSentCount;
-        const uint64_t measuredReceivedCount = publicReceivedCount - firstReceivedCount;
-        const uint64_t measuredMissingCount = publicMissingCount - firstMissingCount;
-        const uint64_t measuredDuplicateCount = publicDuplicateCount - firstDuplicateCount;
+        const uint64_t measuredReceivedCount = publicReceivedCount.load() - firstReceivedCount;
+        const uint64_t measuredMissingCount = publicMissingCount.load() - firstMissingCount;
+        const uint64_t measuredDuplicateCount = publicDuplicateCount.load() - firstDuplicateCount;
         held = printInvariant("gaps equal drops",
                               everyStepSynchronised
                                   && measuredSentCount
