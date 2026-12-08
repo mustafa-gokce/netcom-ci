@@ -164,7 +164,7 @@ public:
     [[nodiscard]] JobqDefinitions::PairStateType getPairStateType() const;
 
     /*
-     * Get the counters of the broker for the control endpoint.
+     * Get the counters of the broker for the control endpoint, with the counters of ZAP for a broker with keys.
      */
     [[nodiscard]] std::vector<ControlMessages::ControlStatistic> getControlStatistics() const;
 

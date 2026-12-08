@@ -410,6 +410,13 @@ std::vector<ControlMessages::ControlStatistic> Broker::getControlStatistics() co
     clients.value = this->clientRecords.size();
     controlStatistics.push_back(clients);
 
+    // the counters of ZAP, only a broker with keys has them
+    if (!this->brokerConfiguration.keyDirectory.empty()) {
+        controlStatistics.push_back({"zap_allowed", this->zapHandler.getAllowedCount()});
+        controlStatistics.push_back({"zap_denied", this->zapHandler.getDeniedCount()});
+        controlStatistics.push_back({"zap_malformed", this->zapHandler.getMalformedCount()});
+    }
+
     // expose the statistics
     return controlStatistics;
 }
