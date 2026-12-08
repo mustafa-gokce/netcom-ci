@@ -143,9 +143,9 @@ constexpr std::string_view RECORDER_ZAP_DOMAIN = "fleet-recorder"; // ZAP domain
 constexpr std::string_view ROLLOUT_ZAP_DOMAIN = "fleet-rollout"; // ZAP domain of the rollout server
 constexpr std::string_view PROXY_KEY_NAME = "fleet-proxy";       // key file name of the proxy
 
-constexpr uint64_t SMOKE_LOAD_START_RATE = 1000; // first rate of the smoke load in messages per second
+constexpr uint64_t LOAD_START_RATE
+    = 1000; // first rate of the smoke and the full load in messages per second
 constexpr uint64_t SMOKE_LOAD_END_RATE = 10000; // last rate of the smoke load in messages per second
-constexpr uint64_t FULL_LOAD_START_RATE = 1000; // first rate of the full load in messages per second
 constexpr uint64_t FULL_LOAD_END_RATE = 100000; // last rate of the full load in messages per second
 constexpr size_t LOAD_STEP_COUNT = 10;          // rate steps of a ramp
 constexpr std::chrono::milliseconds LOAD_STEP_DURATION_MSEC = 2 * 1000ms;  // length of a ramp step
