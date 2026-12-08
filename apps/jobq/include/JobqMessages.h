@@ -51,7 +51,7 @@ struct ServiceStatistic
 struct DeadLetter
 {
     uint64_t jobId = 0;     // job id that the client gave the job
-    std::string clientName; // routing id of the client that submitted the job
+    std::string clientName; // identity of the client that submitted the job
     std::string service;    // service of the job
     JobqDefinitions::JobqStatusType jobqStatusType
         = JobqDefinitions::JobqStatusType::UNKNOWN; // reason of the quarantine
