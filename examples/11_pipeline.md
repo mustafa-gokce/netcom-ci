@@ -67,7 +67,7 @@ Run `echo $?`. It prints `0`.
 - `the sum of the squares is 4900` is 1 + 4 + 9 + ... + 24 squared. The program computes the same number from the tasks and ends with the exit code `1` when they differ.
 - `worker 0 processed 8 tasks` and its two lines: the three workers shared the 24 tasks. PUSH deals in turn, so each gets 8 when they are equally fast. With uneven workers the numbers differ, but they always add up to 24.
 - `elapsed 25 ms` is the time from the first task to the last result. Tasks take 3 milliseconds each, so one worker needs about 72 milliseconds and three workers about a third of that.
-- A wrong command line, such as `workers 0`, prints the usage text and ends with the exit code `64`.
+- A wrong command line, such as `workers 0`, prints its reason, `the worker count must be a number from 1 to 16`, and the usage text and ends with the exit code `64`.
 
 ## Step 7: Ask for the usage
 

@@ -24,12 +24,12 @@
 #include "../transport/include/Socket.h"
 
 /*
- * Parse the command line, warn the user and get false on any error.
+ * Parse the arguments outside the options and get false with the reason on any error.
  */
-[[nodiscard]] bool parseCommandLine(int argc,
-                                    char *argv[],
-                                    uint32_t maximumWorkerCount,
-                                    uint32_t &workerCount);
+[[nodiscard]] bool parseArguments(const std::vector<std::string> &arguments,
+                                  uint32_t maximumWorkerCount,
+                                  uint32_t &workerCount,
+                                  std::string &reason);
 
 /*
  * Get whether the poll result lets the loop of the caller go on.
@@ -110,18 +110,17 @@ int main(int argc, char *argv[])
     }
 
     // settings of the pipeline
-    static constexpr int invalidCommandLineExitCode = 64;
     static constexpr uint32_t defaultWorkerCount = 3;
     static constexpr uint32_t maximumWorkerCount = 16;
     static constexpr uint32_t taskCount = 24;
     static constexpr std::chrono::milliseconds pipelineTimeout = 10 * 1000ms;
     static constexpr std::string_view readyText = "READY";
 
-    // command line must be valid
+    // the arguments outside the options must be valid
     uint32_t workerCount = defaultWorkerCount;
-    if (!parseCommandLine(argc, argv, maximumWorkerCount, workerCount)) {
-        Utils::printErrorLine(commandLine.getUsageText());
-        return invalidCommandLineExitCode;
+    std::string reason;
+    if (!parseArguments(commandLine.getArguments(), maximumWorkerCount, workerCount, reason)) {
+        return commandLine.refuse(reason);
     }
 
     // open the three sockets of the ventilator and the sink in this thread, the system picks the ports
@@ -234,22 +233,21 @@ int main(int argc, char *argv[])
     return 0;
 }
 
-bool parseCommandLine(const int argc,
-                      char *argv[],
-                      const uint32_t maximumWorkerCount,
-                      uint32_t &workerCount)
+bool parseArguments(const std::vector<std::string> &arguments,
+                    const uint32_t maximumWorkerCount,
+                    uint32_t &workerCount,
+                    std::string &reason)
 {
     using namespace netcom;
 
     // no arguments keep the default
-    const std::vector<std::string> arguments(argv + 1, argv + argc);
     if (arguments.empty()) {
         return true;
     }
 
     // the only option is the worker count
     if (arguments.size() != 2 || arguments.at(0) != "workers") {
-        Utils::logWarning("Expected no arguments or: workers <count>");
+        reason = "expected no argument or workers COUNT";
         return false;
     }
 
@@ -257,17 +255,16 @@ bool parseCommandLine(const int argc,
     uint32_t parsedCount = 0;
     if (!Utils::parseUint32(arguments.at(1), parsedCount) || parsedCount < 1
         || parsedCount > maximumWorkerCount) {
-        // warn the user
-        const std::string warningMessage = "The worker count must be a number from 1 to "
-                                           + std::to_string(maximumWorkerCount);
-        Utils::logWarning(warningMessage);
+        // name the reason
+        reason = "the worker count must be a number from 1 to "
+                 + std::to_string(maximumWorkerCount);
         return false;
     }
 
     // set the worker count
     workerCount = parsedCount;
 
-    // command line parsed successfully
+    // arguments parsed successfully
     return true;
 }
 
