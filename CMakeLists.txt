@@ -1072,10 +1072,14 @@ if (NETCOM_IS_MAIN_PROJECT)
         add_compiler_flags(-Wsuggest-attribute=pure)
         add_compiler_flags(-Wsuggest-final-methods)
         add_compiler_flags(-Wsuggest-final-types)
-        add_compiler_flags(-Wno-c++98-compat)
-        add_compiler_flags(-Wno-c++98-compat-pedantic)
-        add_compiler_flags(-Wno-c++98-compat-bind-to-temporary-copy)
-        add_compiler_flags(-Wno-c++98-compat-local-type-template-args)
+
+        # the C++98 compatibility warnings exist in Clang only, GCC names every unknown one in a failed build
+        if (CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+            add_compiler_flags(-Wno-c++98-compat)
+            add_compiler_flags(-Wno-c++98-compat-pedantic)
+            add_compiler_flags(-Wno-c++98-compat-bind-to-temporary-copy)
+            add_compiler_flags(-Wno-c++98-compat-local-type-template-args)
+        endif()
     endif()
 
     # add optimizers on builds
