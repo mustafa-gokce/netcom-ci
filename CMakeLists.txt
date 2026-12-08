@@ -214,12 +214,12 @@ if (NETCOM_BUILD_TESTS)
     add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/dep/Catch2)
 endif()
 
-# function to create a wrapper target of a dependency library with its include directories as system includes
+# function to create a wrapper target of a dependency with system includes
 function(add_wrapper_target NAME LIBRARY)
     # create the interface target
     add_library(${PROJECT_NAME}_${NAME} INTERFACE)
 
-    # add the include directories after the library for the build and the include directory of the installed package
+    # add the build include directories and the installed include directory
     foreach (DIRECTORY ${ARGN})
         target_include_directories(${PROJECT_NAME}_${NAME} SYSTEM INTERFACE
             $<BUILD_INTERFACE:${DIRECTORY}>
@@ -269,7 +269,7 @@ target_compile_features(${PROJECT_NAME}_settings INTERFACE cxx_std_17)
 # link the Windows executables without the DLLs of the MinGW runtime
 target_link_options(${PROJECT_NAME}_settings INTERFACE $<$<PLATFORM_ID:Windows>:-static>)
 
-# link the wrapper targets of the dependencies and the thread library with every target of the settings
+# link the dependencies and the thread library through the settings
 target_link_libraries(${PROJECT_NAME}_settings INTERFACE
     ${PROJECT_NAME}_zeromq
     ${PROJECT_NAME}_messagepack
@@ -395,7 +395,7 @@ target_link_libraries(${PROJECT_NAME}_patterns_lib PRIVATE
     ${PROJECT_NAME}_security_lib
 )
 
-# create interface library of the five module libraries for the common library, the case studies and the executables
+# create interface library of the five module libraries
 add_library(${PROJECT_NAME}_modules INTERFACE)
 target_link_libraries(${PROJECT_NAME}_modules INTERFACE
     ${PROJECT_NAME}_core_lib
@@ -542,14 +542,14 @@ if (NETCOM_BUILD_BINARIES OR NETCOM_BUILD_TESTS)
     )
 endif()
 
-# function to create an example executable from examples/NAME.cpp with the libraries after the name
+# function to create an example executable from examples/NAME.cpp and extra libraries
 function(add_example NAME)
     # create the executable of the example
     add_executable(${PROJECT_NAME}_example_${NAME}
         examples/${NAME}.cpp
     )
 
-    # link the libraries of the example and the libraries of every example
+    # link the extra libraries and the libraries of every example
     target_link_libraries(${PROJECT_NAME}_example_${NAME} PRIVATE
         ${PROJECT_NAME}_settings
         ${ARGN}
@@ -611,14 +611,14 @@ if (NETCOM_BUILD_BINARIES AND LET_USE_DRAFT_API)
     add_example(42_draft_radio_dish ${PROJECT_NAME}_arena_lib)
 endif()
 
-# function to create a program executable from apps/FOLDER/programs/netcom_NAME.cpp with the libraries after the folder
+# function to create a program executable from apps/FOLDER/programs/netcom_NAME.cpp and extra libraries
 function(add_program NAME FOLDER)
     # create the executable of the program
     add_executable(${PROJECT_NAME}_${NAME}
         apps/${FOLDER}/programs/${PROJECT_NAME}_${NAME}.cpp
     )
 
-    # link the version numbers, the libraries of the program and the libraries of every program
+    # link the version, the extra libraries and the libraries of every program
     target_link_libraries(${PROJECT_NAME}_${NAME} PRIVATE
         ${PROJECT_NAME}_settings
         ${PROJECT_NAME}_version
@@ -703,7 +703,7 @@ if (NETCOM_BUILD_BINARIES)
     add_program(arena_replay arena ${PROJECT_NAME}_arena_lib)
 endif()
 
-# function to create a fuzz executable from fuzz/fuzz_SOURCE.cpp and the sources after it
+# function to create a fuzz executable from fuzz/fuzz_SOURCE.cpp and extra sources
 function(add_fuzzer NAME SOURCE)
     # create the executable of the fuzzer
     add_executable(${PROJECT_NAME}_fuzz_${NAME}
@@ -711,7 +711,7 @@ function(add_fuzzer NAME SOURCE)
         ${ARGN}
     )
 
-    # link the fuzzer runtime of the compiler and the libraries of every fuzzer
+    # link the fuzzer runtime and the libraries of every fuzzer
     target_link_options(${PROJECT_NAME}_fuzz_${NAME} PRIVATE -fsanitize=fuzzer)
     target_link_libraries(${PROJECT_NAME}_fuzz_${NAME} PRIVATE
         ${PROJECT_NAME}_settings
@@ -951,7 +951,7 @@ if (NETCOM_BUILD_TESTS)
     endif()
 endif()
 
-# alias, export and install the libraries under their namespaced names for the consumers
+# alias, export and install the libraries for the consumers
 foreach (LIBRARY
     settings
     version
@@ -964,7 +964,7 @@ foreach (LIBRARY
     security_lib
     patterns_lib
 )
-    # name the alias and the export without the suffix of a module library
+    # name the alias and the export without the library suffix
     string(REGEX REPLACE "_lib$" "" ALIAS_NAME ${LIBRARY})
     add_library(${PROJECT_NAME}::${ALIAS_NAME} ALIAS ${PROJECT_NAME}_${LIBRARY})
     set_target_properties(${PROJECT_NAME}_${LIBRARY} PROPERTIES EXPORT_NAME ${ALIAS_NAME})
@@ -976,7 +976,7 @@ foreach (LIBRARY
         ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
     )
 
-    # install the headers of a module library with the include tree of the repository
+    # install the headers of a module library with the include tree
     if (LIBRARY MATCHES "_lib$")
         install(
             DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/${ALIAS_NAME}/include
