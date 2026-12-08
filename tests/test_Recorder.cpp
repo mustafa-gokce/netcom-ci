@@ -333,13 +333,15 @@ TEST_CASE_METHOD(TestRecorder,
                  "The journal rotates at the rotate size and the index names every file",
                  "[Recorder][testRotation]")
 {
-    // batches of about 1 KiB against a rotate size of 64 KiB
+    // batches of about 1 KiB against a rotate size of 64 KiB, smaller where the array limit of the build is small
     openSource();
     const std::unique_ptr<Recorder::Recorder> recorder = createRecorder();
     REQUIRE(recorder->start());
     static constexpr size_t batchCount = 400;
+    static constexpr size_t batchSampleCount = std::min(static_cast<size_t>(40),
+                                                        Settings::MaximumArraySize);
     for (uint64_t sequence = 1; sequence <= batchCount; ++sequence) {
-        sendBatchAndWait("dev0001", sequence, 40);
+        sendBatchAndWait("dev0001", sequence, batchSampleCount);
     }
     REQUIRE(
         TestSupport::waitFor([&recorder]() { return recorder->getRecordCount() >= batchCount; }));
@@ -685,6 +687,12 @@ TEST_CASE_METHOD(TestRecorder,
                  "A CURVE source is read by the allowed key only and the stranger records nothing",
                  "[Recorder][testSecurity]")
 {
+    // a ZAP request has more frames than the small-limit build lets a socket receive
+    static constexpr size_t zapRequestFrameCount = 7;
+    if (Settings::MaximumFrameCount < zapRequestFrameCount) {
+        SKIP("The maximum frame count of this build is below the frames of a ZAP request");
+    }
+
     // the keys of the proxy, the recorder and a stranger
     REQUIRE(Crypto::initialize());
     CurveKeyPair::CurveKeyPair proxyKeys;
