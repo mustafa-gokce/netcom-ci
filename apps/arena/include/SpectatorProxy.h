@@ -20,6 +20,9 @@
 
 namespace netcom::SpectatorProxy {
 
+constexpr uint8_t DISCONNECT_COMMAND = 0; // first frame of a command that drops a node feed
+constexpr uint8_t CONNECT_COMMAND = 1;    // first frame of a command that adds a node feed
+
 /*
  * Counters of a spectator proxy.
  */
@@ -29,8 +32,9 @@ struct SpectatorStatistics
     uint64_t forwardedCount = 0; // spectator keyframes forwarded downstream
     uint64_t refusedMultipartCount
         = 0; // multipart messages dropped, a conflated socket would tear them
-    uint64_t subscriptionCount = 0;   // subscriptions forwarded upstream
-    uint64_t unsubscriptionCount = 0; // unsubscriptions forwarded upstream
+    uint64_t subscriptionCount = 0;        // subscriptions forwarded upstream, one for each topic
+    uint64_t unsubscriptionCount = 0;      // unsubscriptions forwarded upstream
+    uint64_t refusedSubscriptionCount = 0; // subscriptions dropped, 1024 topics are subscribed
 };
 
 class SpectatorProxy final : public GenericWorker::GenericWorker
@@ -39,7 +43,8 @@ public:
     /*
      * Fan-out of the spectator feeds of every room node to the spectators (added in L104).
      * The XSUB connects to the spectator XPUB of each living node, the XPUB binds the spectator endpoint of the lobby.
-     * The downstream XPUB runs with xpub_verbose, so every subscription reaches the nodes and a watched room publishes.
+     * The downstream XPUB runs with xpub_verbose, so every subscription reaches the proxy and a watched room publishes.
+     * Each topic goes upstream once, and the unsubscription of its last spectator stops the feed of the nodes.
      * Only single-frame messages pass, a spectator SUB with conflate keeps the newest one and never stalls a tick.
      * A multipart message is dropped and counted, conflate would keep a torn part of it.
      * The lobby connects and disconnects the nodes over an inproc command PAIR as the nodes come and go.
@@ -62,7 +67,7 @@ public:
 
 public:
     /*
-     * Get the bound spectator endpoint, empty before the start.
+     * Get the bound spectator endpoint, empty before the start and after the stop.
      */
     [[nodiscard]] std::string getSpectatorEndpoint() const;
 
@@ -96,7 +101,17 @@ private:
     /*
      * Connect or disconnect the upstream to or from the spectator endpoint of a node.
      */
-    void handleCommand(std::vector<zmq::message_t> &frames);
+    void handleCommand(const std::vector<zmq::message_t> &frames);
+
+    /*
+     * Forward the first subscription of a topic and the unsubscription of its last spectator upstream.
+     */
+    void handleSubscription(std::vector<zmq::message_t> &frames);
+
+    /*
+     * Forward a keyframe of a node to the spectators, a multipart message is dropped and counted.
+     */
+    void handleKeyframe(std::vector<zmq::message_t> &frames);
 
 private:
     const std::string spectatorEndpoint;     // endpoint that the XPUB binds
@@ -105,6 +120,7 @@ private:
     Socket::Socket downstreamSocket;         // XPUB of the spectators
     Socket::Socket commandSocket;            // PAIR to the lobby
     std::set<std::string> nodeEndpoints;     // spectator endpoints of the connected nodes
+    std::set<std::string> subscribedTopics;  // topics subscribed upstream, each once
     size_t upstreamIndex;                    // reactor index of the XSUB
     size_t downstreamIndex;                  // reactor index of the XPUB
     size_t commandIndex;                     // reactor index of the PAIR
