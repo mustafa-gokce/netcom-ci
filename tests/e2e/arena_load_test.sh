@@ -140,6 +140,7 @@ WORK_DIRECTORY="$(mktemp -d)"
 readonly WORK_DIRECTORY
 
 # stop every program that is still running and remove the work directory on exit
+# shellcheck disable=SC2329 # the EXIT trap calls it, shellcheck 0.11 misses that when the script ends with exit
 clean_up() {
     local job
     for job in $(jobs -p); do
