@@ -393,6 +393,14 @@ TEST_CASE_METHOD(TestCliApplication,
     REQUIRE(lines.at(2) == "    str 5 \"alpha\"");
     REQUIRE(lines.at(3) == "    uint 7");
 
+    // a message type of a case study is printed as its number
+    const Envelope::Envelope studyEnvelope(0x0301, 5, 1234ms, heartbeatMessage.getBytes());
+    const std::string studyPath = getUniquePath(".envelope");
+    writeBytes(studyPath, studyEnvelope.getBytes());
+    REQUIRE(runCommand({"dump", studyPath, "--envelope"}) == CommonSettings::SUCCEEDED_EXIT_CODE);
+    REQUIRE(getLineStartsWith(cliApplication->getOutputLines(),
+                              "version=1 type=0x0301 request=5 sent=1234 bytes="));
+
     // bytes that are no envelope are refused
     const std::string wrongPath = getUniquePath(".wrong");
     writeBytes(wrongPath, {0x93, 0x01, 0x02, 0x03});
