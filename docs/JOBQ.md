@@ -19,7 +19,7 @@ retries, quarantines and reports. The code lives in `apps/jobq/`, the programs a
 | Dead letters | A job that used its attempts is quarantined in a bounded list that an operator reads with `dead-letters SERVICE` |
 | Quotas | A client is limited by a token bucket (`CLIENT_BURST_COUNT` 200, one more per 5 ms) and by its unfinished jobs (1000) |
 | Bounded memory | Every queue, table and list has a maximum in `JobqSettings.h`; a full queue refuses with `QUEUE_FULL`, never grows |
-| Persistence | With `--journal`, an accepted job is handed to the system before its `ACCEPTED` goes out; a restarted broker replays it (a crash of the broker loses nothing, a power cut may, `docs/PROTOCOL.md` section 10.6) |
+| Persistence | With `--journal`, an accepted job is handed to the system before its `ACCEPTED` goes out; a restarted broker replays it (a crash of the broker loses nothing, a power cut may, `docs/PROTOCOL.md` section 11.6) |
 | Liveness | Heartbeats go both ways; a worker silent for 3 periods is expired and its jobs requeued |
 | Large results | A result above the inline limit travels in chunks under a credit window that the client grants |
 | Security | CURVE per role (client, worker, monitor, operator), service permissions per key, results only to the submitter |
@@ -72,7 +72,7 @@ tail. The queue depth per service is therefore the autoscaling signal of the mon
 | Class | Job |
 |---|---|
 | `JobqSettings`, `JobqDefinitions` | Limits, ports, periods; message types `0x0200` to `0x02FF`, statuses, states, converters |
-| `JobqMessages` | The message catalogue of `docs/PROTOCOL.md` section 10 |
+| `JobqMessages` | The message catalogue of `docs/PROTOCOL.md` section 11 |
 | `JobTable` | Jobs by client identity and job id, the job state machine, retention of finished jobs against duplicates |
 | `ServiceQueue` | Bounded queue of one service with priority lanes, client turns, deadline expiry and dead letters |
 | `BrokerJournal` | Store and forward journal over `MessageJournal`, replay, torn tail, compaction |
@@ -171,7 +171,7 @@ broker and the integrity of the dead-letter list.
 | A malformed message | The library reader with its limits; an error response or a drop, never a crash; counted as `MALFORMED` |
 | A monitor reads job payloads | The statistics feed carries counters and trace events, never payloads; the tap is refused with `--keys` |
 
-`docs/SECURITY.md` section 7 has the key layout, the policy file and the checklist of a secured broker.
+`docs/SECURITY.md` section 8 has the key layout, the policy file and the checklist of a secured broker.
 
 ## 8. Operating the broker
 
