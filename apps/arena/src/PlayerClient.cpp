@@ -986,10 +986,9 @@ bool PlayerClient::joinRoom(const std::chrono::milliseconds currentTime)
     // a new socket leaves the messages of the old connection behind
     this->sessionSocket.close();
 
-    // the session id is the routing id, a small queue keeps stale inputs from piling up
+    // the join carries the session id, a small queue keeps stale inputs from piling up
     static constexpr int sessionSendHighWaterMark = 8;
     SocketOptions::SocketOptions socketOptions;
-    socketOptions.routingId = this->sessionId;
     socketOptions.sendHighWaterMark = sessionSendHighWaterMark;
     if (!this->setSecurityOptions(socketOptions)) {
         return false;
@@ -1047,11 +1046,18 @@ void PlayerClient::handleSessionMessage(const std::vector<uint8_t> &bytes,
             this->playerStatistics.kickReasonType = kickMessage.getKickReasonType();
 
             // a room that closes sends its players to the lobby, which places them in a new room
+            const bool playing = this->playerStatistics.clientStateType
+                                 == ArenaDefinitions::ClientStateType::PLAYING;
             if (kickMessage.getKickReasonType() == ArenaDefinitions::KickReasonType::ROOM_CLOSED
-                && this->lobbyClient != nullptr
-                && this->playerStatistics.clientStateType
-                       == ArenaDefinitions::ClientStateType::PLAYING) {
+                && this->lobbyClient != nullptr && playing) {
                 this->lobbyFirst = true;
+                this->rejoin(currentTime);
+                break;
+            }
+
+            // a session that the room does not know on this connection joins again with its session id
+            if (kickMessage.getKickReasonType() == ArenaDefinitions::KickReasonType::EXPIRED
+                && playing) {
                 this->rejoin(currentTime);
                 break;
             }
@@ -1562,12 +1568,13 @@ void PlayerClient::finish(const ArenaDefinitions::ClientStateType clientStateTyp
 
 bool PlayerClient::sendJoin(const std::chrono::milliseconds currentTime)
 {
-    // the join carries the ticket of the lobby, empty for an open room
+    // the join carries the ticket of the lobby, empty for an open room, and the session id
     ++this->joinRequestId;
     const ArenaMessages::JoinRequest joinRequest(ArenaDefinitions::ARENA_PROTOCOL_VERSION,
                                                  this->playerStatistics.roomId,
                                                  this->name,
-                                                 this->ticket);
+                                                 this->ticket,
+                                                 this->sessionId);
     const Envelope::Envelope envelope(ArenaDefinitions::fromArenaMessageType(
                                           ArenaDefinitions::ArenaMessageType::JOIN_REQUEST),
                                       this->joinRequestId,

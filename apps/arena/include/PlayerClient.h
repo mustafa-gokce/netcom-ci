@@ -102,7 +102,7 @@ class PlayerClient final : public ReactorHandler::ReactorHandler,
 public:
     /*
      * Terminal player client of the arena on one reactor: session DEALER, snapshot SUB, keys and frames (added in L101).
-     * The session id is 16 random bytes of libsodium, the routing id of the DEALER, so a reconnect resumes the seat.
+     * The session id is 16 random bytes of libsodium in every join, so a join on a new connection resumes the seat.
      * With a lobby the client asks for a room with its name and joins with the ticket of the answer.
      * Keys are read from maintain() without blocking, the terminal is never a poll item.
      * A terminal reports no key release, a key counts as held for KEY_HOLD_MSEC after its last press.
@@ -110,6 +110,7 @@ public:
      * The others are drawn INTERPOLATION_DELAY_MSEC in the past between the two snapshots around that time.
      * A missing keyframe of a channel is NACKed once per keyframe interval, never in a loop.
      * A silent session makes the client rejoin with the RetryPolicy, an exhausted policy gives up with its RetryReport.
+     * An EXPIRED kick while playing makes it rejoin too, the room forgets a connection that libzmq replaced.
      * With a lobby, a refused ticket, a full room and a closed room send the client to the lobby for a new room.
      * An input is never for a tick beyond the lead window of the newest snapshot, so a slow room refuses none.
      * Every frame can go to a CSV trace: time, tick, true, received, predicted and rendered positions.
@@ -233,7 +234,7 @@ private:
     [[nodiscard]] bool openClient();
 
     /*
-     * Open the session DEALER with the session id and the snapshot SUB, and send the join.
+     * Open a new session DEALER and send the join with the session id.
      */
     [[nodiscard]] bool joinRoom(std::chrono::milliseconds currentTime);
 
@@ -355,7 +356,7 @@ private:
     World::World world;                     // walls of the room and the prediction rule
     RetryPolicy::RetryPolicy retryPolicy;   // backoff of the rejoins
     std::ofstream traceStream;              // CSV trace, closed for none
-    std::vector<uint8_t> sessionId;         // routing id of the session DEALER
+    std::vector<uint8_t> sessionId;         // session id that every join carries
     ArenaMessages::MatchResult matchResult; // answer of the lobby
     ArenaMessages::JoinResult joinResult;   // answer of the room
     std::vector<ArenaMessages::EntityState> roomKeyframeStates; // states of the latest room keyframe
