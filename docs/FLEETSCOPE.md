@@ -217,7 +217,7 @@ the file every second and take it when its text changed; a text that does not pa
 at the handshake, so the proxy also checks every publication and subscription against the current table: a revoked
 device loses its rights on its open connection with the next table. ZAP domains: `fleet-devices` (ingest XSUB, durable
 PULL), `fleet-live` (public XPUB), `fleet-alerter`, `fleet-recorder` (durable PUSH) and `fleet-rollout` (the rollout
-ROUTER of `netcom_fleet_admin rollout --secure`). `docs/SECURITY.md` section 7 has the rights of every line.
+ROUTER of `netcom_fleet_admin rollout --secure`). `docs/SECURITY.md` section 9 has the rights of every line.
 
 ## 10. Rollout
 
@@ -260,7 +260,7 @@ value is back inside the warning limit by one percent of the limit, so a value o
 
 ## 13. Message flows
 
-The frames of every path and the decoding rules are in `docs/PROTOCOL.md` section 10; these are the flows in their
+The frames of every path and the decoding rules are in `docs/PROTOCOL.md` section 12; these are the flows in their
 order.
 
 ```
