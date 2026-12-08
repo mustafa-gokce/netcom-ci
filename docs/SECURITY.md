@@ -315,3 +315,81 @@ and revokes the keys. The grammar of the file is in `docs/FLEETSCOPE.md` section
   interface or behind a VPN. Its limits are its defence: one device per connection, a frame rate, an idle timeout, a
   frame and buffer size and a connection count, see `docs/FLEETSCOPE.md` section 5. Its samples carry `CLOCK_UNSYNCED`
   and the gateway line limits the topics that it may publish.
+
+## 7. Arena
+
+The arena is a real-time system: players on the Internet send inputs to a room node, the room publishes what everybody
+may see and answers each player with what that player may see. [ARENA.md](ARENA.md) section 3 lists the cheats; this
+chapter holds the parts that belong to keys, tickets and sessions.
+
+- **Tickets.** With a ticket key the lobby answers a match with a ticket, a token of `security/TokenAuthority`: subject
+  the player name, audience `arena.node.<node>.room.<room>`, binding the bytes of the name, lifetime
+  `TICKET_LIFETIME_MSEC` (30 s). A room node checks the HMAC, the audience of its own node and room, the name, the
+  expiry, and takes the nonce once: a second use is `TICKET_REUSED`, an old one `TICKET_EXPIRED`, a forged or foreign
+  one `TICKET_INVALID`, a missing one `TICKET_REQUIRED`. The node keeps at most `MAXIMUM_USED_TICKET_COUNT` nonces and
+  drops a nonce when its ticket has expired, so the table is bounded and a ticket never works twice. A ticket is not a
+  secret of the player: it is useless to a thief after one use and after 30 seconds, and useless for another name, node
+  or room.
+- **Node tokens.** Every `NODE_REPORT` carries a token with the subject `node.<node>`, the audience `arena.lobby` and
+  the bytes of the command endpoint as binding. The lobby refuses a report whose token does not verify. A host that does
+  not hold the ticket key can not register a rogue node, so it can not get players sent to it, and a token of one node
+  can not announce another endpoint. A lobby with a key pair is a CURVE server for its nodes too: a node whose key
+  directory holds `arena_lobby.key` pins it on its report DEALER, so the reports are encrypted and go to the real
+  lobby only; a node without that file reports over NULL and warns at its start. What stays open: the ticket key is
+  shared by the lobby and every node, so a stolen node holds the key of all of them. Rotate it (section 8) and keep the
+  nodes on their own hosts.
+- **CURVE key pinning from the lobby answer.** A player knows the public key of the lobby from its configuration and
+  pins it. The `MATCH_RESPONSE` carries the public key of the chosen room node (`serverKey`, 40 Z85 characters or empty
+  for an open room); the player pins that key for the command ROUTER and the snapshot SUB of this room. The node
+  announced the key in its authenticated report, so the chain is: configured lobby key, lobby answer, node key. A
+  `serverKey` that is not Z85 text is refused when the message is read. A room node that is not in the lobby's list is
+  not reachable with a pinned key at all.
+- **The session id is a secret.** The 16 random bytes of the session id are the routing id of the player on the room
+  ROUTER, and a reconnect with the same routing id takes the session over (`router_handover`). Whoever learns the id can
+  send inputs as that player and push it out of its session. The id is never published, never put in a snapshot, a
+  roster or a log, and the room never sends it to anybody. Under CURVE it travels inside the encrypted handshake.
+  **Under NULL it is visible to every machine on the path**: a NULL arena is for a loopback test or a trusted network
+  only.
+- **Bans.** A name that is kicked for cheating or flooding, and its session, is banned for `BAN_PERIOD_MSEC` (10 min).
+  The table holds at most `MAXIMUM_BAN_COUNT` entries, so an attacker that makes thousands of names can not grow the
+  node. A banned join gets `BANNED` before a seat is looked at. A ban is not a replacement for revoking a key.
+- **What a player may name.** Names are 1 to 16 characters of letters, digits, minus and underscore; the room answers
+  anything else with `NAME_INVALID`, and readers of a roster or a node report refuse a name outside the alphabet, so a
+  name is never an escape sequence on the terminal of another player.
+- **A subscription is not an authorisation.** ZAP admits a connection and is never asked about topics. The public room
+  topic `room.<id>.` and the delayed spectator topic `spectate.<id>.` carry public state only, what every player of the
+  room may see, so a subscriber of any prefix, the empty one included, learns nothing a player does not know. Private
+  data, the view of one player and its acknowledged input, travels on the player's session on the command ROUTER and
+  never on a PUB socket. The spectator feed is `SPECTATOR_DELAY_TICKS` old, so it is no wallhack.
+- **Limits.** The `RateLimiter` per session, the input window (`MAXIMUM_INPUT_LEAD_TICKS`, `MAXIMUM_INPUT_LAG_TICKS`),
+  the kick after `KICK_REJECTED_INPUT_COUNT` refused inputs (late inputs refused but not counted towards it, ARENA.md 3),
+  `MAXIMUM_SESSION_COUNT` and the limits of section 3 bound
+  what one host can cost a node. Every arena message is checked by its reader (PROTOCOL.md 10.5) before a field is used.
+
+## 8. Key rotation schedule
+
+A secret that is never rotated is a secret that is eventually known. The intervals are a default for an operator who has
+no better reason; a suspicion of a leak rotates at once. The methods are the overlap windows of the lectures L064, L092
+and L108: the new key is accepted before the old one is removed, nothing restarts all peers at the same moment, and the
+old secret stays as `NAME.key_secret.previous` (`tools/deploy_keys.sh --replace`) until the rotation is over. A secret
+that every peer shares, the session key of the ledger and the ticket key of the arena, has no overlap: its row says what
+stops working during the change and for how long.
+
+| System | Key | Held by | Interval | How |
+|--------|-----|---------|----------|-----|
+| ledger | server pair (`server`) | the shards | 12 months | `keygen --name server-next`, a second server with `--key-name server-next` on another endpoint, the clients move one by one, the old server stops (LEDGER.md section 6) |
+| ledger | client pairs (one name per client, `clearing`, `auditor`) | one per program | 12 months, at once when a host is lost | `add-client-key` for the new name, the client moves to it, `revoke` the old name, the shards restart one at a time because the allow-list is read at the start |
+| ledger | session key (`session.secret`) | the shards | 12 months, at once on a leak | stop the shards, replace the file, start them; the session tokens that it signed die with it (they live 15 minutes anyway) and the users log in again |
+| jobq | peer pairs (the names of `jobq-policy.txt`) | one per client, worker, monitor and operator | 12 months, at once when a host is lost | add the line and the `.key` file of the new name, the peer moves to it, remove the old line and file and restart the broker (ZAP decides at the handshake) |
+| jobq | broker pair (`broker`) | both brokers | 12 months | every peer holds `broker.key`: in a planned failover the backup broker (`--backup`) restarts with the new pair, the peers get the new public key, the primary follows |
+| fleet | device pairs (`site1_dev0042`) | one per device | 12 months, at once on theft | `netcom_fleet_admin enrol DEVICE` adds a second line, the device moves to the new key, `revoke DEVICE --public-key KEY` ends the overlap; the proxy reads the changed allow-list by itself (FLEETSCOPE.md section 9) |
+| fleet | gateway and consumer pairs | gateways, dashboards, alerter, recorder | 6 months | the same overlap of two allow-list lines, one consumer class at a time |
+| fleet | proxy pair (`fleet-proxy`) | the proxy nodes | 12 months | a proxy node (`--node N`) with the new pair, devices and consumers move to it by configuration, the old node stops |
+| arena | lobby pair (`arena_lobby`) | lobby | 12 months | a second lobby with the new pair and its own room nodes; players move to it by configuration, the old lobby stops when its last room has ended |
+| arena | room pair (`arena_room`) | room node | 6 months | restart a drained node with the new pair; its report carries the new public key and the lobby hands that key to the players |
+| arena | ticket key | lobby and every node | 90 days, at once when a node host is lost | `netcom_arena_lobby --generate-ticket-key FILE`, installed with `--replace`; the programs read it at their start, so restart the lobby, then drain and restart the nodes one at a time. While a node holds the old key the lobby refuses its reports and places nobody there; a ticket of the old key is dead after 30 seconds |
+
+Rules for all of them: install secrets with `tools/deploy_keys.sh` or `tools/deploy_keys.ps1` (directory 700, secret
+files 600, public files 644; a secret in the source readable by others is refused because it may already have leaked);
+keep `.previous` files for the length of the overlap and delete them after it; never print a key; record the rotation
+in the operator's log with the date and the public key, never the secret.
