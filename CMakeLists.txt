@@ -406,6 +406,38 @@ add_library(${PROJECT_NAME}::transport ALIAS ${PROJECT_NAME}_transport_lib)
 add_library(${PROJECT_NAME}::security ALIAS ${PROJECT_NAME}_security_lib)
 add_library(${PROJECT_NAME}::patterns ALIAS ${PROJECT_NAME}_patterns_lib)
 
+# create common library of the programs, the examples and the tests
+if (NETCOM_BUILD_BINARIES OR NETCOM_BUILD_TESTS)
+    add_library(${PROJECT_NAME}_common_lib
+        apps/common/include/CommonSettings.h apps/common/src/CommonSettings.cpp
+        apps/common/include/CommandLine.h apps/common/src/CommandLine.cpp
+        apps/common/include/TextTable.h apps/common/src/TextTable.cpp
+        apps/common/include/TerminalSequence.h apps/common/src/TerminalSequence.cpp
+        apps/common/include/Terminal.h
+        apps/common/include/ProgramRunner.h apps/common/src/ProgramRunner.cpp
+        apps/common/include/CliApplication.h apps/common/src/CliApplication.cpp
+    )
+
+    # add the one source that differs by platform, the terminal reads raw keys and draws with the system calls of its platform
+    if (WIN32)
+        target_sources(${PROJECT_NAME}_common_lib PRIVATE apps/common/src/windows/Terminal.cpp)
+    else()
+        target_sources(${PROJECT_NAME}_common_lib PRIVATE apps/common/src/posix/Terminal.cpp)
+    endif()
+    target_link_libraries(${PROJECT_NAME}_common_lib PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
+endif()
+
 # create example executables
 if (NETCOM_BUILD_BINARIES)
     # create hello C API example executable
@@ -414,6 +446,7 @@ if (NETCOM_BUILD_BINARIES)
     )
     target_link_libraries(${PROJECT_NAME}_example_01_hello_c_api PRIVATE
         ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_common_lib
         ${PROJECT_NAME}_core_lib
         ${PROJECT_NAME}_message_lib
         ${PROJECT_NAME}_transport_lib
@@ -431,6 +464,7 @@ if (NETCOM_BUILD_BINARIES)
     )
     target_link_libraries(${PROJECT_NAME}_example_02_hello_cppzmq PRIVATE
         ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_common_lib
         ${PROJECT_NAME}_core_lib
         ${PROJECT_NAME}_message_lib
         ${PROJECT_NAME}_transport_lib
@@ -448,6 +482,7 @@ if (NETCOM_BUILD_BINARIES)
     )
     target_link_libraries(${PROJECT_NAME}_example_03_context_lifecycle PRIVATE
         ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_common_lib
         ${PROJECT_NAME}_core_lib
         ${PROJECT_NAME}_message_lib
         ${PROJECT_NAME}_transport_lib
@@ -465,6 +500,7 @@ if (NETCOM_BUILD_BINARIES)
     )
     target_link_libraries(${PROJECT_NAME}_example_04_messages_buffers PRIVATE
         ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_common_lib
         ${PROJECT_NAME}_core_lib
         ${PROJECT_NAME}_message_lib
         ${PROJECT_NAME}_transport_lib
@@ -482,6 +518,7 @@ if (NETCOM_BUILD_BINARIES)
     )
     target_link_libraries(${PROJECT_NAME}_example_05_transports PRIVATE
         ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_common_lib
         ${PROJECT_NAME}_core_lib
         ${PROJECT_NAME}_message_lib
         ${PROJECT_NAME}_transport_lib
@@ -499,6 +536,7 @@ if (NETCOM_BUILD_BINARIES)
     )
     target_link_libraries(${PROJECT_NAME}_example_06_multipart_envelopes PRIVATE
         ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_common_lib
         ${PROJECT_NAME}_core_lib
         ${PROJECT_NAME}_message_lib
         ${PROJECT_NAME}_transport_lib
@@ -516,6 +554,7 @@ if (NETCOM_BUILD_BINARIES)
     )
     target_link_libraries(${PROJECT_NAME}_example_07_req_rep PRIVATE
         ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_common_lib
         ${PROJECT_NAME}_core_lib
         ${PROJECT_NAME}_message_lib
         ${PROJECT_NAME}_transport_lib
@@ -533,6 +572,7 @@ if (NETCOM_BUILD_BINARIES)
     )
     target_link_libraries(${PROJECT_NAME}_example_08_dealer_router PRIVATE
         ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_common_lib
         ${PROJECT_NAME}_core_lib
         ${PROJECT_NAME}_message_lib
         ${PROJECT_NAME}_transport_lib
@@ -550,6 +590,7 @@ if (NETCOM_BUILD_BINARIES)
     )
     target_link_libraries(${PROJECT_NAME}_example_09_pub_sub PRIVATE
         ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_common_lib
         ${PROJECT_NAME}_core_lib
         ${PROJECT_NAME}_message_lib
         ${PROJECT_NAME}_transport_lib
@@ -567,6 +608,7 @@ if (NETCOM_BUILD_BINARIES)
     )
     target_link_libraries(${PROJECT_NAME}_example_10_xpub_sync_start PRIVATE
         ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_common_lib
         ${PROJECT_NAME}_core_lib
         ${PROJECT_NAME}_message_lib
         ${PROJECT_NAME}_transport_lib
@@ -584,6 +626,7 @@ if (NETCOM_BUILD_BINARIES)
     )
     target_link_libraries(${PROJECT_NAME}_example_11_pipeline PRIVATE
         ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_common_lib
         ${PROJECT_NAME}_core_lib
         ${PROJECT_NAME}_message_lib
         ${PROJECT_NAME}_transport_lib
@@ -601,6 +644,7 @@ if (NETCOM_BUILD_BINARIES)
     )
     target_link_libraries(${PROJECT_NAME}_example_12_pair_threads PRIVATE
         ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_common_lib
         ${PROJECT_NAME}_core_lib
         ${PROJECT_NAME}_message_lib
         ${PROJECT_NAME}_transport_lib
@@ -618,6 +662,7 @@ if (NETCOM_BUILD_BINARIES)
     )
     target_link_libraries(${PROJECT_NAME}_example_13_threaded_server PRIVATE
         ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_common_lib
         ${PROJECT_NAME}_core_lib
         ${PROJECT_NAME}_message_lib
         ${PROJECT_NAME}_transport_lib
@@ -635,6 +680,7 @@ if (NETCOM_BUILD_BINARIES)
     )
     target_link_libraries(${PROJECT_NAME}_example_14_stream_http PRIVATE
         ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_common_lib
         ${PROJECT_NAME}_core_lib
         ${PROJECT_NAME}_message_lib
         ${PROJECT_NAME}_transport_lib
@@ -652,6 +698,7 @@ if (NETCOM_BUILD_BINARIES)
     )
     target_link_libraries(${PROJECT_NAME}_example_15_backpressure PRIVATE
         ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_common_lib
         ${PROJECT_NAME}_core_lib
         ${PROJECT_NAME}_message_lib
         ${PROJECT_NAME}_transport_lib
@@ -669,6 +716,7 @@ if (NETCOM_BUILD_BINARIES)
     )
     target_link_libraries(${PROJECT_NAME}_example_16_heartbeats PRIVATE
         ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_common_lib
         ${PROJECT_NAME}_core_lib
         ${PROJECT_NAME}_message_lib
         ${PROJECT_NAME}_transport_lib
@@ -686,6 +734,7 @@ if (NETCOM_BUILD_BINARIES)
     )
     target_link_libraries(${PROJECT_NAME}_example_17_poll_and_timers PRIVATE
         ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_common_lib
         ${PROJECT_NAME}_core_lib
         ${PROJECT_NAME}_message_lib
         ${PROJECT_NAME}_transport_lib
@@ -703,6 +752,7 @@ if (NETCOM_BUILD_BINARIES)
     )
     target_link_libraries(${PROJECT_NAME}_example_18_reactor PRIVATE
         ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_common_lib
         ${PROJECT_NAME}_core_lib
         ${PROJECT_NAME}_message_lib
         ${PROJECT_NAME}_transport_lib
@@ -720,6 +770,7 @@ if (NETCOM_BUILD_BINARIES)
     )
     target_link_libraries(${PROJECT_NAME}_example_19_monitor PRIVATE
         ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_common_lib
         ${PROJECT_NAME}_core_lib
         ${PROJECT_NAME}_message_lib
         ${PROJECT_NAME}_transport_lib
@@ -737,6 +788,7 @@ if (NETCOM_BUILD_BINARIES)
     )
     target_link_libraries(${PROJECT_NAME}_example_20_msgpack_scalars PRIVATE
         ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_common_lib
         ${PROJECT_NAME}_core_lib
         ${PROJECT_NAME}_message_lib
         ${PROJECT_NAME}_transport_lib
@@ -754,6 +806,7 @@ if (NETCOM_BUILD_BINARIES)
     )
     target_link_libraries(${PROJECT_NAME}_example_21_msgpack_containers PRIVATE
         ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_common_lib
         ${PROJECT_NAME}_core_lib
         ${PROJECT_NAME}_message_lib
         ${PROJECT_NAME}_transport_lib
@@ -771,6 +824,7 @@ if (NETCOM_BUILD_BINARIES)
     )
     target_link_libraries(${PROJECT_NAME}_example_22_msgpack_pack PRIVATE
         ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_common_lib
         ${PROJECT_NAME}_core_lib
         ${PROJECT_NAME}_message_lib
         ${PROJECT_NAME}_transport_lib
@@ -788,6 +842,7 @@ if (NETCOM_BUILD_BINARIES)
     )
     target_link_libraries(${PROJECT_NAME}_example_23_msgpack_unpack PRIVATE
         ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_common_lib
         ${PROJECT_NAME}_core_lib
         ${PROJECT_NAME}_message_lib
         ${PROJECT_NAME}_transport_lib
@@ -805,6 +860,7 @@ if (NETCOM_BUILD_BINARIES)
     )
     target_link_libraries(${PROJECT_NAME}_example_24_msgpack_stream_visitor PRIVATE
         ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_common_lib
         ${PROJECT_NAME}_core_lib
         ${PROJECT_NAME}_message_lib
         ${PROJECT_NAME}_transport_lib
@@ -822,6 +878,7 @@ if (NETCOM_BUILD_BINARIES)
     )
     target_link_libraries(${PROJECT_NAME}_example_25_msgpack_define PRIVATE
         ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_common_lib
         ${PROJECT_NAME}_core_lib
         ${PROJECT_NAME}_message_lib
         ${PROJECT_NAME}_transport_lib
@@ -839,6 +896,7 @@ if (NETCOM_BUILD_BINARIES)
     )
     target_link_libraries(${PROJECT_NAME}_example_26_msgpack_std_adaptors PRIVATE
         ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_common_lib
         ${PROJECT_NAME}_core_lib
         ${PROJECT_NAME}_message_lib
         ${PROJECT_NAME}_transport_lib
@@ -856,6 +914,7 @@ if (NETCOM_BUILD_BINARIES)
     )
     target_link_libraries(${PROJECT_NAME}_example_27_msgpack_custom_adaptor PRIVATE
         ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_common_lib
         ${PROJECT_NAME}_core_lib
         ${PROJECT_NAME}_message_lib
         ${PROJECT_NAME}_transport_lib
@@ -873,6 +932,7 @@ if (NETCOM_BUILD_BINARIES)
     )
     target_link_libraries(${PROJECT_NAME}_example_28_msgpack_dynamic PRIVATE
         ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_common_lib
         ${PROJECT_NAME}_core_lib
         ${PROJECT_NAME}_message_lib
         ${PROJECT_NAME}_transport_lib
@@ -890,6 +950,7 @@ if (NETCOM_BUILD_BINARIES)
     )
     target_link_libraries(${PROJECT_NAME}_example_29_message_journal PRIVATE
         ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_common_lib
         ${PROJECT_NAME}_core_lib
         ${PROJECT_NAME}_message_lib
         ${PROJECT_NAME}_transport_lib
@@ -907,6 +968,7 @@ if (NETCOM_BUILD_BINARIES)
     )
     target_link_libraries(${PROJECT_NAME}_example_30_request_client PRIVATE
         ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_common_lib
         ${PROJECT_NAME}_core_lib
         ${PROJECT_NAME}_message_lib
         ${PROJECT_NAME}_transport_lib
@@ -924,6 +986,7 @@ if (NETCOM_BUILD_BINARIES)
     )
     target_link_libraries(${PROJECT_NAME}_example_31_router_server PRIVATE
         ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_common_lib
         ${PROJECT_NAME}_core_lib
         ${PROJECT_NAME}_message_lib
         ${PROJECT_NAME}_transport_lib
@@ -941,6 +1004,7 @@ if (NETCOM_BUILD_BINARIES)
     )
     target_link_libraries(${PROJECT_NAME}_example_32_pub_sub_proxy PRIVATE
         ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_common_lib
         ${PROJECT_NAME}_core_lib
         ${PROJECT_NAME}_message_lib
         ${PROJECT_NAME}_transport_lib
@@ -958,6 +1022,7 @@ if (NETCOM_BUILD_BINARIES)
     )
     target_link_libraries(${PROJECT_NAME}_example_33_heartbeat_control PRIVATE
         ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_common_lib
         ${PROJECT_NAME}_core_lib
         ${PROJECT_NAME}_message_lib
         ${PROJECT_NAME}_transport_lib
@@ -975,6 +1040,7 @@ if (NETCOM_BUILD_BINARIES)
     )
     target_link_libraries(${PROJECT_NAME}_example_34_curve PRIVATE
         ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_common_lib
         ${PROJECT_NAME}_core_lib
         ${PROJECT_NAME}_message_lib
         ${PROJECT_NAME}_transport_lib
@@ -992,6 +1058,7 @@ if (NETCOM_BUILD_BINARIES)
     )
     target_link_libraries(${PROJECT_NAME}_example_35_zap PRIVATE
         ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_common_lib
         ${PROJECT_NAME}_core_lib
         ${PROJECT_NAME}_message_lib
         ${PROJECT_NAME}_transport_lib
@@ -1009,6 +1076,29 @@ if (NETCOM_BUILD_BINARIES)
     )
     target_link_libraries(${PROJECT_NAME}_example_36_benchmarks PRIVATE
         ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_common_lib
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
+endif()
+
+# create program executables
+if (NETCOM_BUILD_BINARIES)
+    # create command line tool executable
+    add_executable(${PROJECT_NAME}_cli
+        apps/common/programs/netcom_cli.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_cli PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_version
+        ${PROJECT_NAME}_common_lib
         ${PROJECT_NAME}_core_lib
         ${PROJECT_NAME}_message_lib
         ${PROJECT_NAME}_transport_lib
@@ -1149,6 +1239,12 @@ if (NETCOM_BUILD_TESTS)
         tests/test_TokenAuthority.cpp
         tests/test_ShardMap.cpp
         tests/test_LastValueCache.cpp
+
+        tests/test_CommandLine.cpp
+        tests/test_TextTable.cpp
+        tests/test_Terminal.cpp
+        tests/test_ProgramRunner.cpp
+        tests/test_CliApplication.cpp
     )
     target_compile_definitions(${PROJECT_NAME}_test PRIVATE
         NETCOM_TEST_EXPECTED_DRAFT=$<BOOL:${LET_USE_DRAFT_API}>
@@ -1156,6 +1252,7 @@ if (NETCOM_BUILD_TESTS)
     )
     target_link_libraries(${PROJECT_NAME}_test PRIVATE
         ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_common_lib
         ${PROJECT_NAME}_core_lib
         ${PROJECT_NAME}_message_lib
         ${PROJECT_NAME}_transport_lib
@@ -1184,6 +1281,14 @@ if (NETCOM_BUILD_TESTS)
         --reporter xml::out=test_results.xml
         --reporter console
     )
+
+    # the end to end script of netcom_cli runs real processes, it needs the program and the example it talks to
+    if (NOT WIN32 AND NETCOM_BUILD_BINARIES)
+        add_test(
+            NAME ${PROJECT_NAME}_cli_test
+            COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/e2e/netcom_cli_test.sh ${PROJECT_BINARY_DIR}
+        )
+    endif()
 endif()
 
 # export the libraries under the names of their aliases
