@@ -177,7 +177,10 @@ void AuditChain::reset(const uint64_t headSequence, const std::vector<uint8_t> &
 {
     // start at the head, an empty chain has the genesis hash
     this->headSequence = headSequence;
-    this->headHash = headSequence == 0 ? getGenesisHash() : headHash;
+    this->headHash = headHash;
+    if (headSequence == 0) {
+        this->headHash = getGenesisHash();
+    }
 }
 
 std::string AuditChain::getShardName() const
