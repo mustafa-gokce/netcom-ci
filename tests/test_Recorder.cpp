@@ -584,10 +584,14 @@ TEST_CASE_METHOD(TestRecorder,
     }
     const std::unique_ptr<Recorder::Recorder> corruptRecorder = createRecorder();
     REQUIRE_FALSE(corruptRecorder->start());
-    std::ifstream stream(directory + "/fleet.index", std::ios::in | std::ios::binary);
-    std::string line;
-    REQUIRE(std::getline(stream, line));
-    REQUIRE(line == "not an index");
+
+    // the index is unchanged, its stream closes before the remove because Windows removes no open file
+    {
+        std::ifstream stream(directory + "/fleet.index", std::ios::in | std::ios::binary);
+        std::string line;
+        REQUIRE(std::getline(stream, line));
+        REQUIRE(line == "not an index");
+    }
 
     // an endpoint that is no endpoint
     REQUIRE(std::remove((directory + "/fleet.index").c_str()) == 0);
