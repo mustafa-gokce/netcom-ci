@@ -119,7 +119,10 @@ allow-list `ledger.access` and the session key `session.secret`.
 1. `netcom_ledger_admin keygen --directory KEYS --name server` writes the key pair of the servers and the session key.
    It never overwrites a key pair or the session key, so a second run for another name keeps the clients logged in.
    The directory must exist; the admin does not create it, and the secret files are the ones to protect with the
-   permissions of the host (owner only, no backup of the secrets to the same place as the data).
+   permissions of the host (owner only, no backup of the secrets to the same place as the data). The files get the
+   permissions of the umask, so generate them under `umask 077` in a staging directory and install them with
+   `tools/deploy_keys.sh STAGING KEYS --ticket-key STAGING/session.secret`: the key directory gets 700, every secret
+   600 and every public key 644, and a secret of the staging directory that others can read is refused.
 2. One key pair for every client program: `keygen --name alice`, `--name auditor`, `--name clearing`. The owner of a
    key sends its public file `NAME.key`; the operator allows it with
    `add-client-key --directory KEYS --role client|auditor|clearing NAME NAME.key`. The command checks that the file
@@ -157,6 +160,70 @@ netcom_ledger_admin check --database build/shard-0.db,build/shard-1.db --journal
 Amounts are minor units, so `10000` is 100.00 EUR. The ring of `LedgerSettings` places bob on shard 0 and carol and
 alice on shard 1, so the transfer from bob to carol is a saga of the clearing service (`Saga 1 ended as settled` in
 its log) and the client prints `shard: clearing`. One server without `--shards` is the single shard of the lab.
+
+### Metrics and alerts
+
+Every program answers `netcom_cli control ENDPOINT statistics` with a table of counters: shard N on
+`tcp://127.0.0.1:5600` plus N, the clearing service on `5605`, the audit follower on `5606`, as `docs/OVERVIEW.md`
+lists. Every counter starts at 0 with the process, so the rise between two polls is the thing to watch.
+
+A shard:
+
+| Counter | Meaning | Alert |
+|---|---|---|
+| `requests` | requests that the workers handled | the rate is the load of the shard; flat at 0 while clients run: the clients do not reach it, see "A dead shard" |
+| `posted` | requests that posted an entry | falls behind `requests` while the rate stays: clients get refusals, read their `status:` lines |
+| `replayed` | answers from a stored response | a burst after a restart is the retries working; a steady share: a client that sends again before its timeout |
+| `stale` | requests whose sent time is more than 120 s off the clock of the shard | any rise: the clock of a client host is wrong, or someone replays recorded traffic |
+| `unauthorised` | requests refused for their session or their role | a steady rise: see "Failing authentication" |
+| `zap_allowed`, `zap_denied`, `zap_malformed` | CURVE handshakes that the allow-list let in or refused, ZAP requests that were not ZAP 1.0 | any rise of `zap_denied`: see "Failing authentication" |
+| `malformed` | bodies that did not decode | a steady rise: a client of another version or a scanner |
+| `storage_full` | 1 while the database refuses writes | 1: page, see "Full disk" |
+| `answered` | responses that the worker pool sent | rises with `requests` |
+| `audit_published` | records of the audit feed | flat while `posted` rises: the feed is stuck and the follower falls behind |
+
+The clearing service:
+
+| Counter | Meaning | Alert |
+|---|---|---|
+| `open_sagas` | sagas that have not ended | above 0 for a minute without new transfers: see "Stuck sagas" |
+| `stuck_sagas` | sagas whose step failed its maximum attempts | any rise: page; a shard is away, the service retries the step at its maximum period and never drops it |
+| `settled_sagas`, `failed_sagas` | sagas that settled, sagas that were reversed or failed | a rise of `failed_sagas` without refusals at the clients: read the reasons in the log |
+| `resumed_sagas` | sagas that the start took from the saga log | above 0 after a restart: that is the resume |
+
+The audit follower:
+
+| Counter | Meaning | Alert |
+|---|---|---|
+| `stored` | verified records in the store | flat while `audit_published` of the shards rises: see "A slow audit follower" |
+| `filled` | records fetched by range requests after a gap | a burst after a restart is normal; a steady rise: the follower is too slow for the feed |
+| `broken` | shards whose chain failed | any rise: page, see "A broken audit chain" |
+| `head.shard-N` | sequence of the last stored record of shard N | far below the head of the shard for longer than a head period: the follower lags |
+
+### Deploy a new version and restart a shard
+
+A shard is restarted in place, one at a time, with the same database, keys and ports:
+
+1. `netcom_cli control tcp://127.0.0.1:5600 stop` (or SIGTERM). Every commit is durable, so a request that the shard
+   applied before it stopped is answered from its stored response when the client sends it again, and one that it did
+   not apply is applied then, once.
+2. Start the new version with the command line of the old one. It prints `Started LedgerServer on ...` when it serves.
+3. Wait until `requests` rises again, then go on with the next shard, then the clearing service, then the follower.
+   The clearing service resumes its open sagas from the saga log; the follower starts at the head of its store and
+   fetches what it missed by range requests.
+
+A client retries a request without an answer with the same request key, with backoff: 5 attempts in about 15 s. A
+restart within that time is invisible to it. On the machine of section 7 with the Debug build a shard was stopped
+with eight transfers running one after another and started 3 s later: all eight ended with exit code 0, one of them
+needed its second attempt after 2.7 s, and `check` printed `no transfer applied twice` as ok. A restart that takes
+longer ends the client with `OUTCOME_UNKNOWN`, its retry report (`request 1 EXHAUSTED after 5 attempts in 15322 ms,
+endpoints: ...`) and its request key; the request is sent again with `--request-key KEY` and is applied at most once.
+
+A shard that may not be away for 15 s gets a second process on the same database, as in the key rotation below: start
+it with its own `--endpoint`, `--control` and `--audit-endpoint none`, give the clients both endpoints of the shard in
+the failover list (`--server 0=OLD,0=NEW,1=...`), stop the old process, start the new version on the old endpoint
+with its audit feed and stop the second process. A client that times out on one endpoint sends the retry to the next
+one, and that server answers it from the stored response (`tests/e2e/ledger_retry_test.sh`).
 
 ### Key rotation
 
@@ -231,6 +298,43 @@ that breaks means the database was changed: stop the shard, keep the file as evi
 `--replay`. A database that verifies and a store that breaks means damage at the follower: move the store away and
 start the follower again, it fetches the whole chain by range requests. Both breaking at the same record means a fork
 of the publisher, a case for the security procedure of the owner and not for a restart.
+
+### A slow audit follower
+
+The follower is the consumer of the system: a `SUB` of every audit feed. A follower that reads too slowly loses
+publications above the high-water mark of the feed, never blocks the shard and never stores a gap: it sees the jump in
+the sequence, asks the shard for the missing range and verifies every fetched record against the chain, so `filled`
+rises and `head.shard-N` catches up. When `head.shard-N` stays behind:
+
+1. Compare it with `audit_published` of the shard. A head that moves slower than the feed is a follower that is too
+   slow: the disk of its store, its host, or a store on a network file system.
+2. A head that does not move at all with a rising feed is a follower that does not reach the shard: its keys (an
+   `auditor` key that the allow-list of the shard names), the endpoints of `--follow` and `--server`.
+3. Restart it when in doubt; it starts at the head of its store and fills the rest by range requests. The store is
+   never edited by hand.
+
+### A dead shard or clearing service
+
+Symptom: `requests` of a shard is flat while clients run, the clients end with `OUTCOME_UNKNOWN` and a retry report
+that names every attempt and endpoint, the clearing service counts `stuck_sagas`.
+
+1. Look for the process and its log; a shard that refused to start names the reason (a database of another shard, keys
+   that do not load, a port in use).
+2. Start it with its command line. The clients repeat their unknown requests with `--request-key`; the clearing service
+   retries its steps by itself and its sagas go on from the step that waited.
+3. A clearing service that died is started again; it reads the saga log and resumes every open saga (`resumed_sagas`).
+   Never release a hold by hand while it is away, see "Stuck sagas".
+
+### Failing authentication
+
+| Symptom | Cause | Action |
+|---|---|---|
+| `zap_denied` rises, the client ends with `OUTCOME_UNKNOWN` and every attempt in its report | the client key is not in `ledger.access` of the shard, was revoked, or the shard runs an allow-list from before the key was added | `add-client-key` and restart the shards one at a time: the allow-list is read at the start |
+| the same, and `zap_denied` stays flat | the client trusts another server key (`--server-key`) or the wrong endpoint: the CURVE handshake fails before ZAP | give the client the `server.key` of the shard, or `server-next` during a rotation |
+| `unauthorised` rises, the client prints `SESSION_EXPIRED` | the session token is older than 15 minutes | `login` again; a client that runs for long logs in before its token expires |
+| the client prints `NOT_AUTHORISED` | the key has another role than the request needs, an auditor that transfers for instance | the right key for the program, roles of `add-client-key --role` |
+| the login prints `ACCOUNT_LOCKED` | 5 failed logins of the user in 10 minutes | wait 15 minutes; many locked users at once: someone guesses passwords, block the address |
+| `stale` rises | the clock of the client host is more than 120 s off | fix the time service of that host |
 
 ## 7. Measured numbers
 
