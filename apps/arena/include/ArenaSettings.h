@@ -68,8 +68,8 @@ constexpr std::chrono::milliseconds INPUT_REFILL_PERIOD_MSEC
 constexpr uint32_t KICK_REJECTED_INPUT_COUNT
     = 50; // refused inputs that kick a session, the late ones not counted
 
-constexpr size_t SESSION_ID_SIZE = 16; // random bytes of a session id, the routing id of the player
-constexpr size_t MAXIMUM_NAME_SIZE = 16;       // bytes of a player name
+constexpr size_t SESSION_ID_SIZE = 16;   // random bytes of a session id, carried by every join
+constexpr size_t MAXIMUM_NAME_SIZE = 16; // bytes of a player name
 constexpr size_t MAXIMUM_SESSION_COUNT = 2048; // sessions of a room node, a seat of every room
 constexpr size_t MAXIMUM_ROOM_COUNT = 32;      // rooms of a room node
 constexpr size_t MAXIMUM_BAN_COUNT = 1024;     // banned names and sessions of a room node
