@@ -15,7 +15,9 @@ constexpr uint16_t MAXIMUM_JOBQ_MESSAGE_TYPE = 0x02FF; // highest message type o
 constexpr uint8_t JOBQ_PROTOCOL_VERSION = 2;         // jobq protocol version of this build
 constexpr uint8_t MINIMUM_JOBQ_PROTOCOL_VERSION = 1; // oldest worker protocol that a broker accepts
 
-constexpr size_t SUBMIT_FIELD_COUNT = 3;            // fields of a submit request array
+constexpr size_t SUBMIT_FIELD_COUNT = 4; // fields of a submit request array with the client name
+constexpr size_t UNNAMED_SUBMIT_FIELD_COUNT
+    = 3; // fields of the older submit request layout, without the name
 constexpr size_t ACCEPTED_FIELD_COUNT = 2;          // fields of an accepted response array
 constexpr size_t REJECTED_FIELD_COUNT = 3;          // fields of a rejected response array
 constexpr size_t READY_FIELD_COUNT = 4;             // fields of a ready message array
