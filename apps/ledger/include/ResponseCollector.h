@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <mutex>
 #include <vector>
 
 #include "../../../core/include/RetryReport.h"
@@ -26,7 +27,8 @@ public:
     /*
      * Handler of one RequestClient that keeps what arrives until its owner takes it.
      * An owner with several request clients, one per shard, gives each its own collector, so request ids never mix.
-     * It is used from the thread of its request client only.
+     * The request client calls it in its own thread and the owner takes what arrived from any thread, a lock guards both.
+     * It keeps at most the maximum pending requests of Settings of each kind, the oldest one goes first.
      */
     ResponseCollector();
     ~ResponseCollector() final;
@@ -69,7 +71,8 @@ public:
     [[nodiscard]] size_t getKeptCount() const;
 
 private:
-    std::vector<ReceivedResponse> receivedResponses;    // responses in their order of arrival
+    mutable std::mutex collectorMutex;               // lock of the kept responses and retry reports
+    std::vector<ReceivedResponse> receivedResponses; // responses in their order of arrival
     std::vector<RetryReport::RetryReport> retryReports; // retry reports in their order of arrival
 };
 
