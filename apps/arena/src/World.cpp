@@ -37,6 +37,16 @@ namespace {
 }
 
 /*
+ * Get the index of a cell in the tables of the map, the rows follow each other.
+ */
+[[nodiscard]] size_t getCellIndex(const int32_t column, const int32_t row)
+{
+    // the product is formed in the size type, a cast of the product of int would widen it after an overflow
+    return static_cast<size_t>(row) * static_cast<size_t>(ArenaSettings::MAP_COLUMN_COUNT)
+           + static_cast<size_t>(column);
+}
+
+/*
  * Get the unit step of a direction on the horizontal axis, a diagonal moves on both axes.
  */
 [[nodiscard]] int32_t getDirectionStepX(const ArenaDefinitions::DirectionType directionType)
@@ -85,10 +95,10 @@ namespace {
            ArenaDefinitions::DirectionType::SOUTH_WEST,
            ArenaDefinitions::DirectionType::SOUTH,
            ArenaDefinitions::DirectionType::SOUTH_EAST};
-    const size_t index = static_cast<size_t>((stepY + 1) * 3 + (stepX + 1));
-    if (index >= directionTypes.size()) {
+    if (stepX < -1 || stepX > 1 || stepY < -1 || stepY > 1) {
         return ArenaDefinitions::DirectionType::UNKNOWN;
     }
+    const size_t index = static_cast<size_t>(stepY + 1) * 3 + static_cast<size_t>(stepX + 1);
 
     // expose the direction
     return directionTypes.at(index);
@@ -349,7 +359,7 @@ bool World::getWall(const int32_t column, const int32_t row) const
     }
 
     // expose the cell, the rows follow each other
-    return this->walls.at(static_cast<size_t>(row * ArenaSettings::MAP_COLUMN_COUNT + column)) != 0;
+    return this->walls.at(getCellIndex(column, row)) != 0;
 }
 
 bool World::getLineOfSight(const int32_t fromX,
@@ -447,20 +457,14 @@ void World::buildMap()
 void World::buildBorder()
 {
     // floor everywhere, then the first and last row and column
-    this->walls.assign(static_cast<size_t>(ArenaSettings::MAP_COLUMN_COUNT
-                                           * ArenaSettings::MAP_ROW_COUNT),
-                       0);
+    this->walls.assign(getCellIndex(0, ArenaSettings::MAP_ROW_COUNT), 0);
     for (int32_t column = 0; column < ArenaSettings::MAP_COLUMN_COUNT; ++column) {
         this->walls.at(static_cast<size_t>(column)) = 1;
-        this->walls.at(static_cast<size_t>(
-            (ArenaSettings::MAP_ROW_COUNT - 1) * ArenaSettings::MAP_COLUMN_COUNT + column))
-            = 1;
+        this->walls.at(getCellIndex(column, ArenaSettings::MAP_ROW_COUNT - 1)) = 1;
     }
     for (int32_t row = 0; row < ArenaSettings::MAP_ROW_COUNT; ++row) {
-        this->walls.at(static_cast<size_t>(row * ArenaSettings::MAP_COLUMN_COUNT)) = 1;
-        this->walls.at(static_cast<size_t>(row * ArenaSettings::MAP_COLUMN_COUNT
-                                           + ArenaSettings::MAP_COLUMN_COUNT - 1))
-            = 1;
+        this->walls.at(getCellIndex(0, row)) = 1;
+        this->walls.at(getCellIndex(ArenaSettings::MAP_COLUMN_COUNT - 1, row)) = 1;
     }
 }
 
@@ -487,8 +491,7 @@ void World::buildSegments()
             const int32_t row = horizontal ? startRow : startRow + index;
             if (column < ArenaSettings::MAP_COLUMN_COUNT - 1
                 && row < ArenaSettings::MAP_ROW_COUNT - 1) {
-                this->walls.at(static_cast<size_t>(row * ArenaSettings::MAP_COLUMN_COUNT + column))
-                    = 1;
+                this->walls.at(getCellIndex(column, row)) = 1;
             }
         }
     }
@@ -500,9 +503,9 @@ void World::buildPickups()
     const size_t cellCount = this->walls.size();
     for (uint32_t pickup = 0; pickup < ArenaSettings::PICKUP_COUNT; ++pickup) {
         const size_t start = this->random() % cellCount;
-        for (size_t step = 0; step < cellCount; ++step) {
+        for (size_t offset = 0; offset < cellCount; ++offset) {
             // cell must be floor without a pickup
-            const size_t index = (start + step) % cellCount;
+            const size_t index = (start + offset) % cellCount;
             const int32_t column = static_cast<int32_t>(index) % ArenaSettings::MAP_COLUMN_COUNT;
             const int32_t row = static_cast<int32_t>(index) / ArenaSettings::MAP_COLUMN_COUNT;
             const int32_t centreX = column * ArenaSettings::CELL_SIZE
@@ -562,8 +565,7 @@ bool World::getReachable() const
         for (size_t side = 0; side < offsetColumns.size(); ++side) {
             const int32_t nextColumn = column + offsetColumns.at(side);
             const int32_t nextRow = row + offsetRows.at(side);
-            const size_t nextIndex = static_cast<size_t>(nextRow * ArenaSettings::MAP_COLUMN_COUNT
-                                                         + nextColumn);
+            const size_t nextIndex = getCellIndex(nextColumn, nextRow);
             if (!this->getWall(nextColumn, nextRow) && reached.at(nextIndex) == 0) {
                 reached.at(nextIndex) = 1;
                 pendingCells.push_back(nextIndex);
@@ -612,35 +614,39 @@ void World::getSpawnPosition(int32_t &positionX, int32_t &positionY)
     // cells of the pickups and of the living players are taken
     const size_t cellCount = this->walls.size();
     std::vector<uint8_t> occupied(cellCount, 0);
-    std::for_each(
-        this->entities.cbegin(),
-        this->entities.cend(),
-        [this, &occupied](const std::pair<const uint16_t, Entity> &entityPair) {
-            const Entity &entity = entityPair.second;
-            const bool pickup = entity.entityKindType == ArenaDefinitions::EntityKindType::PICKUP;
-            const bool livingPlayer = entity.entityKindType
-                                          == ArenaDefinitions::EntityKindType::PLAYER
-                                      && (entity.entityFlags & ArenaDefinitions::ENTITY_ALIVE) != 0;
-            const int32_t column = getFloorDivision(entity.positionX, ArenaSettings::CELL_SIZE);
-            const int32_t row = getFloorDivision(entity.positionY, ArenaSettings::CELL_SIZE);
-            if ((pickup || livingPlayer) && !this->getWall(column, row)) {
-                occupied.at(static_cast<size_t>(row * ArenaSettings::MAP_COLUMN_COUNT + column)) = 1;
-            }
-        });
+    std::for_each(this->entities.cbegin(),
+                  this->entities.cend(),
+                  [this, &occupied](const std::pair<const uint16_t, Entity> &entityPair) {
+                      const Entity &entity = entityPair.second;
+                      const bool pickup = entity.entityKindType
+                                          == ArenaDefinitions::EntityKindType::PICKUP;
+                      const bool livingPlayer = entity.entityKindType
+                                                    == ArenaDefinitions::EntityKindType::PLAYER
+                                                && (entity.entityFlags
+                                                    & ArenaDefinitions::ENTITY_ALIVE)
+                                                       != 0;
+                      const int32_t column = getFloorDivision(entity.positionX,
+                                                              ArenaSettings::CELL_SIZE);
+                      const int32_t row = getFloorDivision(entity.positionY,
+                                                           ArenaSettings::CELL_SIZE);
+                      if ((pickup || livingPlayer) && !this->getWall(column, row)) {
+                          occupied.at(getCellIndex(column, row)) = 1;
+                      }
+                  });
 
     // first free floor cell at or after the drawn cell, one draw per spawn
     const size_t start = this->random() % cellCount;
     size_t chosen = cellCount;
-    for (size_t step = 0; step < cellCount && chosen == cellCount; ++step) {
-        const size_t index = (start + step) % cellCount;
+    for (size_t offset = 0; offset < cellCount && chosen == cellCount; ++offset) {
+        const size_t index = (start + offset) % cellCount;
         if (this->walls.at(index) == 0 && occupied.at(index) == 0) {
             chosen = index;
         }
     }
 
     // a crowded map falls back to any floor cell
-    for (size_t step = 0; step < cellCount && chosen == cellCount; ++step) {
-        const size_t index = (start + step) % cellCount;
+    for (size_t offset = 0; offset < cellCount && chosen == cellCount; ++offset) {
+        const size_t index = (start + offset) % cellCount;
         if (this->walls.at(index) == 0) {
             chosen = index;
         }
