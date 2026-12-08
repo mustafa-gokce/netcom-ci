@@ -510,6 +510,49 @@ if (NETCOM_BUILD_BINARIES OR NETCOM_BUILD_TESTS)
     )
 endif()
 
+# create fleet library of the telemetry case study, its programs and its tests
+if (NETCOM_BUILD_BINARIES OR NETCOM_BUILD_TESTS)
+    add_library(${PROJECT_NAME}_fleet_lib
+        apps/fleet/include/FleetSettings.h apps/fleet/src/FleetSettings.cpp
+        apps/fleet/include/FleetDefinitions.h apps/fleet/src/FleetDefinitions.cpp
+        apps/fleet/include/FleetMessages.h apps/fleet/src/FleetMessages.cpp
+        apps/fleet/include/TopicAccessTable.h apps/fleet/src/TopicAccessTable.cpp
+        apps/fleet/include/FirmwareDownloader.h apps/fleet/src/FirmwareDownloader.cpp
+        apps/fleet/include/DeviceFleet.h apps/fleet/src/DeviceFleet.cpp
+        apps/fleet/include/IngestProxy.h apps/fleet/src/IngestProxy.cpp
+        apps/fleet/include/DurableIngest.h apps/fleet/src/DurableIngest.cpp
+        apps/fleet/include/DeviceRegistry.h apps/fleet/src/DeviceRegistry.cpp
+        apps/fleet/include/RegistryMirror.h apps/fleet/src/RegistryMirror.cpp
+        apps/fleet/include/RecordingIndex.h apps/fleet/src/RecordingIndex.cpp
+        apps/fleet/include/RecordWriter.h apps/fleet/src/RecordWriter.cpp
+        apps/fleet/include/Recorder.h apps/fleet/src/Recorder.cpp
+        apps/fleet/include/ReplayHandler.h apps/fleet/src/ReplayHandler.cpp
+        apps/fleet/include/Replayer.h apps/fleet/src/Replayer.cpp
+        apps/fleet/include/AlertRules.h apps/fleet/src/AlertRules.cpp
+        apps/fleet/include/Alerter.h apps/fleet/src/Alerter.cpp
+        apps/fleet/include/Dashboard.h apps/fleet/src/Dashboard.cpp
+        apps/fleet/include/DashboardApplication.h apps/fleet/src/DashboardApplication.cpp
+        apps/fleet/include/LegacyFrameDecoder.h apps/fleet/src/LegacyFrameDecoder.cpp
+        apps/fleet/include/LegacyGateway.h apps/fleet/src/LegacyGateway.cpp
+        apps/fleet/include/FleetSecurity.h apps/fleet/src/FleetSecurity.cpp
+        apps/fleet/include/RolloutPlan.h apps/fleet/src/RolloutPlan.cpp
+        apps/fleet/include/RolloutServer.h apps/fleet/src/RolloutServer.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_fleet_lib PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_common_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
+endif()
+
 # create example executables
 if (NETCOM_BUILD_BINARIES)
     # create hello C API example executable
@@ -1423,6 +1466,166 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_sodium
         Threads::Threads
     )
+
+    # create fleet devices simulator executable of the telemetry case study
+    add_executable(${PROJECT_NAME}_fleet_devices
+        apps/fleet/programs/netcom_fleet_devices.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_fleet_devices PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_version
+        ${PROJECT_NAME}_fleet_lib
+        ${PROJECT_NAME}_common_lib
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
+
+    # create fleet ingest proxy executable of the telemetry case study
+    add_executable(${PROJECT_NAME}_fleet_proxy
+        apps/fleet/programs/netcom_fleet_proxy.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_fleet_proxy PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_version
+        ${PROJECT_NAME}_fleet_lib
+        ${PROJECT_NAME}_common_lib
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
+
+    # create fleet cache, registry and mirror executable of the telemetry case study
+    add_executable(${PROJECT_NAME}_fleet_cache
+        apps/fleet/programs/netcom_fleet_cache.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_fleet_cache PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_version
+        ${PROJECT_NAME}_fleet_lib
+        ${PROJECT_NAME}_common_lib
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
+
+    # create fleet recorder and replayer executable of the telemetry case study
+    add_executable(${PROJECT_NAME}_fleet_recorder
+        apps/fleet/programs/netcom_fleet_recorder.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_fleet_recorder PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_version
+        ${PROJECT_NAME}_fleet_lib
+        ${PROJECT_NAME}_common_lib
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
+
+    # create fleet dashboard executable of the telemetry case study
+    add_executable(${PROJECT_NAME}_fleet_dashboard
+        apps/fleet/programs/netcom_fleet_dashboard.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_fleet_dashboard PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_version
+        ${PROJECT_NAME}_fleet_lib
+        ${PROJECT_NAME}_common_lib
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
+
+    # create fleet alerter executable of the telemetry case study
+    add_executable(${PROJECT_NAME}_fleet_alerter
+        apps/fleet/programs/netcom_fleet_alerter.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_fleet_alerter PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_version
+        ${PROJECT_NAME}_fleet_lib
+        ${PROJECT_NAME}_common_lib
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
+
+    # create fleet administration tool executable of the telemetry case study
+    add_executable(${PROJECT_NAME}_fleet_admin
+        apps/fleet/programs/netcom_fleet_admin.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_fleet_admin PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_version
+        ${PROJECT_NAME}_fleet_lib
+        ${PROJECT_NAME}_common_lib
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
+
+    # create fleet load driver executable of the telemetry case study
+    add_executable(${PROJECT_NAME}_fleet_load
+        apps/fleet/programs/netcom_fleet_load.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_fleet_load PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_version
+        ${PROJECT_NAME}_fleet_lib
+        ${PROJECT_NAME}_common_lib
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
 endif()
 
 # create fuzz executables (only in the main project with the fuzzer flags passed from outside)
@@ -1612,15 +1815,43 @@ if (NETCOM_BUILD_TESTS)
         tests/test_JobClient.cpp
         tests/test_JobqLargeResult.cpp
         tests/test_JobqApplication.cpp
+
+        tests/test_FleetDefinitions.cpp
+        tests/test_FleetMessages.cpp
+        tests/test_DeviceFleet.cpp
+        tests/test_FirmwareDownloader.cpp
+        tests/test_TopicAccessTable.cpp
+        tests/test_IngestProxy.cpp
+        tests/test_DurableIngest.cpp
+        tests/test_FleetBackpressure.cpp
+        tests/test_IngestProxyTree.cpp
+        tests/test_DeviceRegistry.cpp
+        tests/test_RegistryMirror.cpp
+        tests/test_Dashboard.cpp
+        tests/test_RecordingIndex.cpp
+        tests/test_Recorder.cpp
+        tests/test_Replayer.cpp
+        tests/test_AlertRules.cpp
+        tests/test_Alerter.cpp
+        tests/test_LegacyFrameDecoder.cpp
+        tests/test_LegacyGateway.cpp
+        tests/test_FleetSecurity.cpp
+        tests/test_RolloutPlan.cpp
+        tests/test_RolloutServer.cpp
     )
     target_compile_definitions(${PROJECT_NAME}_test PRIVATE
         NETCOM_TEST_EXPECTED_DRAFT=$<BOOL:${LET_USE_DRAFT_API}>
         NETCOM_TEST_EXPECTED_IPC=$<NOT:$<PLATFORM_ID:Windows>>
+        NETCOM_TEST_FLEET_DIRECTORY="${PROJECT_BINARY_DIR}/tests/fleet"
     )
+
+    # the fleet tests write recordings, key files and allow-lists into a directory of the build
+    file(MAKE_DIRECTORY ${PROJECT_BINARY_DIR}/tests/fleet)
     target_link_libraries(${PROJECT_NAME}_test PRIVATE
         ${PROJECT_NAME}_settings
         ${PROJECT_NAME}_ledger_lib
         ${PROJECT_NAME}_jobq_lib
+        ${PROJECT_NAME}_fleet_lib
         ${PROJECT_NAME}_common_lib
         ${PROJECT_NAME}_core_lib
         ${PROJECT_NAME}_message_lib
