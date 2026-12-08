@@ -24,7 +24,7 @@ To build only this example, run `cmake --build build --target netcom_example_10_
 
 ## Step 1: Read the command line and the helpers
 
-Open `examples/10_xpub_sync_start.cpp`. `parseCommandLine()` accepts no argument or `subscribers N`, with N from 1 to 16, and 3 subscribers are the default. Every other command line prints a warning and the usage text and ends with the exit code 64. `addSubscribers()` creates SUB sockets until there are as many as the count, subscribes each one to the prefix and connects it. `printSubscriptionMessage()` prints the bytes of a subscription message in hex and says in words what they mean. `isSubscription()` and `isUnsubscription()` check the first byte (1 or 0) and the prefix after it.
+Open `examples/10_xpub_sync_start.cpp`. `parseArguments()` accepts no argument or `subscribers N`, with N from 1 to 16, and 3 subscribers are the default. Every other command line prints its reason and the usage text and ends with the exit code 64. `addSubscribers()` creates SUB sockets until there are as many as the count, subscribes each one to the prefix and connects it. `printSubscriptionMessage()` prints the bytes of a subscription message in hex and says in words what they mean. `isSubscription()` and `isUnsubscription()` check the first byte (1 or 0) and the prefix after it.
 
 ## Step 2: Read the default XPUB
 

@@ -15,12 +15,12 @@
 #include "../core/include/Utils.h"
 
 /*
- * Parse the command line, warn the user and get false on any error.
+ * Parse the arguments outside the options and get false with the reason on any error.
  */
-[[nodiscard]] bool parseCommandLine(int argc,
-                                    char *argv[],
-                                    uint32_t maximumSubscriberCount,
-                                    uint32_t &subscriberCount);
+[[nodiscard]] bool parseArguments(const std::vector<std::string> &arguments,
+                                  uint32_t maximumSubscriberCount,
+                                  uint32_t &subscriberCount,
+                                  std::string &reason);
 
 /*
  * Set the linger and the receive timeout of a socket, so no close and no receive waits forever.
@@ -107,15 +107,17 @@ int main(int argc, char *argv[])
     }
 
     // settings of the example
-    static constexpr int invalidCommandLineExitCode = 64;
     static constexpr uint32_t defaultSubscriberCount = 3;
     static constexpr uint32_t maximumSubscriberCount = 16;
 
-    // command line must be valid
+    // the arguments outside the options must be valid
     uint32_t subscriberCount = defaultSubscriberCount;
-    if (!parseCommandLine(argc, argv, maximumSubscriberCount, subscriberCount)) {
-        Utils::printErrorLine(commandLine.getUsageText());
-        return invalidCommandLineExitCode;
+    std::string reason;
+    if (!parseArguments(commandLine.getArguments(),
+                        maximumSubscriberCount,
+                        subscriberCount,
+                        reason)) {
+        return commandLine.refuse(reason);
     }
 
     // run the checks, the context is declared before the sockets that the checks create
@@ -127,22 +129,21 @@ int main(int argc, char *argv[])
     return firstChecked && synchronizedChecked ? 0 : 1;
 }
 
-bool parseCommandLine(const int argc,
-                      char *argv[],
-                      const uint32_t maximumSubscriberCount,
-                      uint32_t &subscriberCount)
+bool parseArguments(const std::vector<std::string> &arguments,
+                    const uint32_t maximumSubscriberCount,
+                    uint32_t &subscriberCount,
+                    std::string &reason)
 {
     using namespace netcom;
 
     // no arguments keep the default
-    const std::vector<std::string> arguments(argv + 1, argv + argc);
     if (arguments.empty()) {
         return true;
     }
 
     // the only option is the subscriber count
     if (arguments.size() != 2 || arguments.at(0) != "subscribers") {
-        Utils::logWarning("Expected no arguments or: subscribers <count>");
+        reason = "expected no argument or subscribers COUNT";
         return false;
     }
 
@@ -150,15 +151,15 @@ bool parseCommandLine(const int argc,
     uint32_t parsedCount = 0;
     if (!Utils::parseUint32(arguments.at(1), parsedCount) || parsedCount < 1
         || parsedCount > maximumSubscriberCount) {
-        Utils::logWarning("The subscriber count must be a number from 1 to "
-                          + std::to_string(maximumSubscriberCount));
+        reason = "the subscriber count must be a number from 1 to "
+                 + std::to_string(maximumSubscriberCount);
         return false;
     }
 
     // set the subscriber count
     subscriberCount = parsedCount;
 
-    // command line parsed successfully
+    // arguments parsed successfully
     return true;
 }
 
