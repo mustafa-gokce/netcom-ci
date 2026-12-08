@@ -79,7 +79,7 @@ Run `curl http://127.0.0.1:8080/other` and you get `not found`. Stop the server 
 
 - `a peer connected` appears once per connection. `a peer left` appears only when the client closes first; in the self-test the server closes every connection itself, so the line never appears there.
 - `111 bytes for /` is the length of the whole reply: the status line, the headers and the 27 bytes of the body. The program compares the text byte by byte, not only the length.
-- A wrong command line, such as `serve --port 0`, prints the usage text and ends with the exit code `64`.
+- A wrong command line, such as `serve --port 0`, prints its reason, `option --port needs a number from 1 to 65535, got 0`, and the usage text and ends with the exit code `64`. The options `--port` and `--requests` belong to `serve`, so they are refused without it.
 
 ## Step 7: Ask for the usage
 
@@ -88,8 +88,8 @@ Run `build/netcom_example_14_stream_http --help`. It prints the usage on the sta
 ```
 usage: netcom_example_14_stream_http [options] [serve]
   --help            print this usage text and exit
-  --port PORT       port of the web server with serve
-  --requests COUNT  requests after which the web server ends with serve
+  --port PORT       port of the web server with serve (1 to 65535, default 8080)
+  --requests COUNT  requests after which serve ends, 0 for no limit (0 to 4294967295, default 0)
   Without arguments a STREAM socket plays the web client and the server answers it.
   serve waits for a real web client, such as curl, until Ctrl-C.
 ```

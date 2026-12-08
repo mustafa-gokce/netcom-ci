@@ -2,6 +2,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <map>
 #include <string>
 #include <string_view>
@@ -20,13 +21,6 @@
 #include "../transport/include/Context.h"
 #include "../transport/include/Poller.h"
 #include "../transport/include/Socket.h"
-
-/*
- * Parse the command line, warn the user and get false on any error.
- * Without arguments the example runs its self-test, the word serve starts the server on its port.
- */
-[[nodiscard]] bool parseCommandLine(
-    int argc, char *argv[], bool &serve, uint16_t &port, uint32_t &requestLimit);
 
 /*
  * Get the target of a request line such as GET /index.html HTTP/1.1, empty for a line that is not a GET request.
@@ -89,13 +83,23 @@ int main(int argc, char *argv[])
     using namespace std::chrono_literals;
 
     // the command line answers --help and a wrong command line by itself
+    static constexpr uint64_t defaultPort = 8080;
+    static constexpr uint64_t maximumPort = std::numeric_limits<uint16_t>::max();
+    static constexpr uint64_t maximumRequestLimit = std::numeric_limits<uint32_t>::max();
     CommandLine::CommandLine commandLine("netcom_example_14_stream_http", "");
     commandLine.setArguments("[serve]", 0, 1);
-    commandLine.addTextOption("--port", "PORT", "port of the web server with serve", "");
-    commandLine.addTextOption("--requests",
-                              "COUNT",
-                              "requests after which the web server ends with serve",
-                              "");
+    commandLine.addNumberOption("--port",
+                                "PORT",
+                                "port of the web server with serve",
+                                defaultPort,
+                                1,
+                                maximumPort);
+    commandLine.addNumberOption("--requests",
+                                "COUNT",
+                                "requests after which serve ends, 0 for no limit",
+                                0,
+                                0,
+                                maximumRequestLimit);
     commandLine.addNote(
         "Without arguments a STREAM socket plays the web client and the server answers it.");
     commandLine.addNote("serve waits for a real web client, such as curl, until Ctrl-C.");
@@ -104,20 +108,21 @@ int main(int argc, char *argv[])
         return commandLineExitCode;
     }
 
+    // the only argument is serve, and the options of the web server need it
+    const std::vector<std::string> &arguments = commandLine.getArguments();
+    const bool serve = !arguments.empty();
+    if (serve && arguments.front() != "serve") {
+        return commandLine.refuse("expected no argument or serve");
+    }
+    if (!serve && (commandLine.getGiven("--port") || commandLine.getGiven("--requests"))) {
+        return commandLine.refuse("the options --port and --requests need serve");
+    }
+    const uint16_t port = static_cast<uint16_t>(commandLine.getNumber("--port"));
+    const uint32_t requestLimit = static_cast<uint32_t>(commandLine.getNumber("--requests"));
+
     // settings of the example
-    static constexpr int invalidCommandLineExitCode = 64;
-    static constexpr uint16_t defaultPort = 8080;
     static constexpr std::chrono::milliseconds selfTestTimeout = 10 * 1000ms;
     static constexpr uint32_t selfTestRequestCount = 2;
-
-    // command line must be valid
-    bool serve = false;
-    uint16_t port = defaultPort;
-    uint32_t requestLimit = 0;
-    if (!parseCommandLine(argc, argv, serve, port, requestLimit)) {
-        Utils::printErrorLine(commandLine.getUsageText());
-        return invalidCommandLineExitCode;
-    }
 
     // the server socket binds a wildcard port in the self-test and the given port in the serve mode
     Context::Context context;
@@ -188,56 +193,6 @@ int main(int argc, char *argv[])
 
     // example finished successfully
     return 0;
-}
-
-bool parseCommandLine(
-    const int argc, char *argv[], bool &serve, uint16_t &port, uint32_t &requestLimit)
-{
-    using namespace netcom;
-
-    // no arguments run the self-test
-    const std::vector<std::string> arguments(argv + 1, argv + argc);
-    if (arguments.empty()) {
-        return true;
-    }
-
-    // the first argument must be serve
-    if (arguments.at(0) != "serve") {
-        Utils::logWarning("Expected no arguments or: serve [--port <port>] [--requests <count>]");
-        return false;
-    }
-    serve = true;
-
-    // every option has a value after it
-    for (size_t argumentIndex = 1; argumentIndex < arguments.size(); argumentIndex += 2) {
-        // option must have a value
-        if (argumentIndex + 1 >= arguments.size()) {
-            // warn the user
-            const std::string warningMessage = "Missing value after " + arguments.at(argumentIndex);
-            Utils::logWarning(warningMessage);
-            return false;
-        }
-
-        // port must be a number from 1 to 65535
-        const std::string &option = arguments.at(argumentIndex);
-        const std::string &value = arguments.at(argumentIndex + 1);
-        if (option == "--port" && Utils::parseUint16(value, port) && port != 0) {
-            continue;
-        }
-
-        // request limit must be a number
-        if (option == "--requests" && Utils::parseUint32(value, requestLimit)) {
-            continue;
-        }
-
-        // warn the user
-        const std::string warningMessage = "Wrong option or value: " + option + " " + value;
-        Utils::logWarning(warningMessage);
-        return false;
-    }
-
-    // command line parsed successfully
-    return true;
 }
 
 std::string getRequestTarget(const std::string &requestLine)
