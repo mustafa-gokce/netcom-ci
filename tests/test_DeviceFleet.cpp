@@ -1543,14 +1543,14 @@ TEST_CASE_METHOD(TestDeviceFleet,
     REQUIRE(deviceFleet->getBatchCount() >= receivedBatches.size());
     REQUIRE(deviceFleet->getGivenUpBatchCount() == static_cast<uint64_t>(0));
 
-    // live samples by topic and stamp
-    std::map<std::pair<std::string, int64_t>, FleetMessages::SampleValue> liveValues;
+    // live samples by topic and stamp, two rounds read across a step of the mock clock may share a stamp
+    std::multimap<std::pair<std::string, int64_t>, FleetMessages::SampleValue> liveValues;
     std::for_each(liveSamples.cbegin(),
                   liveSamples.cend(),
                   [&liveValues](const LiveSample &liveSample) {
-                      liveValues[std::make_pair(liveSample.topic,
-                                                liveSample.sampleValue.sampleTime.count())]
-                          = liveSample.sampleValue;
+                      liveValues.emplace(std::make_pair(liveSample.topic,
+                                                        liveSample.sampleValue.sampleTime.count()),
+                                         liveSample.sampleValue);
                   });
 
     // check the batches of every device
@@ -1611,18 +1611,30 @@ TEST_CASE_METHOD(TestDeviceFleet,
                                                         : sampleIndex % sensorCount;
                 REQUIRE(sampleValue.sensorKindType
                         == FleetDefinitions::getSensorKindTypeOfIndex(sensorIndex));
-                const std::map<std::pair<std::string, int64_t>,
-                               FleetMessages::SampleValue>::const_iterator iterator
-                    = liveValues.find(
-                        std::make_pair(FleetDefinitions::getTopic(deviceNames.at(deviceIndex),
-                                                                  sampleValue.sensorKindType),
-                                       sampleValue.sampleTime.count()));
+                const std::pair<std::string, int64_t> key
+                    = std::make_pair(FleetDefinitions::getTopic(deviceNames.at(deviceIndex),
+                                                                sampleValue.sensorKindType),
+                                     sampleValue.sampleTime.count());
+                const std::multimap<std::pair<std::string, int64_t>,
+                                    FleetMessages::SampleValue>::const_iterator first
+                    = liveValues.lower_bound(key);
+                const std::multimap<std::pair<std::string, int64_t>,
+                                    FleetMessages::SampleValue>::const_iterator last
+                    = liveValues.upper_bound(key);
                 ++sampleCount;
-                if (iterator != liveValues.cend()) {
+                if (first != last) {
+                    // one of the live samples of the stamp is the sample of the batch
                     ++matchedCount;
-                    REQUIRE(sampleValue.value
-                            == Catch::Approx(iterator->second.value).epsilon(1e-9));
-                    REQUIRE(sampleValue.qualityFlags == iterator->second.qualityFlags);
+                    const bool sameSample = std::any_of(
+                        first,
+                        last,
+                        [&sampleValue](const std::pair<const std::pair<std::string, int64_t>,
+                                                       FleetMessages::SampleValue> &liveValue) {
+                            return sampleValue.value
+                                       == Catch::Approx(liveValue.second.value).epsilon(1e-9)
+                                   && sampleValue.qualityFlags == liveValue.second.qualityFlags;
+                        });
+                    REQUIRE(sameSample);
                 }
             }
         }
