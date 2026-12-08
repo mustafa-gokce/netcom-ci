@@ -2,6 +2,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <functional>
 #include <map>
 #include <memory>
@@ -28,7 +29,9 @@
 #include "../tests/MockPlayer.h"
 #include "../tests/TestSupport.h"
 #include "../transport/include/Context.h"
+#include "../transport/include/Poller.h"
 #include "../transport/include/Socket.h"
+#include "../transport/include/SocketOptions.h"
 
 using namespace netcom;
 using namespace std::chrono_literals;
@@ -258,6 +261,21 @@ public:
         return joinResult.arenaStatusType;
     }
 
+    /*
+     * Send texts as the frames of one message without waiting and get the status of the send.
+     */
+    [[nodiscard]] static Definitions::SocketStatusType sendTexts(
+        Socket::Socket &socket, const std::vector<std::string> &texts)
+    {
+        // one frame of each text
+        std::vector<zmq::message_t> frames;
+        std::for_each(texts.cbegin(), texts.cend(), [&frames](const std::string &text) {
+            // copy the text
+            frames.emplace_back(text.data(), text.size());
+        });
+        return socket.send(frames, true);
+    }
+
     // delete copy and move operators
     TestRoomServer(const TestRoomServer &other) = delete;
     TestRoomServer &operator=(const TestRoomServer &other) = delete;
@@ -419,8 +437,8 @@ TEST_CASE_METHOD(TestRoomServer,
 }
 
 TEST_CASE_METHOD(TestRoomServer,
-                 "Room server hands the seat to a connection with the same session id",
-                 "[RoomServer][testHandover]")
+                 "Room server moves a session to the connection of its new join",
+                 "[RoomServer][testRejoin]")
 {
     // the first connection joins and plays
     startServer();
@@ -432,7 +450,7 @@ TEST_CASE_METHOD(TestRoomServer,
         return first.getKeyframeCount() >= static_cast<uint64_t>(1);
     }));
 
-    // a second connection with the same session id takes the routing id over and resumes in the seat
+    // a second connection with the same session id resumes in the seat
     MockPlayer::MockPlayer second(context, 1);
     REQUIRE(second.open(roomServer->getCommandEndpoint()));
     const uint64_t requestId = second.sendJoin(ArenaDefinitions::ARENA_PROTOCOL_VERSION, 0, "ada");
@@ -445,6 +463,7 @@ TEST_CASE_METHOD(TestRoomServer,
     REQUIRE(secondResult.roomId == firstResult.roomId);
     REQUIRE(secondResult.seed == firstResult.seed);
     REQUIRE(getStatistics().resumedJoinCount == static_cast<uint64_t>(1));
+    REQUIRE(getStatistics().movedSessionCount == static_cast<uint64_t>(1));
     REQUIRE(getStatistics().sessionCount == static_cast<uint64_t>(1));
     REQUIRE(getStatistics().simulationStatistics.playerCount == static_cast<uint64_t>(1));
 
@@ -453,11 +472,25 @@ TEST_CASE_METHOD(TestRoomServer,
         second.receiveAll();
         return second.getKeyframeCount() >= static_cast<uint64_t>(1);
     }));
+
+    // the old connection speaks for no session, its leave keeps the seat and its input is told to join
+    first.sendLeave();
+    first.sendInput(1, secondResult.tick + 1, ArenaDefinitions::INPUT_UP);
+    Envelope::Envelope kickEnvelope;
+    REQUIRE(TestSupport::waitFor([&first, &kickEnvelope]() {
+        return first.take(ArenaDefinitions::ArenaMessageType::KICK, kickEnvelope);
+    }));
+    const ArenaMessages::KickMessage kickMessage(kickEnvelope.getBody().data(),
+                                                 kickEnvelope.getBody().size());
+    REQUIRE(kickMessage.getKickReasonType() == ArenaDefinitions::KickReasonType::EXPIRED);
+    REQUIRE(getStatistics().sessionCount == static_cast<uint64_t>(1));
+    REQUIRE(getStatistics().simulationStatistics.playerCount == static_cast<uint64_t>(1));
+    REQUIRE(getStatistics().simulationStatistics.acceptedInputCount == static_cast<uint64_t>(0));
 }
 
 TEST_CASE_METHOD(TestRoomServer,
                  "Room server refuses to resume a session under another name",
-                 "[RoomServer][testHandover]")
+                 "[RoomServer][testRejoin]")
 {
     // a session joins as ada
     startServer();
@@ -470,6 +503,158 @@ TEST_CASE_METHOD(TestRoomServer,
             == ArenaDefinitions::ArenaStatusType::NAME_INVALID);
     REQUIRE(getStatistics().sessionCount == static_cast<uint64_t>(1));
     REQUIRE(getStatistics().simulationStatistics.playerCount == static_cast<uint64_t>(1));
+
+    // a second connection with the session id and another name does not take the session over
+    MockPlayer::MockPlayer second(context, 1);
+    REQUIRE(second.open(roomServer->getCommandEndpoint()));
+    REQUIRE(getJoinStatus(second, ArenaDefinitions::ARENA_PROTOCOL_VERSION, 0, "bob")
+            == ArenaDefinitions::ArenaStatusType::NAME_INVALID);
+    REQUIRE(getStatistics().movedSessionCount == static_cast<uint64_t>(0));
+    const uint64_t keyframeCount = first.getKeyframeCount();
+    first.sendNack(ArenaDefinitions::ChannelType::PLAYER, 0);
+    REQUIRE(waitForClock(ArenaSettings::TICK_PERIOD_MSEC, [&first, keyframeCount]() {
+        first.receiveAll();
+        return first.getKeyframeCount() > keyframeCount;
+    }));
+}
+
+TEST_CASE_METHOD(
+    TestRoomServer,
+    "Room server moves a session whose old connection stopped reading with a full queue",
+    "[RoomServer][testRejoinFullQueue]")
+{
+    // the first connection joins with a receive queue of one message and stops reading
+    startServer();
+    MockPlayer::MockPlayer first(context, 1);
+    REQUIRE(first.open(roomServer->getCommandEndpoint(), std::string(), 1));
+    const ArenaMessages::JoinResult firstResult = getJoinedPlayer(first, "ada", 0);
+
+    // the snapshots of the ticks fill the queue to it, a NACK of the room topic wakes the room
+    const uint64_t maximumTickCount = 4 * static_cast<uint64_t>(Settings::SEND_HIGH_WATER_MARK);
+    uint64_t tickCount = 0;
+    while (getStatistics().blockedSendCount == 0 && tickCount < maximumTickCount) {
+        const uint64_t expectedTickCount = getStatistics().simulationStatistics.tickCount
+                                           + ArenaSettings::MAXIMUM_CATCH_UP_TICKS;
+        mockClock.advanceTime(ArenaSettings::TICK_PERIOD_MSEC
+                              * static_cast<int64_t>(ArenaSettings::MAXIMUM_CATCH_UP_TICKS));
+        first.sendNack(ArenaDefinitions::ChannelType::ROOM, 0);
+        REQUIRE(TestSupport::waitFor([this, expectedTickCount]() {
+            return getStatistics().simulationStatistics.tickCount >= expectedTickCount;
+        }));
+        tickCount += ArenaSettings::MAXIMUM_CATCH_UP_TICKS;
+    }
+    REQUIRE(getStatistics().blockedSendCount > static_cast<uint64_t>(0));
+    REQUIRE(getStatistics().lostSessionCount == static_cast<uint64_t>(0));
+
+    // one more message of the old connection waits in the node, then a second connection joins
+    first.sendHeartbeat();
+    MockPlayer::MockPlayer second(context, 1);
+    REQUIRE(second.open(roomServer->getCommandEndpoint()));
+    const uint64_t requestId = second.sendJoin(ArenaDefinitions::ARENA_PROTOCOL_VERSION, 0, "ada");
+    uint64_t answeredRequestId = 0;
+    const ArenaMessages::JoinResult secondResult = second.getJoinResult(answeredRequestId);
+    REQUIRE(answeredRequestId == requestId);
+    REQUIRE(secondResult.arenaStatusType == ArenaDefinitions::ArenaStatusType::RESUMED);
+    REQUIRE(secondResult.entityId == firstResult.entityId);
+    REQUIRE(getStatistics().movedSessionCount == static_cast<uint64_t>(1));
+
+    // the old connection reads its full queue again, which a router with handover does not survive
+    REQUIRE(TestSupport::waitFor([&first]() {
+        first.receiveAll();
+        return first.getDeltaCount() + first.getKeyframeCount()
+               >= static_cast<uint64_t>(Settings::SEND_HIGH_WATER_MARK);
+    }));
+
+    // the node goes on with the seat on the new connection and tells the old one to join
+    REQUIRE(waitForClock(ArenaSettings::TICK_PERIOD_MSEC, [&second]() {
+        second.receiveAll();
+        return second.getKeyframeCount() >= static_cast<uint64_t>(1);
+    }));
+    first.sendInput(1, secondResult.tick + 1, ArenaDefinitions::INPUT_UP);
+    Envelope::Envelope kickEnvelope;
+    REQUIRE(TestSupport::waitFor([&first, &kickEnvelope]() {
+        return first.take(ArenaDefinitions::ArenaMessageType::KICK, kickEnvelope);
+    }));
+    REQUIRE(getStatistics().sessionCount == static_cast<uint64_t>(1));
+    REQUIRE(getStatistics().simulationStatistics.playerCount == static_cast<uint64_t>(1));
+}
+
+TEST_CASE_METHOD(
+    TestRoomServer,
+    "Room server needs no handover, which aborts libzmq on a full pipe that a poll read from",
+    "[RoomServer][testHandoverFault]")
+{
+    // libzmq ids as in the node, NETCOM_TEST_HANDOVER_FAULT shows one chosen id with router_handover
+    const bool handover = std::getenv("NETCOM_TEST_HANDOVER_FAULT") != nullptr;
+    const std::string endpoint = TestSupport::getUniqueInprocEndpoint("handover-fault");
+    SocketOptions::SocketOptions routerOptions;
+    routerOptions.routerMandatory = true;
+    routerOptions.routerHandover = handover;
+    routerOptions.sendHighWaterMark = 1;
+    Socket::Socket router(context, Definitions::SocketType::ROUTER, "handover router");
+    REQUIRE(router.open(routerOptions) == Definitions::SocketStatusType::OPENED);
+    REQUIRE(router.bind(endpoint) == Definitions::SocketStatusType::BOUND);
+
+    // the first connection joins and the router learns its routing id
+    SocketOptions::SocketOptions dealerOptions;
+    dealerOptions.receiveHighWaterMark = 1;
+    if (handover) {
+        dealerOptions.routingId = std::vector<uint8_t>(ArenaSettings::SESSION_ID_SIZE, 1);
+    }
+    Socket::Socket first(context, Definitions::SocketType::DEALER, "first connection");
+    REQUIRE(first.open(dealerOptions) == Definitions::SocketStatusType::OPENED);
+    REQUIRE(first.connect(endpoint) == Definitions::SocketStatusType::CONNECTED);
+    REQUIRE(sendTexts(first, {"join"}) == Definitions::SocketStatusType::SENT);
+    std::vector<zmq::message_t> frames;
+    REQUIRE(TestSupport::waitFor([&router, &frames]() {
+        return router.receive(frames, true) == Definitions::SocketStatusType::RECEIVED;
+    }));
+    const std::string firstId = frames.at(0).to_string();
+
+    // the first connection does not read until its pipe in the router is full
+    REQUIRE(TestSupport::waitFor([&router, &firstId]() {
+        return sendTexts(router, {firstId, "snapshot"})
+               == Definitions::SocketStatusType::WOULD_BLOCK;
+    }));
+
+    // its next message waits in the router, which a poll reads ahead
+    REQUIRE(sendTexts(first, {"input"}) == Definitions::SocketStatusType::SENT);
+    Poller::Poller poller;
+    const size_t routerIndex = poller.add(router, Poller::PollEventType::READABLE);
+    REQUIRE(TestSupport::waitFor([&poller, routerIndex]() {
+        return poller.poll(0ms) == Poller::PollStatusType::READY && poller.getReadable(routerIndex);
+    }));
+
+    // a second connection of the session joins and the poll lets the router take it in
+    Socket::Socket second(context, Definitions::SocketType::DEALER, "second connection");
+    REQUIRE(second.open(dealerOptions) == Definitions::SocketStatusType::OPENED);
+    REQUIRE(second.connect(endpoint) == Definitions::SocketStatusType::CONNECTED);
+    REQUIRE(sendTexts(second, {"join"}) == Definitions::SocketStatusType::SENT);
+    REQUIRE(poller.poll(0ms) == Poller::PollStatusType::READY);
+
+    // the first connection reads again, so its pipe in the router takes messages again
+    REQUIRE(TestSupport::waitFor([&first, &frames]() {
+        return first.receive(frames, true) == Definitions::SocketStatusType::RECEIVED;
+    }));
+
+    // with router_handover libzmq 4.3.5 aborts in this poll (socket_base.cpp:2089), without it the router goes on
+    REQUIRE(poller.poll(0ms) == Poller::PollStatusType::READY);
+    REQUIRE(router.receive(frames, true) == Definitions::SocketStatusType::RECEIVED);
+    REQUIRE(frames.at(0).to_string() == firstId);
+    REQUIRE(frames.at(1).to_string() == "input");
+    REQUIRE(TestSupport::waitFor([&router, &frames]() {
+        return router.receive(frames, true) == Definitions::SocketStatusType::RECEIVED;
+    }));
+    const std::string secondId = frames.at(0).to_string();
+    REQUIRE_FALSE(secondId == firstId);
+    REQUIRE(sendTexts(router, {firstId, "to the old connection"})
+            == Definitions::SocketStatusType::SENT);
+    REQUIRE(sendTexts(router, {secondId, "to the new connection"})
+            == Definitions::SocketStatusType::SENT);
+    REQUIRE(TestSupport::waitFor([&second, &frames]() {
+        return second.receive(frames, true) == Definitions::SocketStatusType::RECEIVED;
+    }));
+    REQUIRE(frames.at(0).to_string() == "to the new connection");
 }
 
 TEST_CASE_METHOD(TestRoomServer,
