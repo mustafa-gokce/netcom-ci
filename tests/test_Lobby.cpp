@@ -1003,19 +1003,20 @@ TEST_CASE_METHOD(
                                                           : firstNode.getCommandEndpoint();
     REQUIRE(sameNode == matchResult.commandEndpoint);
 
-    // join with a session id as routing id
+    // join with a session id
     const auto join = [this](const std::string &endpoint,
                              const uint32_t roomId,
                              const std::string &name,
                              const std::vector<uint8_t> &ticket,
                              const uint8_t sessionByte) {
         SocketOptions::SocketOptions socketOptions;
-        socketOptions.routingId = std::vector<uint8_t>(ArenaSettings::SESSION_ID_SIZE, sessionByte);
         TestPeer session(*context, clock, "session", endpoint, socketOptions);
-        const ArenaMessages::JoinRequest joinRequest(ArenaDefinitions::ARENA_PROTOCOL_VERSION,
-                                                     roomId,
-                                                     name,
-                                                     ticket);
+        const ArenaMessages::JoinRequest
+            joinRequest(ArenaDefinitions::ARENA_PROTOCOL_VERSION,
+                        roomId,
+                        name,
+                        ticket,
+                        std::vector<uint8_t>(ArenaSettings::SESSION_ID_SIZE, sessionByte));
         [[maybe_unused]] const uint64_t requestId
             = session.send(ArenaDefinitions::fromArenaMessageType(
                                ArenaDefinitions::ArenaMessageType::JOIN_REQUEST),
