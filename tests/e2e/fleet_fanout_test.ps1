@@ -215,9 +215,9 @@ function sample_memory {
 }
 
 # start a proxy of a regional node, on wildcard ports or on the endpoints of the node that it replaces
-function start_regional([string] $name, [int] $node, [string] $ingest, [string] $input, [string] $output) {
+function start_regional([string] $name, [int] $node, [string] $ingest, [string] $durableInput, [string] $durableOutput) {
     $arguments = @('--mode', 'metrics', '--node', "$node", '--ingest', $ingest, '--public', $WILDCARD, '--alerter', $EMPTY,
-                   '--durable-input', $input, '--durable-output', $output, '--upstream', $script:upstream,
+                   '--durable-input', $durableInput, '--durable-output', $durableOutput, '--upstream', $script:upstream,
                    '--interval', '3600', '--control', $WILDCARD)
     $process = start_program $PROXY $arguments $name
     return @{
@@ -276,11 +276,11 @@ try {
 
     # the regional proxies forward to the central one, through the hostile relay when it is asked for
     $script:upstream = $centralIngest
-    $relay = $null
+    $relayProcess = $null
     if ($RELAY_PROFILE) {
-        $relay = start_program $PYTHON @('-u', $RELAY, '--target', ($centralIngest -replace '^tcp://', ''), '--listen', '127.0.0.1:0',
+        $relayProcess = start_program $PYTHON @('-u', $RELAY, '--target', ($centralIngest -replace '^tcp://', ''), '--listen', '127.0.0.1:0',
                                          '--profile', $RELAY_PROFILE, '--seed', $SEED, '--log', (Join-Path $WORK_DIRECTORY 'relay.log')) 'relay'
-        $script:upstream = started_endpoint 'relay' 'HostileRelay' 1 $relay
+        $script:upstream = started_endpoint 'relay' 'HostileRelay' 1 $relayProcess
     }
     $regional = @{}
     foreach ($node in 1, 2) {
@@ -292,10 +292,10 @@ try {
     $regionalOutput2 = $regional[2].Output
 
     # the last value cache of the central public feed and the registry
-    $cache = start_program $CACHE @('--mode', 'lvc', '--upstream', $centralPublic, '--downstream', $WILDCARD, '--control', $WILDCARD) 'cache'
-    $cacheControl = started_endpoint 'cache' 'ControlServer' 1 $cache
-    $cacheDownstream = started_endpoint 'cache' 'LastValueCache' 1 $cache
-    $programs['cache'] = $cache
+    $cacheProcess = start_program $CACHE @('--mode', 'lvc', '--upstream', $centralPublic, '--downstream', $WILDCARD, '--control', $WILDCARD) 'cache'
+    $cacheControl = started_endpoint 'cache' 'ControlServer' 1 $cacheProcess
+    $cacheDownstream = started_endpoint 'cache' 'LastValueCache' 1 $cacheProcess
+    $programs['cache'] = $cacheProcess
     $registry = start_program $CACHE @('--mode', 'registry', '--snapshot', $WILDCARD, '--updates', $WILDCARD, '--presence', $WILDCARD,
                                        '--control', $WILDCARD) 'registry'
     $registryControl = started_endpoint 'registry' 'ControlServer' 1 $registry
@@ -305,35 +305,35 @@ try {
     $programs['registry'] = $registry
 
     # a recorder per regional node, the script creates the directory of each, the recorder never creates one
-    $recorder = @{}
+    $recorderProcesses = @{}
     $recorderControl = @{}
     foreach ($node in 1, 2) {
         New-Item -ItemType Directory -Path (Join-Path $WORK_DIRECTORY "recording$node") | Out-Null
-        $recorder[$node] = start_program $RECORDER @('record', '--directory', (Join-Path $WORK_DIRECTORY "recording$node"), '--rotate', '1M',
+        $recorderProcesses[$node] = start_program $RECORDER @('record', '--directory', (Join-Path $WORK_DIRECTORY "recording$node"), '--rotate', '1M',
                                                      '--source', $regional[$node].Output, '--name', "recorder$node", '--control', $WILDCARD) "recorder$node"
-        $recorderControl[$node] = started_endpoint "recorder$node" 'ControlServer' 1 $recorder[$node]
-        $programs["recorder$node"] = $recorder[$node]
+        $recorderControl[$node] = started_endpoint "recorder$node" 'ControlServer' 1 $recorderProcesses[$node]
+        $programs["recorder$node"] = $recorderProcesses[$node]
     }
 
     # the dashboard in plain mode on the cache and the alerter on the lossless feed
-    $dashboard = start_program $DASHBOARD @('--plain', '--values', $cacheDownstream, '--snapshot', $registrySnapshot,
+    $dashboardProcess = start_program $DASHBOARD @('--plain', '--values', $cacheDownstream, '--snapshot', $registrySnapshot,
                                             '--updates', $registryUpdates, '--seed', $SEED) 'dashboard'
-    $programs['dashboard'] = $dashboard
-    $alerter = start_program $ALERTER @('--rules', (Join-Path $SOURCE_DIRECTORY 'apps/fleet/rules.txt'), '--feed', $centralAlerter,
+    $programs['dashboard'] = $dashboardProcess
+    $alerterProcess = start_program $ALERTER @('--rules', (Join-Path $SOURCE_DIRECTORY 'apps/fleet/rules.txt'), '--feed', $centralAlerter,
                                         '--seed', $SEED, '--control', $WILDCARD) 'alerter'
-    $alerterControl = started_endpoint 'alerter' 'ControlServer' 1 $alerter
-    $programs['alerter'] = $alerter
+    $alerterControl = started_endpoint 'alerter' 'ControlServer' 1 $alerterProcess
+    $programs['alerter'] = $alerterProcess
 
     # the devices are sharded over both regional proxies, on the live and on the durable path
     # a device in a dropout answers no rate command, so the ramp runs without dropouts
-    $devices = start_program $DEVICES @('--devices', "$DEVICES_TOTAL", '--sensors', "$SENSOR_COUNT", '--sites', "$SITE_COUNT",
+    $devicesProcess = start_program $DEVICES @('--devices', "$DEVICES_TOTAL", '--sensors', "$SENSOR_COUNT", '--sites', "$SITE_COUNT",
                                         '--rate', "$(ramp_rate 0)", '--seed', $SEED, '--dropout-chance', '0', '--live', "$($regional[1].Ingest),$regionalIngest2",
                                         '--bind', $EMPTY, '--durable', "$($regional[1].Input),$regionalInput2", '--layout', 'row',
                                         '--presence', $registryPresence, '--command', $WILDCARD, '--rollout', $EMPTY, '--announce', $EMPTY,
                                         '--duration', "$RUN_SECONDS", '--control', $WILDCARD) 'devices'
-    $devicesControl = started_endpoint 'devices' 'ControlServer' 1 $devices
-    $script:devicesCommand = started_endpoint 'devices' 'DeviceFleet' 1 $devices
-    $programs['devices'] = $devices
+    $devicesControl = started_endpoint 'devices' 'ControlServer' 1 $devicesProcess
+    $script:devicesCommand = started_endpoint 'devices' 'DeviceFleet' 1 $devicesProcess
+    $programs['devices'] = $devicesProcess
 
     # ramp the rate in steps, kill a regional proxy at the given second and start it again on the same endpoints
     $step = 1
@@ -346,7 +346,7 @@ try {
     $recordsAtRestart = [int64]0
     $stopwatch.Restart()
     $lastRampSecond = 0
-    while (-not $devices.HasExited) {
+    while (-not $devicesProcess.HasExited) {
         check_timeout
         sample_memory
         $elapsed = [int][math]::Floor($stopwatch.Elapsed.TotalSeconds)
@@ -381,7 +381,7 @@ try {
         Start-Sleep -Seconds 1
     }
     print_ramp_line ($step - 1) $RAMP_END
-    $null = $devices.WaitForExit(10000)
+    $null = $devicesProcess.WaitForExit(10000)
     $programs.Remove('devices')
 
     # the recorders and the alerter drain until their counters stand still for three checks, within the bound
@@ -414,18 +414,18 @@ try {
 
     # stop the programs, the recorders, the alerter and the devices print their final lines
     foreach ($node in 1, 2) {
-        stop_program $recorderControl[$node] $recorder[$node]
+        stop_program $recorderControl[$node] $recorderProcesses[$node]
     }
-    stop_program $alerterControl $alerter
-    Stop-Process -Id $dashboard.Id -Force -ErrorAction SilentlyContinue
+    stop_program $alerterControl $alerterProcess
+    Stop-Process -Id $dashboardProcess.Id -Force -ErrorAction SilentlyContinue
     stop_program $registryControl $registry
-    stop_program $cacheControl $cache
+    stop_program $cacheControl $cacheProcess
     foreach ($node in 1, 2) {
         stop_program $regional[$node].Control $regional[$node].Process
     }
     stop_program $script:centralControl $central
-    if ($relay) {
-        Stop-Process -Id $relay.Id -Force -ErrorAction SilentlyContinue
+    if ($relayProcess) {
+        Stop-Process -Id $relayProcess.Id -Force -ErrorAction SilentlyContinue
     }
 
     # replay both recordings as fast as they read
