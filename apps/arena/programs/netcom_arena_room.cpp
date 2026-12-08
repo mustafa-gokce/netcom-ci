@@ -255,6 +255,7 @@ int main(int argc, char *argv[])
             programRunner.setStatistic("sessions", roomServerStatistics.sessionCount);
             programRunner.setStatistic("joins_accepted", roomServerStatistics.acceptedJoinCount);
             programRunner.setStatistic("joins_resumed", roomServerStatistics.resumedJoinCount);
+            programRunner.setStatistic("sessions_moved", roomServerStatistics.movedSessionCount);
             programRunner.setStatistic("joins_refused", roomServerStatistics.refusedJoinCount);
             programRunner.setStatistic("tickets_refused", roomServerStatistics.refusedTicketCount);
             programRunner.setStatistic("tickets_reused", roomServerStatistics.reusedTicketCount);
