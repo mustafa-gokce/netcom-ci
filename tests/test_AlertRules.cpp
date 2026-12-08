@@ -55,14 +55,21 @@ public:
     }
 
     /*
-     * Read the text of a file next to the sources.
+     * Read the text of a file of the source tree, the path is relative to the root of the tree.
      */
     [[nodiscard]] static std::string readSourceFile(const std::string &relativePath)
     {
-        // the source tree is next to this file
-        const std::string sourcePath = __FILE__;
-        const std::string sourceDirectory = sourcePath.substr(0, sourcePath.find_last_of("/\\") + 1);
-        std::ifstream stream(sourceDirectory + relativePath, std::ios::in | std::ios::binary);
+        // try the working directory, which is the root of the tree when the tests run from there
+        std::ifstream stream(relativePath, std::ios::in | std::ios::binary);
+
+        // try the root of the tree one level above this file, the name of this file may be relative to the build
+        if (!stream.is_open()) {
+            const std::string sourcePath = __FILE__;
+            const std::string sourceDirectory = sourcePath.substr(0,
+                                                                  sourcePath.find_last_of("/\\")
+                                                                      + 1);
+            stream.open(sourceDirectory + "../" + relativePath, std::ios::in | std::ios::binary);
+        }
         REQUIRE(stream.is_open());
         return std::string((std::istreambuf_iterator<char>(stream)),
                            std::istreambuf_iterator<char>());
@@ -88,7 +95,7 @@ TEST_CASE_METHOD(TestAlertRules,
 {
     // the rules file of the case study parses
     std::string errorText;
-    REQUIRE(alertRules.parse(readSourceFile("../apps/fleet/rules.txt"), errorText));
+    REQUIRE(alertRules.parse(readSourceFile("apps/fleet/rules.txt"), errorText));
     CAPTURE(errorText);
     REQUIRE(errorText.empty());
     const std::vector<AlertRules::AlertRule> &alertRulesOfFile = alertRules.getAlertRules();
