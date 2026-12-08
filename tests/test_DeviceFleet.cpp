@@ -713,7 +713,7 @@ public:
     void advanceFor(const std::chrono::milliseconds step, const std::chrono::milliseconds duration)
     {
         // a condition that never holds runs for the whole time
-        [[maybe_unused]] const bool held = this->advanceUntil(step, duration, []() {
+        [[maybe_unused]] const bool held = this->advanceUntil(step, duration, []() noexcept {
             return false;
         });
     }
@@ -1676,7 +1676,7 @@ TEST_CASE_METHOD(TestDeviceFleet,
 
         // a node that comes up takes the waiting batches in their order
         REQUIRE(bindDurableSocket(unusedEndpoint));
-        REQUIRE(advanceUntil(step, 3 * Settings::TEST_WAIT_TIMEOUT_MSEC, [this]() {
+        REQUIRE(advanceUntil(step, 3 * Settings::TEST_WAIT_TIMEOUT_MSEC, [this]() noexcept {
             return receivedBatches.size() >= 2;
         }));
         deviceFleet->stop();
@@ -2179,7 +2179,7 @@ TEST_CASE_METHOD(TestDeviceFleet,
 
     // the download stops with the first chunks confirmed and the others held
     REQUIRE(deviceFleet->start());
-    REQUIRE(advanceUntil(step, Settings::TEST_WAIT_TIMEOUT_MSEC, [this, chunkCount]() {
+    REQUIRE(advanceUntil(step, Settings::TEST_WAIT_TIMEOUT_MSEC, [this, chunkCount]() noexcept {
         return rolloutServer->getHeldCount() == chunkCount - firstHeldChunkIndex;
     }));
     REQUIRE(deviceFleet->getRolloutStateType(deviceName)
