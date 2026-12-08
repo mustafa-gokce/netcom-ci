@@ -7,6 +7,7 @@
     python3 tools/msgpack_reference.py --encode JSON [--binary]
     python3 tools/msgpack_reference.py --first-byte-table
     python3 tools/msgpack_reference.py --golden DIRECTORY [--protocol DIRECTORY] [--corpus DIRECTORY]
+    python3 tools/msgpack_reference.py --fleet DIRECTORY
     python3 tools/msgpack_reference.py --repository DIRECTORY
     python3 tools/msgpack_reference.py --list
 
@@ -21,8 +22,10 @@ byte strings typed from the specification, never against its own encoder alone.
     --golden DIRECTORY    write one file per format family and boundary (tests/test_data/format/*.msgpack)
     --protocol DIRECTORY  write the released envelopes (tests/test_data/protocol/envelope-v1-*.msgpack)
     --corpus DIRECTORY    write the seed corpus of the fuzz targets, one subdirectory per target (fuzz/corpus/<target>/)
-    --repository DIRECTORY  the three of them below the root of a repository (tests/test_data/format,
-                          tests/test_data/protocol, fuzz/corpus); every file is written only when its bytes changed
+    --fleet DIRECTORY     write the bodies of the fleet messages of case study 3 (tests/test_data/fleet/*.msgpack)
+    --repository DIRECTORY  the four of them below the root of a repository (tests/test_data/format,
+                          tests/test_data/protocol, fuzz/corpus, tests/test_data/fleet); every file is written only
+                          when its bytes changed
 
 Python values and their MessagePack types: None nil, bool, int (the shortest form; Wide(value, marker) gives another
 width), float (float 64; Float32 gives float 32), str, bytes bin, list array, dict or Map map (Map keeps duplicate keys
@@ -53,7 +56,9 @@ CRC-32/ISO-HDLC (binascii.crc32, the CRC32 of core/) of the MessagePack bytes of
 
 import argparse
 import binascii
+import hashlib
 import json
+import math
 import os
 import struct
 import sys
@@ -902,6 +907,117 @@ def write_corpus(directory):
         print('%s: %d files, %d written' % (os.path.join(directory, target), len(files), changed))
 
 
+# ---------------------------------------------------------------------------------------------------------------------
+# fleet messages
+
+# number types of the fleet columns (apps/fleet/include/FleetDefinitions.h)
+FLOAT32 = 1
+FLOAT64 = 2
+INT16 = 3
+INT32 = 4
+
+# number type and scale of every sensor kind: temp, hum, pres, volt, energy, vib, batt, rssi
+SENSOR_ENCODINGS = {
+    1: (INT16, 100.0), 2: (INT16, 100.0), 3: (FLOAT32, 1.0), 4: (INT16, 1000.0),
+    5: (FLOAT64, 1.0), 6: (FLOAT32, 1.0), 7: (INT16, 10.0), 8: (INT16, 1.0),
+}
+
+# little-endian element formats and integer ranges of the column number types
+COLUMN_FORMATS = {FLOAT32: '<f', FLOAT64: '<d', INT16: '<h', INT32: '<i'}
+INTEGER_RANGES = {INT16: (-(1 << 15), (1 << 15) - 1), INT32: (-(1 << 31), (1 << 31) - 1)}
+
+# the example fleet: one device, its batch and the image of a small rollout
+FLEET_DEVICE = 'site1.dev0001'
+FLEET_TIME = 1700000000123
+FLEET_SAMPLES = [
+    (1, FLEET_TIME, 21.5, 0), (2, FLEET_TIME, 45.25, 0), (3, FLEET_TIME, 1013.25, 0), (4, FLEET_TIME, 12.034, 0),
+    (1, FLEET_TIME + 500, 21.55, 0), (2, FLEET_TIME + 500, 45.3, 1), (3, FLEET_TIME + 500, 1013.2, 0),
+    (4, FLEET_TIME + 500, 12.03, 2),
+]
+FLEET_IMAGE = bytes((index * 7) % 256 for index in range(100))
+FLEET_CHUNK_SIZE = 64
+
+
+def get_fleet_timestamp(milliseconds):
+    """Return the timestamp of wall milliseconds: whole seconds and a rest that is never negative."""
+    seconds, rest = divmod(milliseconds, 1000)
+    return Timestamp(seconds, rest * 1000000)
+
+
+def get_scaled_value(value, scale, number_type):
+    """Return the scaled integer of a value, rounded half away from zero as std::round, or None outside its type."""
+    scaled = value * scale
+    rounded = math.floor(abs(scaled) + 0.5) * (1 if scaled >= 0 else -1)
+    minimum, maximum = INTEGER_RANGES[number_type]
+    return rounded if minimum <= rounded <= maximum else None
+
+
+def encode_fleet_sample(sample):
+    """Return the array of a sample: kind, timestamp, scaled int or float 64, quality."""
+    kind, milliseconds, value, quality = sample
+    number_type, scale = SENSOR_ENCODINGS[kind]
+    encoded_value = get_scaled_value(value, scale, number_type) if number_type in INTEGER_RANGES else value
+    return [kind, get_fleet_timestamp(milliseconds), encoded_value, quality]
+
+
+def encode_fleet_column(kind, samples, number_type):
+    """Return one column: kind, number type, base timestamp, u32 deltas, values and qualities as bin."""
+    column_type = number_type or SENSOR_ENCODINGS[kind][0]
+    scale = SENSOR_ENCODINGS[kind][1]
+    base_time = samples[0][1]
+    deltas = b''.join(struct.pack('<I', sample[1] - base_time) for sample in samples)
+    if column_type in INTEGER_RANGES:
+        values = b''.join(struct.pack(COLUMN_FORMATS[column_type], get_scaled_value(sample[2], scale, column_type))
+                          for sample in samples)
+    else:
+        values = b''.join(struct.pack(COLUMN_FORMATS[column_type], sample[2]) for sample in samples)
+    qualities = bytes(sample[3] for sample in samples)
+    return [kind, column_type, get_fleet_timestamp(base_time), deltas, values, qualities]
+
+
+def encode_fleet_columns(samples, number_type):
+    """Return the columns of a batch, one per sensor kind in the order of the kinds."""
+    kinds = sorted(set(sample[0] for sample in samples))
+    return [encode_fleet_column(kind, [sample for sample in samples if sample[0] == kind], number_type)
+            for kind in kinds]
+
+
+def get_fleet_entries():
+    """Return the golden files of tests/test_data/fleet as (file name, bytes), the bodies of the fleet messages."""
+    registry_entry = [FLEET_DEVICE, 42, 1, '1.0.0', 2, 10000, get_fleet_timestamp(FLEET_TIME)]
+    image_hash = hashlib.blake2b(FLEET_IMAGE, digest_size=32).digest()
+    chunk_count = (len(FLEET_IMAGE) + FLEET_CHUNK_SIZE - 1) // FLEET_CHUNK_SIZE
+    messages = [
+        ('sample-int', encode_fleet_sample(FLEET_SAMPLES[0])),
+        ('sample-float', encode_fleet_sample(FLEET_SAMPLES[2])),
+        ('row-batch', [FLEET_DEVICE, 7, [encode_fleet_sample(sample) for sample in FLEET_SAMPLES]]),
+        ('column-batch-auto', [FLEET_DEVICE, 7, encode_fleet_columns(FLEET_SAMPLES, 0)]),
+        ('column-batch-float32', [FLEET_DEVICE, 7, encode_fleet_columns(FLEET_SAMPLES, FLOAT32)]),
+        ('column-batch-float64', [FLEET_DEVICE, 7, encode_fleet_columns(FLEET_SAMPLES, FLOAT64)]),
+        ('column-batch-int16', [FLEET_DEVICE, 7, encode_fleet_columns(FLEET_SAMPLES, INT16)]),
+        ('column-batch-int32', [FLEET_DEVICE, 7, encode_fleet_columns(FLEET_SAMPLES, INT32)]),
+        ('presence-update', [FLEET_DEVICE, 1, '1.0.0', 2, 10000]),
+        ('registry-update', registry_entry),
+        ('registry-heartbeat', [42, 1000]),
+        ('snapshot-request', ['site1.', 'site1.dev0001', 256]),
+        ('snapshot-response', [42, [registry_entry], True]),
+        ('device-command-request', [FLEET_DEVICE, 1, 10]),
+        ('device-command-response', [FLEET_DEVICE, 1, True, 10]),
+        ('manifest', [3, '1.1.0', len(FLEET_IMAGE), FLEET_CHUNK_SIZE, chunk_count, image_hash]),
+        ('chunk-request', [3, FLEET_DEVICE, 1, 1]),
+        ('chunk', [3, 1, FLEET_IMAGE[FLEET_CHUNK_SIZE:]]),
+        ('rollout-status', [3, FLEET_DEVICE, 4, '1.0.0', 1, 0, '']),
+    ]
+    return [('%s.msgpack' % name, encode(value)) for name, value in messages]
+
+
+def write_fleet(directory):
+    """Write tests/test_data/fleet and print a summary."""
+    files = dict(get_fleet_entries())
+    changed = write_files(directory, files)
+    print('%s: %d files, %d written' % (directory, len(files), changed))
+
+
 def print_list():
     """Print every golden file with its size and the start of its bytes, a rejected one with its error kind."""
     for entry in get_format_entries():
@@ -913,6 +1029,9 @@ def print_list():
                                                   ' ..' if len(data) > 10 else ''))
     for target, files in sorted(get_corpus().items()):
         print('corpus/%s: %d seeds' % (target, len(files)))
+    for name, data in get_fleet_entries():
+        print('fleet/%-48s %6d bytes  %s%s' % (name, len(data), get_hex_text(data[:10]),
+                                               ' ..' if len(data) > 10 else ''))
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -1198,6 +1317,44 @@ def check_dump(failures):
         failures.append('first byte table: %d lines' % len(table))
 
 
+def check_fleet(failures):
+    """Check the fleet bodies against bytes typed by hand and their shapes."""
+    entries = dict(get_fleet_entries())
+
+    # temperature 21.5 is the int16 2150 (cd 08 66) after the 64 bit timestamp of 1700000000.123
+    expected = '94' + '01' + 'd7ff' + '1d5353006553f100' + 'cd0866' + '00'
+    if entries['sample-int.msgpack'].hex() != expected:
+        failures.append('fleet sample-int bytes %s' % entries['sample-int.msgpack'].hex())
+
+    # pressure stays a float 64 in a row, a float32 column stores its four little-endian bytes
+    if not entries['sample-float.msgpack'].hex().startswith('94' + '03' + 'd7ff' + '1d5353006553f100' + 'cb'):
+        failures.append('fleet sample-float bytes %s' % entries['sample-float.msgpack'].hex())
+    columns = decode(entries['column-batch-float32.msgpack'])[2]
+    if columns[2][4] != struct.pack('<ff', 1013.25, 1013.2):
+        failures.append('fleet float32 column %s' % columns[2][4].hex())
+    if decode(entries['column-batch-int16.msgpack'])[2][0][4] != struct.pack('<hh', 2150, 2155):
+        failures.append('fleet int16 column')
+    if columns[0][3] != struct.pack('<II', 0, 500):
+        failures.append('fleet time deltas')
+
+    # half away from zero as std::round, a value outside the type does not fit
+    if get_scaled_value(-0.5, 1.0, INT16) != -1 or get_scaled_value(2.5, 1.0, INT16) != 3:
+        failures.append('fleet rounding')
+    if get_scaled_value(327.68, 100.0, INT16) is not None:
+        failures.append('fleet int16 range')
+
+    # every body is one array of its field count
+    field_counts = {
+        'sample-int': 4, 'row-batch': 3, 'column-batch-auto': 3, 'presence-update': 5, 'registry-update': 7,
+        'registry-heartbeat': 2, 'snapshot-request': 3, 'snapshot-response': 3, 'device-command-request': 3,
+        'device-command-response': 4, 'manifest': 6, 'chunk-request': 4, 'chunk': 3, 'rollout-status': 7,
+    }
+    for name, count in field_counts.items():
+        value = decode(entries[name + '.msgpack'])
+        if not isinstance(value, list) or len(value) != count:
+            failures.append('fleet %s is not an array of %d' % (name, count))
+
+
 def self_test():
     """Check the encoder and decoder against the specification, return the exit code."""
     failures = []
@@ -1207,6 +1364,7 @@ def self_test():
     check_golden(failures)
     check_files(failures)
     check_dump(failures)
+    check_fleet(failures)
 
     # notify the user
     for failure in failures:
@@ -1248,8 +1406,9 @@ def parse_arguments():
     parser.add_argument('--golden', metavar='DIRECTORY', help='write the golden files of the format families')
     parser.add_argument('--protocol', metavar='DIRECTORY', help='write the released envelopes')
     parser.add_argument('--corpus', metavar='DIRECTORY', help='write the seed corpus of the fuzz targets')
+    parser.add_argument('--fleet', metavar='DIRECTORY', help='write the bodies of the fleet messages')
     parser.add_argument('--repository', metavar='DIRECTORY',
-                        help='write golden files, envelopes and corpus below the root of a repository')
+                        help='write golden files, envelopes, corpus and fleet bodies below the root of a repository')
     parser.add_argument('--list', action='store_true', help='list the golden files and the corpus')
     for name in ('size', 'depth', 'nodes', 'array', 'map', 'str', 'bin', 'ext'):
         parser.add_argument('--max-%s' % name, type=int, default=NO_LIMIT,
@@ -1305,11 +1464,15 @@ def run_modes(parser, arguments):
     if arguments.corpus is not None:
         handled = True
         write_corpus(arguments.corpus)
+    if arguments.fleet is not None:
+        handled = True
+        write_fleet(arguments.fleet)
     if arguments.repository is not None:
         handled = True
         write_golden(os.path.join(arguments.repository, 'tests', 'test_data', 'format'))
         write_protocol(os.path.join(arguments.repository, 'tests', 'test_data', 'protocol'))
         write_corpus(os.path.join(arguments.repository, 'fuzz', 'corpus'))
+        write_fleet(os.path.join(arguments.repository, 'tests', 'test_data', 'fleet'))
 
     # nothing to do
     if not handled:
