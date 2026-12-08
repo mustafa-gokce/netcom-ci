@@ -1291,7 +1291,7 @@ TEST_CASE_METHOD(TestArenaMessages,
                  "Audience and subject of tickets and node tokens follow the specification",
                  "[ArenaMessages][getTicketAudience]")
 {
-    // check the texts of section 10.4
+    // check the texts of section 13.4
     REQUIRE(ArenaMessages::getTicketAudience(2, 9) == "arena.node.2.room.9");
     REQUIRE(ArenaMessages::getTicketAudience(0, 0) == "arena.node.0.room.0");
     REQUIRE(ArenaMessages::getTicketAudience(std::numeric_limits<uint32_t>::max(),
