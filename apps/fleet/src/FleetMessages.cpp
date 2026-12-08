@@ -569,7 +569,11 @@ void appendLittleEndian(std::vector<uint8_t> &buffer, const uint64_t value, cons
         readStream.imbue(std::locale::classic());
         double readValue = 0.0;
         readStream >> readValue;
-        if (!readStream.fail() && std::memcmp(&readValue, &value, sizeof(value)) == 0) {
+        uint64_t readBits = 0;
+        uint64_t valueBits = 0;
+        std::memcpy(&readBits, &readValue, sizeof(readBits));
+        std::memcpy(&valueBits, &value, sizeof(valueBits));
+        if (!readStream.fail() && readBits == valueBits) {
             break;
         }
     }
