@@ -81,6 +81,21 @@ Run `curl http://127.0.0.1:8080/other` and you get `not found`. Stop the server 
 - `111 bytes for /` is the length of the whole reply: the status line, the headers and the 27 bytes of the body. The program compares the text byte by byte, not only the length.
 - A wrong command line, such as `serve --port 0`, prints the usage text and ends with the exit code `64`.
 
+## Step 7: Ask for the usage
+
+Run `build/netcom_example_14_stream_http --help`. It prints the usage on the standard output and ends with the exit code `0`:
+
+```
+usage: netcom_example_14_stream_http [options] [serve]
+  --help            print this usage text and exit
+  --port PORT       port of the web server with serve
+  --requests COUNT  requests after which the web server ends with serve
+  Without arguments a STREAM socket plays the web client and the server answers it.
+  serve waits for a real web client, such as curl, until Ctrl-C.
+```
+
+An unknown option or argument, such as `build/netcom_example_14_stream_http --unknown-option`, prints its reason and the same usage on the standard error and ends with the exit code `64`.
+
 ## Try it yourself
 
 1. Add a path. In `getHttpResponse`, answer `/time` with the text `HostClock` time. The new case needs one more `if` and no change in the loop, because the loop does not know about HTTP.

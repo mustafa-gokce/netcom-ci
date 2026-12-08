@@ -10,6 +10,7 @@
 
 #include <zmq.hpp>
 
+#include "../apps/common/include/CommandLine.h"
 #include "../core/include/Clock.h"
 #include "../core/include/Definitions.h"
 #include "../core/include/Endpoint.h"
@@ -19,11 +20,6 @@
 #include "../transport/include/Context.h"
 #include "../transport/include/Poller.h"
 #include "../transport/include/Socket.h"
-
-/*
- * Print the usage text.
- */
-void printUsage(std::string_view programName);
 
 /*
  * Parse the command line, warn the user and get false on any error.
@@ -92,6 +88,22 @@ int main(int argc, char *argv[])
     using namespace netcom;
     using namespace std::chrono_literals;
 
+    // the command line answers --help and a wrong command line by itself
+    CommandLine::CommandLine commandLine("netcom_example_14_stream_http", "");
+    commandLine.setArguments("[serve]", 0, 1);
+    commandLine.addTextOption("--port", "PORT", "port of the web server with serve", "");
+    commandLine.addTextOption("--requests",
+                              "COUNT",
+                              "requests after which the web server ends with serve",
+                              "");
+    commandLine.addNote(
+        "Without arguments a STREAM socket plays the web client and the server answers it.");
+    commandLine.addNote("serve waits for a real web client, such as curl, until Ctrl-C.");
+    int commandLineExitCode = 0;
+    if (!commandLine.parse(argc, argv, commandLineExitCode)) {
+        return commandLineExitCode;
+    }
+
     // settings of the example
     static constexpr int invalidCommandLineExitCode = 64;
     static constexpr uint16_t defaultPort = 8080;
@@ -103,7 +115,7 @@ int main(int argc, char *argv[])
     uint16_t port = defaultPort;
     uint32_t requestLimit = 0;
     if (!parseCommandLine(argc, argv, serve, port, requestLimit)) {
-        printUsage(argv[0]);
+        Utils::printErrorLine(commandLine.getUsageText());
         return invalidCommandLineExitCode;
     }
 
@@ -176,19 +188,6 @@ int main(int argc, char *argv[])
 
     // example finished successfully
     return 0;
-}
-
-void printUsage(const std::string_view programName)
-{
-    using namespace netcom;
-
-    // print the usage text
-    const std::string usage
-        = std::string("Usage: ") + std::string(programName)
-          + " [serve [--port <port>] [--requests <count>]]\n"
-          + "Without arguments a STREAM socket plays the web client and the server answers it.\n"
-          + "With serve the server waits for a real web client, such as curl, until Ctrl-C.";
-    Utils::printLine(usage);
 }
 
 bool parseCommandLine(
