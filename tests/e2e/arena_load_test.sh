@@ -371,7 +371,11 @@ players_before=0
 time_before="${run_start}"
 echo "second,resident_kib" > "${WORK_DIRECTORY}/memory.csv"
 for second in $(seq 1 "${SECONDS_OF_RUN}"); do
-    sleep 1
+    # sleep until the second of the run on the wall clock, so the work of the loop never stretches a long run past the
+    # end of the bots
+    pause="$(awk -v start="${run_start}" -v second="${second}" -v now="$(date +%s.%N)" \
+        'BEGIN { pause = start + second - now; printf "%.3f", (pause > 0 ? pause : 0) }')"
+    sleep "${pause}"
     memory="$(get_resident_memory "${node_job[1]}")"
     if [[ -n "${memory}" ]]; then
         memory_last="${memory}"
