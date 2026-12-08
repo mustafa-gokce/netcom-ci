@@ -162,8 +162,13 @@ bool Terminal::readKey(TerminalSequence::KeyType &keyType, char &character)
     return true;
 }
 
-bool Terminal::write(const std::string_view text)
+bool Terminal::write(const std::string_view text) const
 {
+    // only an open terminal takes the drawing
+    if (!this->opened) {
+        return false;
+    }
+
     // write until the text is out
     HANDLE outputHandle = GetStdHandle(STD_OUTPUT_HANDLE);
     size_t writtenSize = 0;
@@ -218,9 +223,10 @@ bool Terminal::getOpened() const
 
 bool Terminal::getSize(size_t &rowCount, size_t &columnCount) const
 {
-    // the size of the window when the console knows it
-    CONSOLE_SCREEN_BUFFER_INFO bufferInfo;
-    if (GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE), &bufferInfo) != 0) {
+    // the size of the window of an open terminal when the console knows it
+    CONSOLE_SCREEN_BUFFER_INFO bufferInfo = {};
+    if (this->opened
+        && GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE), &bufferInfo) != 0) {
         rowCount = static_cast<size_t>(bufferInfo.srWindow.Bottom - bufferInfo.srWindow.Top + 1);
         columnCount = static_cast<size_t>(bufferInfo.srWindow.Right - bufferInfo.srWindow.Left + 1);
         return true;

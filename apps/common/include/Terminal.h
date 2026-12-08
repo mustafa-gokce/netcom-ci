@@ -44,10 +44,10 @@ public:
     [[nodiscard]] bool readKey(TerminalSequence::KeyType &keyType, char &character);
 
     /*
-     * Write text to the terminal at once.
-     * Get false when the text could not be written.
+     * Write text to the open terminal at once.
+     * Get false when the terminal is not open or the text could not be written.
      */
-    [[nodiscard]] bool write(std::string_view text);
+    [[nodiscard]] bool write(std::string_view text) const;
 
     /*
      * Give the terminal back its modes, the code page of a Windows console included, and show the cursor.
@@ -61,8 +61,8 @@ public:
     [[nodiscard]] bool getOpened() const;
 
     /*
-     * Get the size of the terminal in rows and columns.
-     * Get false when it is not known, the size is then 24 rows and 80 columns.
+     * Get the size of the open terminal in rows and columns.
+     * Get false when the terminal is not open or its size is not known, the size is then 24 rows and 80 columns.
      */
     [[nodiscard]] bool getSize(size_t &rowCount, size_t &columnCount) const;
 

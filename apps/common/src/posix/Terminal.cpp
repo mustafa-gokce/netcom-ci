@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <cstring>
+#include <system_error>
 
 #include <sys/ioctl.h>
 #include <termios.h>
@@ -21,7 +22,7 @@ namespace {
 [[nodiscard]] bool getWindowSize(size_t &rowCount, size_t &columnCount)
 {
     // ask the standard output for its size
-    struct winsize windowSize;
+    struct winsize windowSize = {};
     if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &windowSize) != 0 || windowSize.ws_row == 0
         || windowSize.ws_col == 0) {
         return false;
@@ -64,11 +65,10 @@ bool Terminal::open()
     }
 
     // keep the modes to give them back
-    struct termios currentModes;
+    struct termios currentModes = {};
     if (tcgetattr(STDIN_FILENO, &currentModes) != 0) {
-        const std::string warningMessage = std::string(
-                                               "The modes of the terminal can not be read: ")
-                                           + std::strerror(errno);
+        const std::string warningMessage = "The modes of the terminal can not be read: "
+                                           + std::generic_category().message(errno);
         Utils::logWarning(warningMessage);
         return false;
     }
@@ -81,8 +81,8 @@ bool Terminal::open()
     changedModes.c_cc[VMIN] = 0;
     changedModes.c_cc[VTIME] = 0;
     if (tcsetattr(STDIN_FILENO, TCSANOW, &changedModes) != 0) {
-        const std::string warningMessage = std::string("The modes of the terminal can not be set: ")
-                                           + std::strerror(errno);
+        const std::string warningMessage = "The modes of the terminal can not be set: "
+                                           + std::generic_category().message(errno);
         Utils::logWarning(warningMessage);
         this->savedModes.clear();
         return false;
@@ -114,8 +114,13 @@ bool Terminal::readKey(TerminalSequence::KeyType &keyType, char &character)
     return true;
 }
 
-bool Terminal::write(const std::string_view text)
+bool Terminal::write(const std::string_view text) const
 {
+    // only an open terminal takes the drawing
+    if (!this->opened) {
+        return false;
+    }
+
     // write until the text is out
     size_t writtenSize = 0;
     while (writtenSize < text.size()) {
@@ -144,7 +149,7 @@ void Terminal::close()
 
     // show the cursor again and restore the modes
     [[maybe_unused]] const bool shown = this->write(TerminalSequence::getShowCursorText());
-    struct termios savedTerminalModes;
+    struct termios savedTerminalModes = {};
     std::memcpy(&savedTerminalModes, this->savedModes.data(), sizeof(savedTerminalModes));
     [[maybe_unused]] const int restored = tcsetattr(STDIN_FILENO, TCSANOW, &savedTerminalModes);
     this->savedModes.clear();
@@ -160,8 +165,8 @@ bool Terminal::getOpened() const
 
 bool Terminal::getSize(size_t &rowCount, size_t &columnCount) const
 {
-    // the size of the window when the system knows it
-    if (getWindowSize(rowCount, columnCount)) {
+    // the size of the window of an open terminal when the system knows it
+    if (this->opened && getWindowSize(rowCount, columnCount)) {
         return true;
     }
 
