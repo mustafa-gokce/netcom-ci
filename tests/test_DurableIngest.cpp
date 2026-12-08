@@ -355,6 +355,12 @@ TEST_CASE_METHOD(TestDurableIngest,
                  "A batch of a device outside the prefixes of its User-Id is dropped and counted",
                  "[DurableIngest][testForgedDevice]")
 {
+    // a ZAP request has more frames than the small-limit build lets a socket receive
+    static constexpr size_t zapRequestFrameCount = 7;
+    if (Settings::MaximumFrameCount < zapRequestFrameCount) {
+        SKIP("The maximum frame count of this build is below the frames of a ZAP request");
+    }
+
     // a device key in the device domain, the ingest is a CURVE server on TCP
     REQUIRE(CurveKeys::generate(ingestKeys) == CurveKeys::KeyStatusType::VALID);
     CurveKeyPair::CurveKeyPair deviceKeys;
