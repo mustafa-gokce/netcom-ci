@@ -1,5 +1,4 @@
 #include <algorithm>
-#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -32,62 +31,6 @@ using namespace netcom;
 using namespace std::chrono_literals;
 
 namespace {
-
-class MockAtomicClock final : public Clock::Clock
-{
-public:
-    /*
-     * Clock that a test moves from its own thread while the threads of the room node read it.
-     */
-    explicit MockAtomicClock(const std::chrono::milliseconds time,
-                             const std::chrono::milliseconds wallTime)
-        : Clock::Clock()
-        , time(time.count())
-        , wallTime(wallTime.count())
-    {}
-    ~MockAtomicClock() final = default;
-
-    // delete copy constructor and copy assignment operator
-    MockAtomicClock(const MockAtomicClock &) = delete;
-    MockAtomicClock &operator=(const MockAtomicClock &) = delete;
-
-    // delete move constructor and move assignment operator
-    MockAtomicClock(MockAtomicClock &&) = delete;
-    MockAtomicClock &operator=(MockAtomicClock &&) = delete;
-
-public:
-    /*
-     * Get the steady time that the test set.
-     */
-    [[nodiscard]] std::chrono::milliseconds getTime() const final
-    {
-        // expose the steady time
-        return std::chrono::milliseconds(this->time.load());
-    }
-
-    /*
-     * Get the wall time that the test set.
-     */
-    [[nodiscard]] std::chrono::milliseconds getWallTime() const final
-    {
-        // expose the wall time
-        return std::chrono::milliseconds(this->wallTime.load());
-    }
-
-    /*
-     * Move both times forward by a step.
-     */
-    void advanceTime(const std::chrono::milliseconds step)
-    {
-        // move both times
-        this->time += step.count();
-        this->wallTime += step.count();
-    }
-
-private:
-    std::atomic<int64_t> time;     // steady time in milliseconds
-    std::atomic<int64_t> wallTime; // wall time in milliseconds since 1970
-};
 
 class MockRoom final
 {
@@ -254,7 +197,7 @@ public:
     TestBotClient()
         : context()
         , mockClock(1000ms, 1700000000000ms)
-        , atomicClock(1000ms, 1700000000000ms)
+        , nodeClock(1000ms, 1700000000000ms)
         , roomNodeConfiguration()
         , roomServer(nullptr)
     {
@@ -284,7 +227,7 @@ public:
     {
         // the node starts its simulation
         this->roomServer.reset(
-            new RoomServer::RoomServer(context, atomicClock, "room", roomNodeConfiguration));
+            new RoomServer::RoomServer(context, nodeClock, "room", roomNodeConfiguration));
         REQUIRE(this->roomServer->start());
     }
 
@@ -350,7 +293,7 @@ public:
             if (condition()) {
                 return true;
             }
-            atomicClock.advanceTime(ArenaSettings::TICK_PERIOD_MSEC);
+            nodeClock.advanceTime(ArenaSettings::TICK_PERIOD_MSEC);
             REQUIRE_FALSE(bot.runOnce(1ms) == Poller::PollStatusType::FAILED);
             return false;
         });
@@ -515,7 +458,7 @@ public:
 protected:
     Context::Context context;                                    // context of the bots and the node
     MockClock::MockClock mockClock;                              // clock of the scripted cases
-    MockAtomicClock atomicClock;                                 // clock of the real node
+    MockClock::MockClock nodeClock;                              // clock of the real node
     RoomSimulation::RoomNodeConfiguration roomNodeConfiguration; // configuration of the real node
     std::unique_ptr<RoomServer::RoomServer> roomServer;          // real node
 };
@@ -717,7 +660,7 @@ TEST_CASE_METHOD(TestBotClient,
                            roomServer->getCommandEndpoint(),
                            1);
     botConfiguration.scriptText = "10 d\n10 s\n";
-    BotClient::BotClient bot(context, atomicClock, "bot-1", botConfiguration);
+    BotClient::BotClient bot(context, nodeClock, "bot-1", botConfiguration);
     REQUIRE(bot.start());
     REQUIRE(runRealUntil(bot, [&bot]() {
         return bot.getPlayerClient().getPlayerStatistics().acknowledgedSequence
@@ -740,7 +683,7 @@ TEST_CASE_METHOD(TestBotClient,
         = getConfiguration(ArenaDefinitions::BotBehaviourType::SPEED_HACK,
                            roomServer->getCommandEndpoint(),
                            1);
-    BotClient::BotClient bot(context, atomicClock, "bot-cheat", botConfiguration);
+    BotClient::BotClient bot(context, nodeClock, "bot-cheat", botConfiguration);
     REQUIRE(bot.start());
     REQUIRE(runRealUntil(bot, [&bot]() {
         return bot.getPlayerClient().getClientStateType()
@@ -758,7 +701,7 @@ TEST_CASE_METHOD(TestBotClient, "Input flood bot is kicked by the room", "[BotCl
         = getConfiguration(ArenaDefinitions::BotBehaviourType::INPUT_FLOOD,
                            roomServer->getCommandEndpoint(),
                            1);
-    BotClient::BotClient bot(context, atomicClock, "bot-flood", botConfiguration);
+    BotClient::BotClient bot(context, nodeClock, "bot-flood", botConfiguration);
     REQUIRE(bot.start());
     REQUIRE(runRealUntil(bot, [&bot]() {
         return bot.getPlayerClient().getClientStateType()
