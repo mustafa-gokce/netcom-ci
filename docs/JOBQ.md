@@ -64,7 +64,8 @@ tail. The queue depth per service is therefore the autoscaling signal of the mon
 - Job bodies are opaque. The broker reads the envelope and the job header and forwards the payload as `bin` without
   decoding it.
 - A job is identified at the broker by the client identity and the job id. The client identity is the routing id of
-  the client, and with CURVE also the ZAP user id of its key.
+  the client, and with CURVE also the ZAP user id of its key. Two clients may choose the same job id, so the broker
+  names a job to its workers by a dispatch id of its own.
 - The tap (`--tap ENDPOINT`) puts a steerable `Proxy` with a capture `PUB` in front of the client endpoint. The proxy
   has no CURVE, so `--tap` and `--keys` exclude each other.
 
@@ -121,8 +122,8 @@ client                     broker                              worker
   |                               | journal, flush                 |
   |<- ACCEPTED(id, queued) -------|                                |
   |                               |<- READY(version, name, svc, credit)
-  |                               |-- JOB(id, header+attempt, payload) ->|
-  |                               |<- RESULT(id, attempt, DONE, payload) |
+  |                               |-- JOB(dispatch id, header+attempt, payload) ->|
+  |                               |<- RESULT(dispatch id, attempt, DONE, payload) |
   |<- RESULT ---------------------|                                |
 ```
 
