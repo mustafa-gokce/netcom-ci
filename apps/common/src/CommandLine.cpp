@@ -335,10 +335,18 @@ bool CommandLine::parse(const int argc, char *argv[], int &exitCode)
     }
 
     // the reason and the usage text answer a wrong command line on the standard error
+    exitCode = this->refuse(reason);
+    return false;
+}
+
+int CommandLine::refuse(const std::string &reason) const
+{
+    // name the reason and show the usage on the standard error
     Utils::printErrorLine(this->programName + ": " + reason);
     Utils::printErrorLine(this->getUsageText());
-    exitCode = CommonSettings::INVALID_COMMAND_LINE_EXIT_CODE;
-    return false;
+
+    // expose the exit code of a wrong command line
+    return CommonSettings::INVALID_COMMAND_LINE_EXIT_CODE;
 }
 
 std::string CommandLine::getUsageText() const

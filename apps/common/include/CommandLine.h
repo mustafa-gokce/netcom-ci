@@ -137,6 +137,12 @@ public:
      */
     [[nodiscard]] bool parse(int argc, char *argv[], int &exitCode);
 
+    /*
+     * Refuse a command line for a reason that only the program can judge, such as an unknown command word.
+     * The reason and the usage text go to the standard error, the exit code is 64.
+     */
+    [[nodiscard]] int refuse(const std::string &reason) const;
+
 public:
     /*
      * Get the usage text, the usage line and one line per option.
