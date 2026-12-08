@@ -420,8 +420,12 @@ stayed there to the end. A reference at a fixed second, 9 seconds after the kill
 `memory flat` failed there with 32 % while the 120-second run passed it. The reference now follows the samples: it is
 the first sample from the node timeout after the kill on that grew at most 2 % in 3 seconds. The Release node settles 17
 to 18 seconds after the kill and passes (section 5.1); the Debug node of 1000 bots, far over its budget, settles late,
-or not before the last 4 seconds of the run, and then fails with `did not settle`. The soak within the budget is the
-check for a leak. The invariants `tick budget` and `memory flat` fail in those runs, which is what they are for.
+or not before the last 4 seconds of the run. A node that has not settled by then takes its sample of that second as the
+reference, so the quarter still bounds its growth to the end, and the detail of the line says that it did not settle.
+The smoke needs that: its node of about 9 MB grows in steps of its allocator of about 260 KiB, 3 % each, and on the
+hosted runners of CI the Debug node of the smoke grew more than 2 % in every 3 seconds up to second 32, so the first
+version of the reference failed the smoke in the Debug and coverage jobs. The soak within the budget is the check for a
+leak; `tick budget` fails in the overloaded runs, which is what it is for.
 The bytes per second per player include the envelope and the roster messages and are an average over the second half
 of the run, read while every bot still plays, so they sit below the full-motion line of section 4.
 
