@@ -9,7 +9,7 @@ namespace {
 /*
  * Get whether a text holds only decimal digits.
  */
-bool getDigits(const std::string_view text)
+[[nodiscard]] bool getDigits(const std::string_view text)
 {
     // every byte must be a digit
     return std::all_of(text.cbegin(), text.cend(), [](const char character) {

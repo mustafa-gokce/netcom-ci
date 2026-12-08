@@ -51,7 +51,7 @@ constexpr uint8_t LEGACY_VERSION = 1;        // version of the legacy frame
 constexpr size_t LEGACY_HEADER_SIZE = 9;     // sync, version, flags, counter, type and length
 constexpr size_t LEGACY_CRC_SIZE = 4;        // CRC32 at the end of a legacy frame
 constexpr uint16_t LEGACY_SAMPLE_MESSAGE_TYPE = 0x0010; // legacy message of one sample
-constexpr size_t LEGACY_SAMPLE_PAYLOAD_SIZE = 8; // device number, sensor kind, value and quality
+constexpr size_t LEGACY_SAMPLE_PAYLOAD_SIZE = 8; // site, device number, sensor kind and value
 constexpr int32_t LEGACY_VALUE_SCALE = 100;      // legacy values are hundredths
 
 /*
