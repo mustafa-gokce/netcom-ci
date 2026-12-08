@@ -13,6 +13,7 @@
 
 #include <zmq.hpp>
 
+#include "../apps/common/include/CommandLine.h"
 #include "../core/include/Clock.h"
 #include "../core/include/Definitions.h"
 #include "../core/include/Endpoint.h"
@@ -234,11 +235,6 @@ private:
 };
 
 /*
- * Print the usage text.
- */
-void printUsage(std::string_view programName);
-
-/*
  * Parse the command line, get false for a wrong one.
  */
 [[nodiscard]] bool parseCommandLine(
@@ -315,6 +311,29 @@ int main(int argc, char *argv[])
 {
     using namespace netcom;
 
+    // the command line answers --help and a wrong command line by itself
+    CommandLine::CommandLine commandLine("netcom_example_31_router_server", "");
+    commandLine.addTextOption("--serve",
+                              "ENDPOINT",
+                              "bind the endpoint with a pool that echoes every request",
+                              "");
+    commandLine.addTextOption("--workers", "COUNT", "workers of the pool, 4 by default", "");
+    commandLine.addTextOption("--requests",
+                              "COUNT",
+                              "end the server after that many answers, else Ctrl-C ends it",
+                              "");
+    commandLine.addTextOption("--strategy",
+                              "NAME",
+                              "ROUND_ROBIN, LEAST_RECENTLY_USED (default), LEAST_LOADED, "
+                              "POWER_OF_TWO_CHOICES or STICKY_KEY",
+                              "");
+    commandLine.addNote(
+        "Without arguments it runs the peer limits and every selection strategy in this process.");
+    int commandLineExitCode = 0;
+    if (!commandLine.parse(argc, argv, commandLineExitCode)) {
+        return commandLineExitCode;
+    }
+
     // exit code of a wrong command line
     static constexpr int invalidCommandLineExitCode = 64;
 
@@ -325,7 +344,7 @@ int main(int argc, char *argv[])
     WorkerSelector::SelectionStrategyType selectionStrategyType
         = WorkerSelector::SelectionStrategyType::LEAST_RECENTLY_USED;
     if (!parseCommandLine(argc, argv, endpoint, workerCount, requestCount, selectionStrategyType)) {
-        printUsage(argv[0]);
+        Utils::printErrorLine(commandLine.getUsageText());
         return invalidCommandLineExitCode;
     }
     Utils::installStopHandlers();
@@ -353,26 +372,6 @@ int main(int argc, char *argv[])
 
     // example finished successfully
     return 0;
-}
-
-void printUsage(const std::string_view programName)
-{
-    using namespace netcom;
-
-    // print the usage text
-    Utils::printLine(
-        "Usage: " + std::string(programName)
-        + " [--serve ENDPOINT] [--workers COUNT] [--requests COUNT] [--strategy NAME]");
-    Utils::printLine(
-        "Without arguments it runs the peer limits of a router server and a worker pool");
-    Utils::printLine("under every selection strategy in this process.");
-    Utils::printLine(
-        "--serve binds the endpoint with a pool that echoes every request, for example 30.");
-    Utils::printLine("--workers sets the number of workers of the pool, the default is 4.");
-    Utils::printLine(
-        "--requests ends the server after that many answers, without it Ctrl-C ends it.");
-    Utils::printLine("--strategy is ROUND_ROBIN, LEAST_RECENTLY_USED (the default), LEAST_LOADED,");
-    Utils::printLine("POWER_OF_TWO_CHOICES or STICKY_KEY.");
 }
 
 bool parseCommandLine(const int argc,

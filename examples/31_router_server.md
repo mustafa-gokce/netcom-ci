@@ -89,6 +89,22 @@ Run `echo $?`. It prints `0`.
 
 Run the server mode in a terminal: `build/netcom_example_31_router_server --serve tcp://127.0.0.1:5555 --workers 4 --requests 100 2>/dev/null`. It prints `listening on tcp://127.0.0.1:5555 with 4 workers, strategy LEAST_RECENTLY_USED` and runs until 100 requests are answered or you press Ctrl-C. In another terminal run `build/netcom_example_30_request_client --endpoint tcp://127.0.0.1:5555 --count 100 2>/dev/null`. The client ends with `answered 100 of 100 requests with 100 sends, 0 refused, 0 reports, 0 reopens`, the server with a line such as `answered 100 requests, per worker [35, 20, 31, 14]`. The share differs from run to run, because it depends on which worker is free first. The options `--workers`, `--requests` and `--strategy` belong to the server mode: without `--serve` the program prints the usage text and ends with the code `64`.
 
+## Step 9: Ask for the usage
+
+Run `build/netcom_example_31_router_server --help`. It prints the usage on the standard output and ends with the exit code `0`:
+
+```
+usage: netcom_example_31_router_server [options]
+  --help            print this usage text and exit
+  --serve ENDPOINT  bind the endpoint with a pool that echoes every request
+  --workers COUNT   workers of the pool, 4 by default
+  --requests COUNT  end the server after that many answers, else Ctrl-C ends it
+  --strategy NAME   ROUND_ROBIN, LEAST_RECENTLY_USED (default), LEAST_LOADED, POWER_OF_TWO_CHOICES or STICKY_KEY
+  Without arguments it runs the peer limits and every selection strategy in this process.
+```
+
+An unknown option or argument, such as `build/netcom_example_31_router_server --unknown-option`, prints its reason and the same usage on the standard error and ends with the exit code `64`.
+
 ## Try it yourself
 
 1. Send 150 requests instead of 101 in the burst of part 1 and predict the counts before you run it. The program then ends with the code `1`, because it checks the counts of 101 requests.
