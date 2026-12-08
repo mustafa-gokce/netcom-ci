@@ -226,8 +226,8 @@ take `--keys DIR/NAME`, which loads their own pair `NAME` and the public key `DI
 | peer state `PUB` | 5523 | `jobq-peers` | the other broker, whose key is `broker` as well |
 
 The key directory of a broker holds `broker.key`, `broker.key_secret`, the public key `<name>.key` of every peer and the
-policy file `jobq-policy.txt`. Every line of the policy names a key, its role and, for clients and workers, the services
-that it may use, comma-separated, `*` for every service; `#` starts a comment:
+policy file `jobq-policy.txt`. Every line of the policy names a key, its role and, for clients, workers and operators,
+the services that it may use, comma-separated, `*` for every service; a monitor takes none; `#` starts a comment:
 
 ```
 # name         role      services
@@ -238,21 +238,32 @@ monitor        monitor
 ops            operator  *
 ```
 
-A line that the broker does not understand, a role it does not know or a name without its `.key` file makes the broker
-refuse to start, so a typo never opens the broker wider than intended.
+A line that the broker does not understand, a role it does not know, a service name of the `mmi.` namespace, a key name
+twice, two names with one public key, a name without its `.key` file, an empty policy or a directory without
+`broker.key` makes the broker refuse to start, so a typo never opens the broker wider than intended. The whole file is
+read before any of it counts, so a reload that fails keeps the policy that was loaded.
 
 - A worker registers for one service. The broker checks the service of `READY` against the services of the ZAP user id
   of the worker and refuses with `DISCONNECT NOT_AUTHORISED`; the key set `worker-echo` of the demo may only serve
-  `echo`.
+  `echo`. A worker name that a worker of another key holds is refused the same way; a new connection of the same key
+  takes the name over, which is how a restarted worker comes back, and the jobs of the old connection run again.
 - A client may submit to the services of its key. `mmi.service` is open to every client, `mmi.deadletters` only to an
   operator, because the listing names the clients of other keys.
+- The identity of a client is its routing id: the text of a routing id of printable ASCII, or `#` and two hex digits
+  per byte for any other one, such as the binary routing id that ZeroMQ generates. The identity names the client in the
+  job table, the journal, the dead letters and the logs, and must fit the 32 bytes of a peer name; a longer one is
+  dropped and counted as malformed.
 - A result goes only to the client identity that submitted the job. The broker binds a routing id to the ZAP user id
   of its first message and refuses a message that arrives with the same routing id and another user id, so
-  `ROUTER_HANDOVER` lets a client take back its own routing id after a reconnect but never another one.
-- Quotas count per user id: a token bucket of `CLIENT_BURST_COUNT` submissions refilled every
-  `CLIENT_REFILL_PERIOD_MSEC`, and at most `MAXIMUM_CLIENT_QUEUED_JOB_COUNT` unfinished jobs. A refusal is `REJECTED`
-  with the limit, so a well-behaved client backs off. The quotas of idle clients are forgotten, so their number stays
-  bounded.
+  `ROUTER_HANDOVER` lets a client take back its own routing id after a reconnect but never another one. While another
+  key holds the routing id, nothing is sent to that connection: a result that waits counts as unroutable, stays with
+  its job in the table, and goes to the owner at the next message of the owner (`docs/PROTOCOL.md` section 10.1).
+- A payload above `MaximumPayloadSize` does not decode and is answered with an error; the quota check names the same
+  limit as a second line of defence.
+- Quotas count per user id, so every connection of a key shares them: a token bucket of `CLIENT_BURST_COUNT`
+  submissions refilled every `CLIENT_REFILL_PERIOD_MSEC`, and at most `MAXIMUM_CLIENT_QUEUED_JOB_COUNT` unfinished jobs.
+  A refusal is `REJECTED` with the limit, so a well-behaved client backs off. The quotas of idle clients are forgotten,
+  and the broker keeps at most 65,536 clients and 65,536 quotas, so their number stays bounded.
 - The tap of `--tap` is a `Proxy` without CURVE, so the broker refuses `--tap` together with `--keys` (exit code 64).
 - Without `--keys` every peer is allowed and only the quotas and the limits apply: a broker without keys belongs on
   a trusted network, and a quota keyed by the routing id does not stop a client that changes its routing id.
