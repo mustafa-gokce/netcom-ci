@@ -230,7 +230,7 @@ void FirmwareDownloader::onDropout()
     ++this->resumeCount;
 }
 
-void FirmwareDownloader::onRetryExhausted(const std::string_view detail)
+void FirmwareDownloader::onRetryExhausted(const std::string_view exhaustedDetail)
 {
     // only an announced or running download fails
     if (this->rolloutStateType != FleetDefinitions::RolloutStateType::ANNOUNCED
@@ -239,7 +239,7 @@ void FirmwareDownloader::onRetryExhausted(const std::string_view detail)
     }
 
     // fail the download
-    this->failDownload(detail);
+    this->failDownload(exhaustedDetail);
 }
 
 FleetMessages::RolloutStatus FirmwareDownloader::getRolloutStatus() const

@@ -65,7 +65,7 @@ public:
     /*
      * Fail the download after the retries of a request were exhausted.
      */
-    void onRetryExhausted(std::string_view detail);
+    void onRetryExhausted(std::string_view exhaustedDetail);
 
     /*
      * Get the status of the device for the rollout server.
