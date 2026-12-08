@@ -124,6 +124,7 @@ private:
     uint8_t currentInputFlags;               // flags of the current step or random walk
     uint64_t lastChosenTick;                 // tick of the latest chosen input
     uint64_t chosenInputCount;               // inputs chosen
+    bool baselineSet;                        // tick of the first choice is known
 };
 
 } // namespace netcom::BotClient
