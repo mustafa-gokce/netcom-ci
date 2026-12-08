@@ -153,8 +153,9 @@ private:
     std::map<std::string, RateLimiter::RateLimiter>
         rateLimiters; // rate limiter of every client identity
     std::map<std::string, std::chrono::milliseconds>
-        submissionTimes;   // last submission of every client identity
-    uint64_t refusedCount; // refused checks
+        submissionTimes;         // last submission of every client identity
+    uint64_t refusedCount;       // refused checks
+    std::string brokerPublicKey; // Z85 public key of the brokers, empty before a policy loaded
 };
 
 } // namespace netcom::BrokerSecurity
