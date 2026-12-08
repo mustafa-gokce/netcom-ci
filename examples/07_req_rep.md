@@ -26,7 +26,7 @@ To build only this example, run `cmake --build build --target netcom_example_07_
 
 Open `examples/07_req_rep.cpp`. `failsWithStateError()` tries one call without waiting through the C API: `zmq_send()` or `zmq_recv()` on the handle of the socket. The lock step is checked before anything else, so a call in the wrong state returns `-1` with `EFSM` at once and sends or receives nothing. The function returns true when exactly that happened.
 
-`parseCommandLine()` accepts no argument or `servers N`, with N from 1 to 16, and 3 servers are the default. Every other command line prints a warning and the usage text on the standard error and ends with the exit code 64.
+`parseArguments()` accepts no argument or `servers N`, with N from 1 to 16, and 3 servers are the default. Every other command line prints its reason and the usage text on the standard error and ends with the exit code 64.
 
 ## Step 2: Read the lock step
 
@@ -107,7 +107,7 @@ An unknown option or argument, such as `build/netcom_example_07_req_rep --unknow
 ## Try it yourself
 
 1. Run with more servers: `build/netcom_example_07_req_rep servers 5`. The first five requests go to servers 0 to 4 and then the cycle begins again.
-2. Wrong command line: `build/netcom_example_07_req_rep servers 0` and `build/netcom_example_07_req_rep servers 17` warn `The server count must be a number from 1 to 16`, print the usage text and the exit code is `64`.
+2. Wrong command line: `build/netcom_example_07_req_rep servers 0` and `build/netcom_example_07_req_rep servers 17` print the reason `the server count must be a number from 1 to 16` and the usage text and the exit code is `64`.
 3. Remove the correlation. Delete the line that sets `zmq::sockopt::req_correlate`. The request socket now delivers the late `answer to first` as the answer of the second request, `request socket kept only the answer to the second request` says `no` and the exit code is `1`.
 4. Wait longer. In `checkTimeoutRecovery()` give the request socket `Settings::REQUEST_TIMEOUT_MSEC` instead of `Settings::POLL_PERIOD_MSEC`. The output is the same and the program takes 2.4 seconds longer. Choose the timeout from what your server needs, then retry on a new socket.
 5. Run with one server: `build/netcom_example_07_req_rep servers 1`. All three requests go to server 0 and the last line says that it answered 3 requests.
