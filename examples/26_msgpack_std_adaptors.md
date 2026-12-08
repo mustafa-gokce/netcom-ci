@@ -89,6 +89,17 @@ Then run `echo $?` to see the exit code. It prints `0`.
 - `std::variant<int, string>` is `92 01 A1 61`.
 - The last line says that every adaptor group round tripped.
 
+## Step 8: Ask for the usage
+
+Run `build/netcom_example_26_msgpack_std_adaptors --help`. It prints the usage on the standard output and ends with the exit code `0`:
+
+```
+usage: netcom_example_26_msgpack_std_adaptors [options]
+  --help  print this usage text and exit
+```
+
+An unknown option or argument, such as `build/netcom_example_26_msgpack_std_adaptors --unknown-option`, prints its reason and the same usage on the standard error and ends with the exit code `64`.
+
 ## Try it yourself
 
 1. Break one group on purpose: change the expected bytes of `std::set<int32_t>` from `"92 01 03"` to `"92 03 01"`. The line shows `FAIL` and the exit code is `1`. A set is sorted, so the bytes are `92 01 03`.

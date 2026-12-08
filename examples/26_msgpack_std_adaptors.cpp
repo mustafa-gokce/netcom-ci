@@ -24,6 +24,7 @@
 #define MSGPACK_USE_STD_VARIANT_ADAPTOR // NOLINT
 #include <msgpack.hpp>
 
+#include "../apps/common/include/CommandLine.h"
 #include "../core/include/Utils.h"
 
 /*
@@ -44,9 +45,16 @@ void printCheck(const std::string &group,
  */
 int main(int argc, char *argv[]);
 
-int main([[maybe_unused]] int argc, [[maybe_unused]] char *argv[])
+int main(int argc, char *argv[])
 {
     using namespace netcom;
+
+    // the command line answers --help and a wrong command line by itself
+    CommandLine::CommandLine commandLine("netcom_example_26_msgpack_std_adaptors", "");
+    int commandLineExitCode = 0;
+    if (!commandLine.parse(argc, argv, commandLineExitCode)) {
+        return commandLineExitCode;
+    }
 
     // a string is a str
     size_t mismatchCount = 0;
