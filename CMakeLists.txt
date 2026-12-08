@@ -392,6 +392,16 @@ target_link_libraries(${PROJECT_NAME}_patterns_lib PRIVATE
     ${PROJECT_NAME}_security_lib
 )
 
+# create interface library of the five module libraries for the common library, the case studies and the executables
+add_library(${PROJECT_NAME}_modules INTERFACE)
+target_link_libraries(${PROJECT_NAME}_modules INTERFACE
+    ${PROJECT_NAME}_core_lib
+    ${PROJECT_NAME}_message_lib
+    ${PROJECT_NAME}_transport_lib
+    ${PROJECT_NAME}_security_lib
+    ${PROJECT_NAME}_patterns_lib
+)
+
 # namespaced aliases of the libraries for the consumers
 add_library(${PROJECT_NAME}::settings ALIAS ${PROJECT_NAME}_settings)
 add_library(${PROJECT_NAME}::version ALIAS ${PROJECT_NAME}_version)
@@ -424,11 +434,7 @@ if (NETCOM_BUILD_BINARIES OR NETCOM_BUILD_TESTS)
     endif()
     target_link_libraries(${PROJECT_NAME}_common_lib PRIVATE
         ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 endif()
 
@@ -458,11 +464,7 @@ if (NETCOM_BUILD_BINARIES OR NETCOM_BUILD_TESTS)
     target_link_libraries(${PROJECT_NAME}_ledger_lib PRIVATE
         ${PROJECT_NAME}_settings
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
         ${PROJECT_NAME}_sqlite_lib
     )
 endif()
@@ -488,11 +490,7 @@ if (NETCOM_BUILD_BINARIES OR NETCOM_BUILD_TESTS)
     target_link_libraries(${PROJECT_NAME}_jobq_lib PRIVATE
         ${PROJECT_NAME}_settings
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 endif()
 
@@ -526,11 +524,7 @@ if (NETCOM_BUILD_BINARIES OR NETCOM_BUILD_TESTS)
     )
     target_link_libraries(${PROJECT_NAME}_fleet_lib PRIVATE
         ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
         ${PROJECT_NAME}_common_lib
     )
 endif()
@@ -560,11 +554,7 @@ if (NETCOM_BUILD_BINARIES OR NETCOM_BUILD_TESTS)
     target_link_libraries(${PROJECT_NAME}_arena_lib PRIVATE
         ${PROJECT_NAME}_settings
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 endif()
 
@@ -577,11 +567,7 @@ if (NETCOM_BUILD_BINARIES)
     target_link_libraries(${PROJECT_NAME}_example_01_hello_c_api PRIVATE
         ${PROJECT_NAME}_settings
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 
     # create hello cppzmq example executable
@@ -591,11 +577,7 @@ if (NETCOM_BUILD_BINARIES)
     target_link_libraries(${PROJECT_NAME}_example_02_hello_cppzmq PRIVATE
         ${PROJECT_NAME}_settings
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 
     # create context lifecycle example executable
@@ -605,11 +587,7 @@ if (NETCOM_BUILD_BINARIES)
     target_link_libraries(${PROJECT_NAME}_example_03_context_lifecycle PRIVATE
         ${PROJECT_NAME}_settings
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 
     # create messages and buffers example executable
@@ -619,11 +597,7 @@ if (NETCOM_BUILD_BINARIES)
     target_link_libraries(${PROJECT_NAME}_example_04_messages_buffers PRIVATE
         ${PROJECT_NAME}_settings
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 
     # create transports example executable
@@ -633,11 +607,7 @@ if (NETCOM_BUILD_BINARIES)
     target_link_libraries(${PROJECT_NAME}_example_05_transports PRIVATE
         ${PROJECT_NAME}_settings
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 
     # create multipart envelopes example executable
@@ -647,11 +617,7 @@ if (NETCOM_BUILD_BINARIES)
     target_link_libraries(${PROJECT_NAME}_example_06_multipart_envelopes PRIVATE
         ${PROJECT_NAME}_settings
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 
     # create REQ and REP example executable
@@ -661,11 +627,7 @@ if (NETCOM_BUILD_BINARIES)
     target_link_libraries(${PROJECT_NAME}_example_07_req_rep PRIVATE
         ${PROJECT_NAME}_settings
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 
     # create DEALER and ROUTER example executable
@@ -675,11 +637,7 @@ if (NETCOM_BUILD_BINARIES)
     target_link_libraries(${PROJECT_NAME}_example_08_dealer_router PRIVATE
         ${PROJECT_NAME}_settings
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 
     # create publish and subscribe example executable
@@ -689,11 +647,7 @@ if (NETCOM_BUILD_BINARIES)
     target_link_libraries(${PROJECT_NAME}_example_09_pub_sub PRIVATE
         ${PROJECT_NAME}_settings
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 
     # create XPUB synchronized start example executable
@@ -703,11 +657,7 @@ if (NETCOM_BUILD_BINARIES)
     target_link_libraries(${PROJECT_NAME}_example_10_xpub_sync_start PRIVATE
         ${PROJECT_NAME}_settings
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 
     # create pipeline example executable
@@ -717,11 +667,7 @@ if (NETCOM_BUILD_BINARIES)
     target_link_libraries(${PROJECT_NAME}_example_11_pipeline PRIVATE
         ${PROJECT_NAME}_settings
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 
     # create PAIR threads example executable
@@ -731,11 +677,7 @@ if (NETCOM_BUILD_BINARIES)
     target_link_libraries(${PROJECT_NAME}_example_12_pair_threads PRIVATE
         ${PROJECT_NAME}_settings
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 
     # create threaded server example executable
@@ -745,11 +687,7 @@ if (NETCOM_BUILD_BINARIES)
     target_link_libraries(${PROJECT_NAME}_example_13_threaded_server PRIVATE
         ${PROJECT_NAME}_settings
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 
     # create STREAM HTTP example executable
@@ -759,11 +697,7 @@ if (NETCOM_BUILD_BINARIES)
     target_link_libraries(${PROJECT_NAME}_example_14_stream_http PRIVATE
         ${PROJECT_NAME}_settings
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 
     # create backpressure example executable
@@ -773,11 +707,7 @@ if (NETCOM_BUILD_BINARIES)
     target_link_libraries(${PROJECT_NAME}_example_15_backpressure PRIVATE
         ${PROJECT_NAME}_settings
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 
     # create heartbeats example executable
@@ -787,11 +717,7 @@ if (NETCOM_BUILD_BINARIES)
     target_link_libraries(${PROJECT_NAME}_example_16_heartbeats PRIVATE
         ${PROJECT_NAME}_settings
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 
     # create poll and timers example executable
@@ -801,11 +727,7 @@ if (NETCOM_BUILD_BINARIES)
     target_link_libraries(${PROJECT_NAME}_example_17_poll_and_timers PRIVATE
         ${PROJECT_NAME}_settings
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 
     # create reactor example executable
@@ -815,11 +737,7 @@ if (NETCOM_BUILD_BINARIES)
     target_link_libraries(${PROJECT_NAME}_example_18_reactor PRIVATE
         ${PROJECT_NAME}_settings
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 
     # create monitor example executable
@@ -829,11 +747,7 @@ if (NETCOM_BUILD_BINARIES)
     target_link_libraries(${PROJECT_NAME}_example_19_monitor PRIVATE
         ${PROJECT_NAME}_settings
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 
     # create MessagePack scalars example executable
@@ -843,11 +757,7 @@ if (NETCOM_BUILD_BINARIES)
     target_link_libraries(${PROJECT_NAME}_example_20_msgpack_scalars PRIVATE
         ${PROJECT_NAME}_settings
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 
     # create MessagePack containers example executable
@@ -857,11 +767,7 @@ if (NETCOM_BUILD_BINARIES)
     target_link_libraries(${PROJECT_NAME}_example_21_msgpack_containers PRIVATE
         ${PROJECT_NAME}_settings
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 
     # create MessagePack pack example executable
@@ -871,11 +777,7 @@ if (NETCOM_BUILD_BINARIES)
     target_link_libraries(${PROJECT_NAME}_example_22_msgpack_pack PRIVATE
         ${PROJECT_NAME}_settings
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 
     # create MessagePack unpack example executable
@@ -885,11 +787,7 @@ if (NETCOM_BUILD_BINARIES)
     target_link_libraries(${PROJECT_NAME}_example_23_msgpack_unpack PRIVATE
         ${PROJECT_NAME}_settings
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 
     # create MessagePack stream and visitor example executable
@@ -899,11 +797,7 @@ if (NETCOM_BUILD_BINARIES)
     target_link_libraries(${PROJECT_NAME}_example_24_msgpack_stream_visitor PRIVATE
         ${PROJECT_NAME}_settings
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 
     # create MessagePack define example executable
@@ -913,11 +807,7 @@ if (NETCOM_BUILD_BINARIES)
     target_link_libraries(${PROJECT_NAME}_example_25_msgpack_define PRIVATE
         ${PROJECT_NAME}_settings
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 
     # create MessagePack standard adaptors example executable
@@ -927,11 +817,7 @@ if (NETCOM_BUILD_BINARIES)
     target_link_libraries(${PROJECT_NAME}_example_26_msgpack_std_adaptors PRIVATE
         ${PROJECT_NAME}_settings
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 
     # create MessagePack custom adaptor example executable
@@ -941,11 +827,7 @@ if (NETCOM_BUILD_BINARIES)
     target_link_libraries(${PROJECT_NAME}_example_27_msgpack_custom_adaptor PRIVATE
         ${PROJECT_NAME}_settings
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 
     # create MessagePack dynamic example executable
@@ -955,11 +837,7 @@ if (NETCOM_BUILD_BINARIES)
     target_link_libraries(${PROJECT_NAME}_example_28_msgpack_dynamic PRIVATE
         ${PROJECT_NAME}_settings
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 
     # create message journal example executable
@@ -969,11 +847,7 @@ if (NETCOM_BUILD_BINARIES)
     target_link_libraries(${PROJECT_NAME}_example_29_message_journal PRIVATE
         ${PROJECT_NAME}_settings
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 
     # create request client example executable
@@ -983,11 +857,7 @@ if (NETCOM_BUILD_BINARIES)
     target_link_libraries(${PROJECT_NAME}_example_30_request_client PRIVATE
         ${PROJECT_NAME}_settings
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 
     # create router server example executable
@@ -997,11 +867,7 @@ if (NETCOM_BUILD_BINARIES)
     target_link_libraries(${PROJECT_NAME}_example_31_router_server PRIVATE
         ${PROJECT_NAME}_settings
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 
     # create publish-subscribe proxy example executable
@@ -1011,11 +877,7 @@ if (NETCOM_BUILD_BINARIES)
     target_link_libraries(${PROJECT_NAME}_example_32_pub_sub_proxy PRIVATE
         ${PROJECT_NAME}_settings
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 
     # create heartbeat and control example executable
@@ -1025,11 +887,7 @@ if (NETCOM_BUILD_BINARIES)
     target_link_libraries(${PROJECT_NAME}_example_33_heartbeat_control PRIVATE
         ${PROJECT_NAME}_settings
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 
     # create CURVE example executable
@@ -1039,11 +897,7 @@ if (NETCOM_BUILD_BINARIES)
     target_link_libraries(${PROJECT_NAME}_example_34_curve PRIVATE
         ${PROJECT_NAME}_settings
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 
     # create ZAP example executable
@@ -1053,11 +907,7 @@ if (NETCOM_BUILD_BINARIES)
     target_link_libraries(${PROJECT_NAME}_example_35_zap PRIVATE
         ${PROJECT_NAME}_settings
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 
     # create benchmarks example executable
@@ -1067,11 +917,7 @@ if (NETCOM_BUILD_BINARIES)
     target_link_libraries(${PROJECT_NAME}_example_36_benchmarks PRIVATE
         ${PROJECT_NAME}_settings
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 
     # create job pipeline example executable
@@ -1081,11 +927,7 @@ if (NETCOM_BUILD_BINARIES)
     target_link_libraries(${PROJECT_NAME}_example_40_job_pipeline PRIVATE
         ${PROJECT_NAME}_settings
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 
     # create zero-copy decode example executable
@@ -1095,11 +937,7 @@ if (NETCOM_BUILD_BINARIES)
     target_link_libraries(${PROJECT_NAME}_example_41_zero_copy_decode PRIVATE
         ${PROJECT_NAME}_settings
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 endif()
 
@@ -1113,11 +951,7 @@ if (NETCOM_BUILD_BINARIES AND LET_USE_DRAFT_API)
         ${PROJECT_NAME}_settings
         ${PROJECT_NAME}_arena_lib
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 endif()
 
@@ -1131,11 +965,7 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_settings
         ${PROJECT_NAME}_version
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 
     # create server executable of a ledger shard
@@ -1147,11 +977,7 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_version
         ${PROJECT_NAME}_ledger_lib
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
         ${PROJECT_NAME}_sqlite_lib
     )
 
@@ -1164,11 +990,7 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_version
         ${PROJECT_NAME}_ledger_lib
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
         ${PROJECT_NAME}_sqlite_lib
     )
 
@@ -1181,11 +1003,7 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_version
         ${PROJECT_NAME}_ledger_lib
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
         ${PROJECT_NAME}_sqlite_lib
     )
 
@@ -1198,11 +1016,7 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_version
         ${PROJECT_NAME}_ledger_lib
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
         ${PROJECT_NAME}_sqlite_lib
     )
 
@@ -1215,11 +1029,7 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_version
         ${PROJECT_NAME}_ledger_lib
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
         ${PROJECT_NAME}_sqlite_lib
     )
 
@@ -1232,11 +1042,7 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_version
         ${PROJECT_NAME}_ledger_lib
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
         ${PROJECT_NAME}_sqlite_lib
     )
 
@@ -1249,11 +1055,7 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_version
         ${PROJECT_NAME}_jobq_lib
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 
     # create job worker executable
@@ -1265,11 +1067,7 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_version
         ${PROJECT_NAME}_jobq_lib
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 
     # create job client executable
@@ -1281,11 +1079,7 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_version
         ${PROJECT_NAME}_jobq_lib
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 
     # create job monitor executable
@@ -1297,11 +1091,7 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_version
         ${PROJECT_NAME}_jobq_lib
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 
     # create fleet devices simulator executable of the telemetry case study
@@ -1313,11 +1103,7 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_version
         ${PROJECT_NAME}_fleet_lib
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 
     # create fleet ingest proxy executable of the telemetry case study
@@ -1329,11 +1115,7 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_version
         ${PROJECT_NAME}_fleet_lib
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 
     # create fleet cache, registry and mirror executable of the telemetry case study
@@ -1345,11 +1127,7 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_version
         ${PROJECT_NAME}_fleet_lib
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 
     # create fleet recorder and replayer executable of the telemetry case study
@@ -1361,11 +1139,7 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_version
         ${PROJECT_NAME}_fleet_lib
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 
     # create fleet dashboard executable of the telemetry case study
@@ -1377,11 +1151,7 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_version
         ${PROJECT_NAME}_fleet_lib
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 
     # create fleet alerter executable of the telemetry case study
@@ -1393,11 +1163,7 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_version
         ${PROJECT_NAME}_fleet_lib
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 
     # create fleet administration tool executable of the telemetry case study
@@ -1409,11 +1175,7 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_version
         ${PROJECT_NAME}_fleet_lib
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 
     # create fleet load driver executable of the telemetry case study
@@ -1425,11 +1187,7 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_version
         ${PROJECT_NAME}_fleet_lib
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 
     # create arena room node program executable
@@ -1441,11 +1199,7 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_version
         ${PROJECT_NAME}_arena_lib
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 
     # create arena lobby program executable
@@ -1457,11 +1211,7 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_version
         ${PROJECT_NAME}_arena_lib
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 
     # create arena terminal player program executable
@@ -1473,11 +1223,7 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_version
         ${PROJECT_NAME}_arena_lib
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 
     # create arena bots program executable
@@ -1489,11 +1235,7 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_version
         ${PROJECT_NAME}_arena_lib
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 
     # create arena replay program executable
@@ -1505,11 +1247,7 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_version
         ${PROJECT_NAME}_arena_lib
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
     )
 endif()
 
@@ -1751,11 +1489,7 @@ if (NETCOM_BUILD_TESTS)
         ${PROJECT_NAME}_fleet_lib
         ${PROJECT_NAME}_arena_lib
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_core_lib
-        ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_transport_lib
-        ${PROJECT_NAME}_security_lib
-        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_modules
         ${PROJECT_NAME}_sqlite_lib
         Catch2::Catch2
     )
