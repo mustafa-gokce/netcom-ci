@@ -1,3 +1,9 @@
 # Suppressions of tools/run_thread_sanitizer_test.sh for ThreadSanitizer.
 # Only frames of the dependencies under dep/ may be named, never a netcom frame; each group says why under a comment.
 # A report in netcom code is a defect to fix, not a line to add here.
+
+# SQLite of dep/sqlite-amalgamation copies the header of the WAL index in shared memory without a lock on purpose:
+# a writer stores the two copies in reverse order, a reader reads both behind a memory barrier and retries when they
+# differ (tag-20200519-1 in sqlite3.c). The copies run through the memcpy of the sanitizer, which sees no barrier.
+race:walIndexTryHdr
+race:walIndexWriteHdr
