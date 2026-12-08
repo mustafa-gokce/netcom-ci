@@ -627,300 +627,96 @@ if (NETCOM_BUILD_BINARIES AND LET_USE_DRAFT_API)
     add_example(42_draft_radio_dish ${PROJECT_NAME}_arena_lib)
 endif()
 
+# function to create a program executable from apps/FOLDER/programs/netcom_NAME.cpp with the libraries after the folder
+function(add_program NAME FOLDER)
+    # create the executable of the program
+    add_executable(${PROJECT_NAME}_${NAME}
+        apps/${FOLDER}/programs/${PROJECT_NAME}_${NAME}.cpp
+    )
+
+    # link the version numbers, the libraries of the program and the libraries of every program
+    target_link_libraries(${PROJECT_NAME}_${NAME} PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_version
+        ${ARGN}
+        ${PROJECT_NAME}_common_lib
+        ${PROJECT_NAME}_modules
+    )
+endfunction()
+
 # create program executables
 if (NETCOM_BUILD_BINARIES)
     # create command line tool executable
-    add_executable(${PROJECT_NAME}_cli
-        apps/common/programs/netcom_cli.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_cli PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_version
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-    )
+    add_program(cli common)
 
     # create server executable of a ledger shard
-    add_executable(${PROJECT_NAME}_ledger_server
-        apps/ledger/programs/netcom_ledger_server.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_ledger_server PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_version
-        ${PROJECT_NAME}_ledger_lib
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-        ${PROJECT_NAME}_sqlite_lib
-    )
+    add_program(ledger_server ledger ${PROJECT_NAME}_ledger_lib ${PROJECT_NAME}_sqlite_lib)
 
     # create client executable of the ledger
-    add_executable(${PROJECT_NAME}_ledger_client
-        apps/ledger/programs/netcom_ledger_client.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_ledger_client PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_version
-        ${PROJECT_NAME}_ledger_lib
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-        ${PROJECT_NAME}_sqlite_lib
-    )
+    add_program(ledger_client ledger ${PROJECT_NAME}_ledger_lib ${PROJECT_NAME}_sqlite_lib)
 
     # create audit follower executable of the ledger
-    add_executable(${PROJECT_NAME}_ledger_audit
-        apps/ledger/programs/netcom_ledger_audit.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_ledger_audit PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_version
-        ${PROJECT_NAME}_ledger_lib
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-        ${PROJECT_NAME}_sqlite_lib
-    )
+    add_program(ledger_audit ledger ${PROJECT_NAME}_ledger_lib ${PROJECT_NAME}_sqlite_lib)
 
     # create admin executable of the ledger
-    add_executable(${PROJECT_NAME}_ledger_admin
-        apps/ledger/programs/netcom_ledger_admin.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_ledger_admin PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_version
-        ${PROJECT_NAME}_ledger_lib
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-        ${PROJECT_NAME}_sqlite_lib
-    )
+    add_program(ledger_admin ledger ${PROJECT_NAME}_ledger_lib ${PROJECT_NAME}_sqlite_lib)
 
     # create clearing service executable of the ledger
-    add_executable(${PROJECT_NAME}_ledger_clearing
-        apps/ledger/programs/netcom_ledger_clearing.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_ledger_clearing PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_version
-        ${PROJECT_NAME}_ledger_lib
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-        ${PROJECT_NAME}_sqlite_lib
-    )
+    add_program(ledger_clearing ledger ${PROJECT_NAME}_ledger_lib ${PROJECT_NAME}_sqlite_lib)
 
     # create load driver executable of the ledger
-    add_executable(${PROJECT_NAME}_ledger_load
-        apps/ledger/programs/netcom_ledger_load.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_ledger_load PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_version
-        ${PROJECT_NAME}_ledger_lib
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-        ${PROJECT_NAME}_sqlite_lib
-    )
+    add_program(ledger_load ledger ${PROJECT_NAME}_ledger_lib ${PROJECT_NAME}_sqlite_lib)
 
     # create job broker executable
-    add_executable(${PROJECT_NAME}_jobq_broker
-        apps/jobq/programs/netcom_jobq_broker.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_jobq_broker PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_version
-        ${PROJECT_NAME}_jobq_lib
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-    )
+    add_program(jobq_broker jobq ${PROJECT_NAME}_jobq_lib)
 
     # create job worker executable
-    add_executable(${PROJECT_NAME}_jobq_worker
-        apps/jobq/programs/netcom_jobq_worker.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_jobq_worker PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_version
-        ${PROJECT_NAME}_jobq_lib
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-    )
+    add_program(jobq_worker jobq ${PROJECT_NAME}_jobq_lib)
 
     # create job client executable
-    add_executable(${PROJECT_NAME}_jobq_client
-        apps/jobq/programs/netcom_jobq_client.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_jobq_client PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_version
-        ${PROJECT_NAME}_jobq_lib
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-    )
+    add_program(jobq_client jobq ${PROJECT_NAME}_jobq_lib)
 
     # create job monitor executable
-    add_executable(${PROJECT_NAME}_jobq_monitor
-        apps/jobq/programs/netcom_jobq_monitor.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_jobq_monitor PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_version
-        ${PROJECT_NAME}_jobq_lib
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-    )
+    add_program(jobq_monitor jobq ${PROJECT_NAME}_jobq_lib)
 
     # create fleet devices simulator executable of the telemetry case study
-    add_executable(${PROJECT_NAME}_fleet_devices
-        apps/fleet/programs/netcom_fleet_devices.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_fleet_devices PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_version
-        ${PROJECT_NAME}_fleet_lib
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-    )
+    add_program(fleet_devices fleet ${PROJECT_NAME}_fleet_lib)
 
     # create fleet ingest proxy executable of the telemetry case study
-    add_executable(${PROJECT_NAME}_fleet_proxy
-        apps/fleet/programs/netcom_fleet_proxy.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_fleet_proxy PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_version
-        ${PROJECT_NAME}_fleet_lib
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-    )
+    add_program(fleet_proxy fleet ${PROJECT_NAME}_fleet_lib)
 
     # create fleet cache, registry and mirror executable of the telemetry case study
-    add_executable(${PROJECT_NAME}_fleet_cache
-        apps/fleet/programs/netcom_fleet_cache.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_fleet_cache PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_version
-        ${PROJECT_NAME}_fleet_lib
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-    )
+    add_program(fleet_cache fleet ${PROJECT_NAME}_fleet_lib)
 
     # create fleet recorder and replayer executable of the telemetry case study
-    add_executable(${PROJECT_NAME}_fleet_recorder
-        apps/fleet/programs/netcom_fleet_recorder.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_fleet_recorder PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_version
-        ${PROJECT_NAME}_fleet_lib
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-    )
+    add_program(fleet_recorder fleet ${PROJECT_NAME}_fleet_lib)
 
     # create fleet dashboard executable of the telemetry case study
-    add_executable(${PROJECT_NAME}_fleet_dashboard
-        apps/fleet/programs/netcom_fleet_dashboard.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_fleet_dashboard PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_version
-        ${PROJECT_NAME}_fleet_lib
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-    )
+    add_program(fleet_dashboard fleet ${PROJECT_NAME}_fleet_lib)
 
     # create fleet alerter executable of the telemetry case study
-    add_executable(${PROJECT_NAME}_fleet_alerter
-        apps/fleet/programs/netcom_fleet_alerter.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_fleet_alerter PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_version
-        ${PROJECT_NAME}_fleet_lib
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-    )
+    add_program(fleet_alerter fleet ${PROJECT_NAME}_fleet_lib)
 
     # create fleet administration tool executable of the telemetry case study
-    add_executable(${PROJECT_NAME}_fleet_admin
-        apps/fleet/programs/netcom_fleet_admin.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_fleet_admin PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_version
-        ${PROJECT_NAME}_fleet_lib
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-    )
+    add_program(fleet_admin fleet ${PROJECT_NAME}_fleet_lib)
 
     # create fleet load driver executable of the telemetry case study
-    add_executable(${PROJECT_NAME}_fleet_load
-        apps/fleet/programs/netcom_fleet_load.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_fleet_load PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_version
-        ${PROJECT_NAME}_fleet_lib
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-    )
+    add_program(fleet_load fleet ${PROJECT_NAME}_fleet_lib)
 
     # create arena room node program executable
-    add_executable(${PROJECT_NAME}_arena_room
-        apps/arena/programs/netcom_arena_room.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_arena_room PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_version
-        ${PROJECT_NAME}_arena_lib
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-    )
+    add_program(arena_room arena ${PROJECT_NAME}_arena_lib)
 
     # create arena lobby program executable
-    add_executable(${PROJECT_NAME}_arena_lobby
-        apps/arena/programs/netcom_arena_lobby.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_arena_lobby PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_version
-        ${PROJECT_NAME}_arena_lib
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-    )
+    add_program(arena_lobby arena ${PROJECT_NAME}_arena_lib)
 
     # create arena terminal player program executable
-    add_executable(${PROJECT_NAME}_arena_player
-        apps/arena/programs/netcom_arena_player.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_arena_player PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_version
-        ${PROJECT_NAME}_arena_lib
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-    )
+    add_program(arena_player arena ${PROJECT_NAME}_arena_lib)
 
     # create arena bots program executable
-    add_executable(${PROJECT_NAME}_arena_bots
-        apps/arena/programs/netcom_arena_bots.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_arena_bots PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_version
-        ${PROJECT_NAME}_arena_lib
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-    )
+    add_program(arena_bots arena ${PROJECT_NAME}_arena_lib)
 
     # create arena replay program executable
-    add_executable(${PROJECT_NAME}_arena_replay
-        apps/arena/programs/netcom_arena_replay.cpp
-    )
-    target_link_libraries(${PROJECT_NAME}_arena_replay PRIVATE
-        ${PROJECT_NAME}_settings
-        ${PROJECT_NAME}_version
-        ${PROJECT_NAME}_arena_lib
-        ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_modules
-    )
+    add_program(arena_replay arena ${PROJECT_NAME}_arena_lib)
 endif()
 
 # create fuzz executables (only in the main project with the fuzzer flags passed from outside)
