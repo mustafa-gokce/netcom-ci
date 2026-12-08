@@ -6,9 +6,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -16,6 +18,7 @@
 #include <zmq.hpp>
 
 #include "../../../core/include/Clock.h"
+#include "../../../core/include/RetryPolicy.h"
 #include "../../../transport/include/Context.h"
 #include "../../../transport/include/GenericWorker.h"
 #include "../../../transport/include/Reactor.h"
@@ -25,6 +28,13 @@
 #include "../include/TopicAccessTable.h"
 
 namespace netcom::IngestProxy {
+
+/*
+ * Get whether a frame starts like a netcom envelope, read without decoding it and without an allocation.
+ * The frame must open with an array of at least the envelope fields and a version of the protocol or newer.
+ * The consumers decode the whole envelope with their limits, the proxy refuses only what can never be one.
+ */
+[[nodiscard]] bool getEnvelopeHeaderValid(const zmq::message_t &frame);
 
 /*
  * Endpoints and security of the ingest proxy.
@@ -87,7 +97,10 @@ public:
      * With a topic access table, a publish outside the prefixes of its ZAP User-Id is dropped and counted.
      * Then the public XPUB runs with XPUB_MANUAL as well.
      * A subscription outside the prefixes of its User-Id is neither applied nor forwarded, and counted.
+     * ZAP decides only at the handshake, so a new table that withdraws an applied subscription reopens the public XPUB.
+     * Then every consumer connects, passes ZAP and subscribes again under the new table.
      * The upstream XPUB connects to the XSUB of a central proxy and forwards every publication there.
+     * With CURVE ingest options it is a CURVE client with the same key pair, every proxy of a tree shares it.
      */
     explicit IngestProxy(Context::Context &context,
                          const Clock::Clock &clock,
@@ -169,9 +182,66 @@ private:
     void onReceivedSubscription(size_t socketIndex, std::vector<zmq::message_t> &frames);
 
     /*
+     * Check a subscription message of the manual public XPUB against the subscribe ACL of its User-Id.
+     */
+    void onReceivedManualSubscription(bool subscribed,
+                                      const std::string &prefix,
+                                      const std::string &userId);
+
+    /*
+     * Forget one refused or applied subscription of a prefix of the manual public XPUB.
+     * An unsubscription without a User-Id comes from a peer that left, it takes a refused one first.
+     */
+    void removeManualSubscription(const std::string &prefix,
+                                  const std::string &userId,
+                                  bool allowed);
+
+    /*
+     * Count a prefix that an XPUB holds now and forward the subscribe when it is the first XPUB.
+     */
+    void holdPrefix(std::set<std::string> &heldPrefixes, const std::string &prefix);
+
+    /*
+     * Forget a prefix that an XPUB no longer holds and forward the unsubscribe when it was the last XPUB.
+     */
+    void releasePrefix(std::set<std::string> &heldPrefixes, const std::string &prefix);
+
+    /*
+     * Send a subscribe or an unsubscribe of a prefix to the devices through the XSUB.
+     */
+    void sendSubscription(bool subscribed, const std::string &prefix);
+
+    /*
+     * Send a copy of a publication to the alerter XPUB, or queue it behind the pending messages.
+     */
+    void sendToAlerter(std::vector<zmq::message_t> &frames);
+
+    /*
      * Send the pending alerter messages while the alerter XPUB takes them.
      */
     void sendPendingAlerterMessages();
+
+    /*
+     * Count the messages and the bytes of a publication under its topic prefix.
+     */
+    void countPublication(std::string_view topic, uint64_t byteCount);
+
+    /*
+     * Take a new topic access table and revoke the subscriptions that it no longer allows.
+     */
+    void takeTopicAccessTable(
+        const std::shared_ptr<const TopicAccessTable::TopicAccessTable> &newTopicAccessTable);
+
+    /*
+     * Close the public XPUB and bind it again, so that every consumer connects and subscribes anew.
+     * A bind that fails while the system still frees the port is retried with a backoff.
+     */
+    void reopenPublicSocket(std::chrono::milliseconds currentTime);
+
+    /*
+     * Copy the counters of the thread into the counters that the getters read, under one lock.
+     */
+    void publishStatistics();
 
 private:
     const IngestProxyConfiguration ingestProxyConfiguration; // endpoints and security
@@ -183,11 +253,31 @@ private:
     size_t publicIndex;                                      // reactor index of the public XPUB
     size_t alerterIndex;                                     // reactor index of the alerter XPUB
     size_t upstreamIndex;                                    // reactor index of the upstream XPUB
-    std::map<std::string, uint64_t> subscriptionCounts; // subscribers of every prefix over the XPUBs
+    Reactor::Reactor *reactor;                               // reactor of the thread, null outside
+    std::map<std::string, uint64_t> subscriptionCounts;      // XPUBs that hold every prefix
+    std::set<std::string> publicPrefixes;                    // prefixes that the public XPUB holds
+    std::set<std::string> alerterPrefixes;                   // prefixes that the alerter XPUB holds
+    std::set<std::string> upstreamPrefixes;        // prefixes that the upstream XPUB holds
+    std::map<std::string, uint64_t> appliedCounts; // applied manual subscriptions of every prefix
+    std::map<std::string, uint64_t> refusedCounts; // refused manual subscriptions of every prefix
+    std::map<std::string, std::map<std::string, uint64_t>>
+        userSubscriptionCounts; // manual subscriptions of every prefix by User-Id
     std::deque<std::vector<zmq::message_t>> alerterPending; // messages that wait for the alerter
+    std::vector<zmq::message_t> copiedFrames;               // copy of a publication for one XPUB
     std::shared_ptr<const TopicAccessTable::TopicAccessTable>
         topicAccessTable;  // table of the ACLs in the thread of the proxy, null for none
-    bool accessControlled; // ACLs are on, chosen at start
+    bool accessControlled; // public XPUB runs the subscribe ACL, chosen at start
+    std::unique_ptr<RetryPolicy::RetryPolicy> reopenRetryPolicy; // backoff of a failed rebind
+    bool reopenPending;                        // public XPUB waits for its next bind attempt
+    uint32_t reopenAttempt;                    // failed bind attempts of the current reopen
+    std::chrono::milliseconds reopenTime;      // steady time of the next bind attempt
+    std::chrono::milliseconds reopenStartTime; // steady time of the first bind attempt
+    IngestStatistics threadStatistics;         // counters of the thread of the proxy
+    bool threadStatisticsChanged;              // counters changed since they were published
+    std::map<std::string, PrefixCounter, std::less<>>
+        threadPrefixCounters; // counters of every prefix in the thread of the proxy
+    std::vector<std::map<std::string, PrefixCounter, std::less<>>::const_iterator>
+        changedPrefixCounters;          // prefix counters changed since they were published
     mutable std::mutex statisticsMutex; // lock of the counters, the endpoints and the next table
     std::shared_ptr<const TopicAccessTable::TopicAccessTable>
         nextTopicAccessTable;                            // table handed over by another thread
