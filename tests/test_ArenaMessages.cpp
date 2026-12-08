@@ -318,6 +318,15 @@ public:
     }
 
     /*
+     * Get the session id of the golden join request, sixteen bytes of 0x5A.
+     */
+    [[nodiscard]] static std::vector<uint8_t> getSessionId()
+    {
+        // expose the session id
+        return std::vector<uint8_t>(ArenaSettings::SESSION_ID_SIZE, 0x5A);
+    }
+
+    /*
      * Get the fields of a valid join request map.
      */
     [[nodiscard]] static std::vector<Field> getJoinRequestFields()
@@ -325,7 +334,8 @@ public:
         return {{"version", getUintBytes(1)},
                 {"room", getUintBytes(9)},
                 {"name", getStringBytes("alice")},
-                {"ticket", getBinaryBytes({1, 2, 3, 4})}};
+                {"ticket", getBinaryBytes({1, 2, 3, 4})},
+                {"session", getBinaryBytes(getSessionId())}};
     }
 
     /*
@@ -1381,7 +1391,7 @@ TEST_CASE_METHOD(TestArenaMessages,
                  "[ArenaMessages][JoinRequest]")
 {
     // write the request and compare with the bytes of the reference encoder
-    const ArenaMessages::JoinRequest joinRequest(1, 9, "alice", {1, 2, 3, 4});
+    const ArenaMessages::JoinRequest joinRequest(1, 9, "alice", {1, 2, 3, 4}, getSessionId());
     REQUIRE(joinRequest.getValid());
     REQUIRE(joinRequest.getMessageStatusType() == Definitions::MessageStatusType::DECODED);
     REQUIRE(joinRequest.getBytes() == readGoldenFile("join_request"));
@@ -1394,10 +1404,11 @@ TEST_CASE_METHOD(TestArenaMessages,
     REQUIRE(received.getRoomId() == static_cast<uint32_t>(9));
     REQUIRE(received.getName() == "alice");
     REQUIRE(received.getTicket() == std::vector<uint8_t>({1, 2, 3, 4}));
+    REQUIRE(received.getSessionId() == getSessionId());
     REQUIRE(received.getBytes() == bytes);
 
     // an open room has an empty ticket and room zero stands for any room of the node
-    const ArenaMessages::JoinRequest open(1, 0, "bob", std::vector<uint8_t>());
+    const ArenaMessages::JoinRequest open(1, 0, "bob", std::vector<uint8_t>(), getSessionId());
     REQUIRE(open.getValid());
     const ArenaMessages::JoinRequest openReceived(open.getBytes().data(), open.getBytes().size());
     REQUIRE(openReceived.getValid());
@@ -1407,7 +1418,11 @@ TEST_CASE_METHOD(TestArenaMessages,
     // the largest room id and the version byte
     static constexpr uint32_t largestRoomId = std::numeric_limits<uint32_t>::max();
     const std::string shortName = "a";
-    const ArenaMessages::JoinRequest largest(255, largestRoomId, shortName, std::vector<uint8_t>());
+    const ArenaMessages::JoinRequest largest(255,
+                                             largestRoomId,
+                                             shortName,
+                                             std::vector<uint8_t>(),
+                                             getSessionId());
     const ArenaMessages::JoinRequest largestReceived(largest.getBytes().data(),
                                                      largest.getBytes().size());
     REQUIRE(largestReceived.getValid());
@@ -1427,6 +1442,7 @@ TEST_CASE_METHOD(TestArenaMessages,
     REQUIRE(joinRequest.getVersion() == 2);
     REQUIRE(joinRequest.getRoomId() == static_cast<uint32_t>(9));
     REQUIRE(joinRequest.getName() == "alice");
+    REQUIRE(joinRequest.getSessionId() == getSessionId());
 
     // so the room can answer with UNSUPPORTED_VERSION that tells which version it speaks
     REQUIRE(joinRequest.getVersion() > ArenaDefinitions::ARENA_PROTOCOL_VERSION);
@@ -1438,7 +1454,12 @@ TEST_CASE_METHOD(TestArenaMessages,
     // versions 0 and 255 are read too, the room decides
     static const std::vector<uint8_t> versions = {0, 255};
     std::for_each(versions.cbegin(), versions.cend(), [](const uint8_t version) {
-        const ArenaMessages::JoinRequest other(version, 1, "alice", std::vector<uint8_t>());
+        const std::string name = "alice";
+        const ArenaMessages::JoinRequest other(version,
+                                               1,
+                                               name,
+                                               std::vector<uint8_t>(),
+                                               getSessionId());
         const ArenaMessages::JoinRequest otherReceived(other.getBytes().data(),
                                                        other.getBytes().size());
         REQUIRE(otherReceived.getValid());
@@ -1451,9 +1472,9 @@ TEST_CASE_METHOD(TestArenaMessages,
                  "[ArenaMessages][testJoinRequestName]")
 {
     // the message layer reads any text, the room checks the name and answers
-    const ArenaMessages::JoinRequest empty(1, 1, "", std::vector<uint8_t>());
+    const ArenaMessages::JoinRequest empty(1, 1, "", std::vector<uint8_t>(), getSessionId());
     REQUIRE(empty.getValid());
-    const ArenaMessages::JoinRequest bad(1, 1, "a b\n", std::vector<uint8_t>());
+    const ArenaMessages::JoinRequest bad(1, 1, "a b\n", std::vector<uint8_t>(), getSessionId());
     const ArenaMessages::JoinRequest badReceived(bad.getBytes().data(), bad.getBytes().size());
     REQUIRE(badReceived.getValid());
     REQUIRE_FALSE(ArenaMessages::getNameValid(badReceived.getName()));
@@ -1469,7 +1490,8 @@ TEST_CASE_METHOD(TestArenaMessages,
             return ArenaMessages::JoinRequest(bytes.data(), bytes.size()).getMessageStatusType();
         };
     checkMapRules(getJoinRequestFields(), readStatus);
-    checkTruncationAndTrailing(ArenaMessages::JoinRequest(1, 9, "alice", {1, 2, 3, 4}).getBytes(),
+    checkTruncationAndTrailing(ArenaMessages::JoinRequest(1, 9, "alice", {1, 2, 3, 4}, getSessionId())
+                                   .getBytes(),
                                readStatus);
 
     // an integer wider than its field
@@ -1492,6 +1514,35 @@ TEST_CASE_METHOD(TestArenaMessages,
     fields = getJoinRequestFields();
     fields[3].second = getStringBytes("ticket");
     REQUIRE(readStatus(getMapBytes(fields)) == Definitions::MessageStatusType::MALFORMED_PAYLOAD);
+    fields = getJoinRequestFields();
+    fields[4].second = getStringBytes("session");
+    REQUIRE(readStatus(getMapBytes(fields)) == Definitions::MessageStatusType::MALFORMED_PAYLOAD);
+
+    // a session id of another size, a byte short, a byte over or empty
+    const std::vector<size_t> sessionSizes = {ArenaSettings::SESSION_ID_SIZE - 1,
+                                              ArenaSettings::SESSION_ID_SIZE + 1,
+                                              0};
+    std::for_each(sessionSizes.cbegin(),
+                  sessionSizes.cend(),
+                  [&readStatus](const size_t sessionSize) {
+                      // the reader refuses the bytes and the writer refuses the field
+                      const std::string name = "alice";
+                      std::vector<Field> sizedFields = getJoinRequestFields();
+                      sizedFields[4].second = getBinaryBytes(std::vector<uint8_t>(sessionSize, 7));
+                      REQUIRE(readStatus(getMapBytes(sizedFields))
+                              == Definitions::MessageStatusType::MALFORMED_PAYLOAD);
+                      const ArenaMessages::JoinRequest written(1,
+                                                               9,
+                                                               name,
+                                                               {1, 2, 3, 4},
+                                                               std::vector<uint8_t>(sessionSize, 7));
+                      REQUIRE_FALSE(written.getValid());
+                      REQUIRE(written.getMessageStatusType()
+                              == Definitions::MessageStatusType::MALFORMED_PAYLOAD);
+                      REQUIRE(written.getBytes().empty());
+                      REQUIRE(written.getName().empty());
+                      REQUIRE(written.getSessionId().empty());
+                  });
 
     // a name that is not valid UTF-8
     fields = getJoinRequestFields();
@@ -1505,6 +1556,7 @@ TEST_CASE_METHOD(TestArenaMessages,
     REQUIRE(refused.getBytes().empty());
     REQUIRE(refused.getName().empty());
     REQUIRE(refused.getTicket().empty());
+    REQUIRE(refused.getSessionId().empty());
 }
 
 TEST_CASE_METHOD(TestArenaMessages,
@@ -1513,13 +1565,13 @@ TEST_CASE_METHOD(TestArenaMessages,
 {
     // a ticket of the largest binary is built, one byte more is not
     const std::vector<uint8_t> largestTicket(Settings::MaximumBinarySize, 7);
-    const ArenaMessages::JoinRequest built(1, 1, "alice", largestTicket);
+    const ArenaMessages::JoinRequest built(1, 1, "alice", largestTicket, getSessionId());
     REQUIRE(built.getValid());
     const ArenaMessages::JoinRequest received(built.getBytes().data(), built.getBytes().size());
     REQUIRE(received.getValid());
     REQUIRE(received.getTicket() == largestTicket);
     const std::vector<uint8_t> oversizedTicket(Settings::MaximumBinarySize + 1, 7);
-    const ArenaMessages::JoinRequest tooLarge(1, 1, "alice", oversizedTicket);
+    const ArenaMessages::JoinRequest tooLarge(1, 1, "alice", oversizedTicket, getSessionId());
     REQUIRE_FALSE(tooLarge.getValid());
     REQUIRE(tooLarge.getMessageStatusType() == Definitions::MessageStatusType::LIMIT_EXCEEDED);
     REQUIRE(tooLarge.getBytes().empty());
@@ -1529,7 +1581,8 @@ TEST_CASE_METHOD(TestArenaMessages,
     const ArenaMessages::JoinRequest longName(1,
                                               1,
                                               std::string(Settings::MaximumStringSize + 1, 'a'),
-                                              std::vector<uint8_t>());
+                                              std::vector<uint8_t>(),
+                                              getSessionId());
     REQUIRE_FALSE(longName.getValid());
     REQUIRE(longName.getBytes().empty());
 
@@ -1539,7 +1592,7 @@ TEST_CASE_METHOD(TestArenaMessages,
     wide.maximumBinarySize = 1 << 19;
     wide.maximumStringSize = 1 << 19;
     MessageWriter::MessageWriter messageWriter(wide);
-    messageWriter.writeMap(4);
+    messageWriter.writeMap(5);
     messageWriter.writeString("version");
     messageWriter.writeUint(1);
     messageWriter.writeString("room");
@@ -1549,6 +1602,9 @@ TEST_CASE_METHOD(TestArenaMessages,
     messageWriter.writeString("ticket");
     const std::vector<uint8_t> hugeTicket(Settings::MaximumBinarySize + 1, 1);
     messageWriter.writeBinary(hugeTicket.data(), hugeTicket.size());
+    messageWriter.writeString("session");
+    const std::vector<uint8_t> sessionId = getSessionId();
+    messageWriter.writeBinary(sessionId.data(), sessionId.size());
     REQUIRE(messageWriter.getValid());
     const ArenaMessages::JoinRequest refused(messageWriter.getData(), messageWriter.getSize());
     REQUIRE_FALSE(refused.getValid());
