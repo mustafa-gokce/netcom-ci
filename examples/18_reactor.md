@@ -79,6 +79,19 @@ Run `echo $?`. It prints `0`. Without `--seconds` the program runs for three sec
 - The last line has three equal numbers. The program ends with the exit code `1` when they differ, or when no tick was sent in a run that ended by time. After Ctrl-C one tick may be missing from the acknowledgements, and the program accepts that one.
 - A wrong value, such as `--seconds many`, prints the usage text and ends with the exit code `64`.
 
+## Step 6: Ask for the usage
+
+Run `build/netcom_example_18_reactor --help`. It prints the usage on the standard output and ends with the exit code `0`:
+
+```
+usage: netcom_example_18_reactor [options]
+  --help             print this usage text and exit
+  --seconds SECONDS  run time, 0 seconds until Ctrl-C
+  It runs two workers on a reactor.
+```
+
+An unknown option or argument, such as `build/netcom_example_18_reactor --unknown-option`, prints its reason and the same usage on the standard error and ends with the exit code `64`.
+
 ## Try it yourself
 
 1. Change `tickPeriod = 200ms` in `main` to `50ms` and build again. The ticks come about ten times per second, one per poll round, not twenty: a timer on the clock cannot be finer than the poll period of the reactor.
