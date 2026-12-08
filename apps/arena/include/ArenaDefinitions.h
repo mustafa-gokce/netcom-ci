@@ -279,7 +279,7 @@ enum class InputVerdictType : uint8_t {
     MOVED_LATE = 2,    // late input within the lag window moved to the current tick
     DUPLICATE = 3,     // input sequence is not above the last accepted one
     TOO_EARLY = 4,     // input tick lies more than the lead window ahead
-    TOO_LATE = 5,      // input tick lies more than the lag window behind
+    TOO_LATE = 5,      // input lies beyond the lag window, or late on a taken tick
     OVER_RATE = 6,     // tick has an input of the player already
     INVALID_FLAGS = 7, // input holds a flag that is not defined
     QUEUE_FULL = 8,    // queue of the player holds its maximum
