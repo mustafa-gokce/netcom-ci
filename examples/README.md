@@ -5,8 +5,8 @@ Small Standalone Programs with Step-by-Step Guides
 Every example is one short program in the `examples/` directory with a guide of the same name next to it. The
 guide says which lecture to watch first, builds and runs the program, walks through the source step by step,
 explains the output and ends with changes to try. Examples 01 to 19 use ZeroMQ through the libzmq C API,
-cppzmq and the transport library of netcom, examples 20 to 28 use msgpack-c, and examples 29 to 36 use the
-message, transport, security and patterns libraries of netcom. Every example runs in one process on the
+cppzmq and the transport library of netcom, examples 20 to 28 use msgpack-c, and examples 29 to 36, 40 and 41
+use the message, transport, security and patterns libraries of netcom. Every example runs in one process on the
 loopback interface or on inproc, builds and runs on Linux and on Windows, and ends by itself. Examples 37 to 39
 are consumer projects of their own, listed in the section "Consumer projects".
 
@@ -60,6 +60,8 @@ code 64. The runners check both answers of every example.
 | 34_curve | L053 |  | CURVE | Key pairs, Z85 text, key files and a client that pins the public key of its server | [guide](34_curve.md), [source](34_curve.cpp) |
 | 35_zap | L054 |  | ZAP | A ZapHandler with an AccessPolicy that allows one key, denies another and names the peer | [guide](35_zap.md), [source](35_zap.cpp) |
 | 36_benchmarks | L055 |  | Benchmarks | Latency, throughput and codec cost with small default sizes, allocations counted | [guide](36_benchmarks.md), [source](36_benchmarks.cpp) |
+| 40_job_pipeline | L072 |  | Job Pipeline | A PUSH and PULL job farm with a streamer and a kill signal, the makespan of round robin with skewed jobs and a slow worker | [guide](40_job_pipeline.md), [source](40_job_pipeline.cpp) |
+| 41_zero_copy_decode | L079 |  | Zero-Copy Decode | Chunks of a large result under a credit window, bodies sent without a copy and decoded by reference from their message | [guide](41_zero_copy_decode.md), [source](41_zero_copy_decode.cpp) |
 
 ## Building the examples
 1. Open a terminal, on Windows PowerShell 7 with MinGW and Ninja on the path as README.md shows in the section "Building the project".
