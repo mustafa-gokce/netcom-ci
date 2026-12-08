@@ -54,6 +54,7 @@ public:
      * A step applies the inputs in rising entity id order, then moves the projectiles, then hits, pickups and timers.
      * A freed entity id returns only after ENTITY_ID_REUSE_TICKS, so no client mixes an old entity with a new one.
      * Iteration runs over ordered containers only, an unordered container would make the order depend on the library.
+     * A copy holds the map, the entities and the random source, so the prediction of a client can copy a world.
      */
     explicit World(uint64_t seed);
     ~World() = default;
@@ -149,7 +150,28 @@ private:
     void buildMap();
 
     /*
+     * Set the border cells of the map to walls and every other cell to floor.
+     */
+    void buildBorder();
+
+    /*
+     * Place the wall segments of the seed inside the border.
+     */
+    void buildSegments();
+
+    /*
+     * Place the pickups of the seed on free floor cells.
+     */
+    void buildPickups();
+
+    /*
+     * Get whether every floor cell is reachable from the first one over its four neighbours, the flood fill.
+     */
+    [[nodiscard]] bool getReachable() const;
+
+    /*
      * Get the lowest entity id that is free and not waiting for its reuse delay, zero when none is.
+     * The ids go up to the 16 bits of the wire, the held ids of a busy room outnumber its entities.
      */
     [[nodiscard]] uint16_t getFreeEntityId() const;
 
@@ -157,6 +179,83 @@ private:
      * Choose a free floor cell with the random source and get its centre in world units.
      */
     void getSpawnPosition(int32_t &positionX, int32_t &positionY);
+
+    /*
+     * Get whether the straight run of cells from one cell to another is free of walls, the walk is the integer Bresenham line.
+     * A step that crosses a corner between two wall cells is blocked too, so nothing squeezes through a diagonal gap.
+     */
+    [[nodiscard]] bool getPathClear(int32_t fromColumn,
+                                    int32_t fromRow,
+                                    int32_t toColumn,
+                                    int32_t toRow) const;
+
+    /*
+     * Get whether a straight move of less than a cell on each axis crosses floor cells only, every cell on its way.
+     * A diagonal move passes the cell of the axis that it crosses first, so it never cuts the corner of a wall cell.
+     * A move through the corner point itself is blocked only between two wall cells, like the line of sight.
+     */
+    [[nodiscard]] bool getMoveClear(int32_t fromX, int32_t fromY, int32_t toX, int32_t toY) const;
+
+    /*
+     * Get whether a player centred on the point stands on floor cells only.
+     */
+    [[nodiscard]] bool getPlayerFits(int32_t positionX, int32_t positionY) const;
+
+    /*
+     * Get the number of projectiles in flight of an owner.
+     */
+    [[nodiscard]] size_t getProjectileCount(uint16_t ownerId) const;
+
+    /*
+     * Remove an entity and hold its id back until the reuse delay after the tick has passed.
+     */
+    void removeEntity(uint16_t entityId, uint64_t stepTick);
+
+    /*
+     * Get the id of the living player other than the owner that the projectile met first on its way, zero for none.
+     * Of two players at the same place on the way the lower id is hit.
+     */
+    [[nodiscard]] uint16_t getHitPlayerId(const Entity &projectile) const;
+
+    /*
+     * Get the id of the first living player that hurts and stands within reach of the pickup, zero for none.
+     */
+    [[nodiscard]] uint16_t getPickupPlayerId(const Entity &pickup) const;
+
+    /*
+     * Take the damage of a hit from a player, a dead player waits for its respawn, the owner scores.
+     */
+    void applyHit(uint16_t playerId, uint16_t ownerId);
+
+    /*
+     * Fire a projectile from a player, get false when no id or room is free.
+     */
+    [[nodiscard]] bool fireProjectile(const Entity &player);
+
+    /*
+     * Apply the inputs of the tick in rising entity id order: move, face and fire.
+     */
+    void stepInputs(const std::vector<PlayerInput> &playerInputs);
+
+    /*
+     * Move the projectiles and remove those that meet a wall on their way.
+     */
+    void stepProjectiles(uint64_t stepTick);
+
+    /*
+     * Apply the hits of the projectiles on the players.
+     */
+    void stepHits(uint64_t stepTick);
+
+    /*
+     * Let the players take the pickups.
+     */
+    void stepPickups();
+
+    /*
+     * Count the cooldowns and timers down, end projectiles and bring back the dead and the taken.
+     */
+    void stepTimers(uint64_t stepTick);
 
 private:
     uint64_t seed;                       // seed of the map and the spawns
