@@ -405,8 +405,9 @@ target_link_libraries(${PROJECT_NAME}_modules INTERFACE
     ${PROJECT_NAME}_patterns_lib
 )
 
-# create common library of the programs, the examples and the tests
+# create the common library and the libraries of the case studies
 if (NETCOM_BUILD_BINARIES OR NETCOM_BUILD_TESTS)
+    # create common library of the programs, the examples and the tests
     add_library(${PROJECT_NAME}_common_lib
         apps/common/include/CommonSettings.h apps/common/src/CommonSettings.cpp
         apps/common/include/CommandLine.h apps/common/src/CommandLine.cpp
@@ -427,10 +428,8 @@ if (NETCOM_BUILD_BINARIES OR NETCOM_BUILD_TESTS)
         ${PROJECT_NAME}_settings
         ${PROJECT_NAME}_modules
     )
-endif()
 
-# create ledger library of the banking ledger case study, the only library with SQLite
-if (NETCOM_BUILD_BINARIES OR NETCOM_BUILD_TESTS)
+    # create ledger library of the banking ledger case study, the only library with SQLite
     add_library(${PROJECT_NAME}_ledger_lib
         apps/ledger/include/LedgerSettings.h apps/ledger/src/LedgerSettings.cpp
         apps/ledger/include/LedgerDefinitions.h apps/ledger/src/LedgerDefinitions.cpp
@@ -458,10 +457,8 @@ if (NETCOM_BUILD_BINARIES OR NETCOM_BUILD_TESTS)
         ${PROJECT_NAME}_modules
         ${PROJECT_NAME}_sqlite_lib
     )
-endif()
 
-# create jobq library of the job broker case study
-if (NETCOM_BUILD_BINARIES OR NETCOM_BUILD_TESTS)
+    # create jobq library of the job broker case study
     add_library(${PROJECT_NAME}_jobq_lib
         apps/jobq/include/JobqSettings.h apps/jobq/src/JobqSettings.cpp
         apps/jobq/include/JobqDefinitions.h apps/jobq/src/JobqDefinitions.cpp
@@ -483,10 +480,8 @@ if (NETCOM_BUILD_BINARIES OR NETCOM_BUILD_TESTS)
         ${PROJECT_NAME}_common_lib
         ${PROJECT_NAME}_modules
     )
-endif()
 
-# create fleet library of the telemetry case study, its programs and its tests
-if (NETCOM_BUILD_BINARIES OR NETCOM_BUILD_TESTS)
+    # create fleet library of the telemetry case study, its programs and its tests
     add_library(${PROJECT_NAME}_fleet_lib
         apps/fleet/include/FleetSettings.h apps/fleet/src/FleetSettings.cpp
         apps/fleet/include/FleetDefinitions.h apps/fleet/src/FleetDefinitions.cpp
@@ -518,10 +513,8 @@ if (NETCOM_BUILD_BINARIES OR NETCOM_BUILD_TESTS)
         ${PROJECT_NAME}_modules
         ${PROJECT_NAME}_common_lib
     )
-endif()
 
-# create arena library of the multiplayer game server case study, its programs and its tests
-if (NETCOM_BUILD_BINARIES OR NETCOM_BUILD_TESTS)
+    # create arena library of the multiplayer game server case study, its programs and its tests
     add_library(${PROJECT_NAME}_arena_lib
         apps/arena/include/ArenaSettings.h apps/arena/src/ArenaSettings.cpp
         apps/arena/include/ArenaDefinitions.h apps/arena/src/ArenaDefinitions.cpp
