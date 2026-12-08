@@ -23,7 +23,7 @@ To build only this example, run `cmake --build build --target netcom_example_24_
 
 ## Step 1: Read the command line
 
-Open `examples/24_msgpack_stream_visitor.cpp`. Find `// command line must be empty or "split BYTES"`. `parseCommandLine()` gives the chunk size: 7 bytes without arguments, N bytes for `split N`. A wrong command line, `split 0` included, prints the usage with `printUsage()` and ends with the exit code 64.
+Open `examples/24_msgpack_stream_visitor.cpp`. Find `// command line must be empty or "split BYTES"`. `parseCommandLine()` gives the chunk size: 7 bytes without arguments, N bytes for `split N`. A wrong command line, `split 0` included, prints the usage on the standard error and ends with the exit code 64.
 
 ## Step 2: Read the feeding
 
@@ -71,6 +71,18 @@ Then run `echo $?` to see the exit code. It prints `0`.
 - The last line says that every message arrived once.
 
 Now run `build/netcom_example_24_msgpack_stream_visitor split 1`. The output is the same apart from the chunk size in the first line: all 56 bytes arrive one by one, and every message completes after the same byte as before.
+
+## Step 7: Ask for the usage
+
+Run `build/netcom_example_24_msgpack_stream_visitor --help`. It prints the usage on the standard output and ends with the exit code `0`:
+
+```
+usage: netcom_example_24_msgpack_stream_visitor [options] [split BYTES]
+  --help  print this usage text and exit
+  split BYTES feeds the stream to the unpacker in chunks of that size.
+```
+
+An unknown option or argument, such as `build/netcom_example_24_msgpack_stream_visitor --unknown-option`, prints its reason and the same usage on the standard error and ends with the exit code `64`.
 
 ## Try it yourself
 

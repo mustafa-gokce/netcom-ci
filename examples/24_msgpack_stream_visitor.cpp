@@ -9,6 +9,7 @@
 
 #include <msgpack.hpp>
 
+#include "../apps/common/include/CommandLine.h"
 #include "../core/include/Utils.h"
 
 class DepthVisitor final : public msgpack::null_visitor
@@ -221,11 +222,6 @@ private:
 [[nodiscard]] bool parseCommandLine(int argc, char *argv[], size_t &chunkSize);
 
 /*
- * Print the usage text.
- */
-void printUsage(std::string_view programName);
-
-/*
  * Feed the unpacker with the bytes of the stream in chunks and print every message that completes.
  */
 [[nodiscard]] size_t feedChunks(msgpack::unpacker &unpacker,
@@ -256,12 +252,20 @@ int main(int argc, char *argv[])
 {
     using namespace netcom;
 
+    // the command line answers --help and a wrong command line by itself
+    CommandLine::CommandLine commandLine("netcom_example_24_msgpack_stream_visitor", "");
+    commandLine.setArguments("[split BYTES]", 0, 2);
+    commandLine.addNote("split BYTES feeds the stream to the unpacker in chunks of that size.");
+    int commandLineExitCode = 0;
+    if (!commandLine.parse(argc, argv, commandLineExitCode)) {
+        return commandLineExitCode;
+    }
+
     // command line must be empty or "split BYTES"
     static constexpr int invalidCommandLineExitCode = 64;
     size_t chunkSize = 0;
     if (!parseCommandLine(argc, argv, chunkSize)) {
-        printUsage(argc > 0 && argv[0] != nullptr ? argv[0]
-                                                  : "netcom_example_24_msgpack_stream_visitor");
+        Utils::printErrorLine(commandLine.getUsageText());
         return invalidCommandLineExitCode;
     }
 
@@ -360,14 +364,6 @@ bool parseCommandLine(const int argc, char *argv[], size_t &chunkSize)
     // command line parsed successfully
     chunkSize = value;
     return true;
-}
-
-void printUsage(const std::string_view programName)
-{
-    using namespace netcom;
-
-    // print the usage text
-    Utils::printLine("usage: " + std::string(programName) + " [split BYTES]");
 }
 
 size_t feedChunks(msgpack::unpacker &unpacker, const std::string &stream, const size_t chunkSize)
