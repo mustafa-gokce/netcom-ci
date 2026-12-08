@@ -19,11 +19,14 @@ SOURCE_DIRECTORY="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 readonly SOURCE_DIRECTORY
 BUILD_DIRECTORY="${BUILD_DIRECTORY:-${SOURCE_DIRECTORY}/build-small-limit}"
 
+readonly JOBS="${JOBS:-${CMAKE_BUILD_PARALLEL_LEVEL:-$(nproc)}}"
+
 # print the usage text
 print_usage() {
     echo "usage: tools/run_small_limit_test.sh [--build-dir DIR]"
     echo "  --build-dir DIR  build directory (default ${BUILD_DIRECTORY})"
     echo "  CC and CXX select the compilers as CMake reads them"
+    echo "  JOBS sets the build jobs (default ${JOBS}: CMAKE_BUILD_PARALLEL_LEVEL, else the processor count)"
 }
 
 # parse the arguments
@@ -41,7 +44,7 @@ NETCOM_TEST_SMALL_LIMITS=ON cmake -S "${SOURCE_DIRECTORY}" -B "${BUILD_DIRECTORY
     -DNETCOM_BUILD_BINARIES=OFF -DNETCOM_BUILD_TESTS=ON
 
 # build the test executable
-cmake --build "${BUILD_DIRECTORY}" --target netcom_test --parallel
+cmake --build "${BUILD_DIRECTORY}" --target netcom_test --parallel "${JOBS}"
 
 # run every test in declaration order
 "${BUILD_DIRECTORY}/netcom_test" --order decl --reporter console
