@@ -21,7 +21,6 @@ BUILD_DIRECTORY="${BUILD_DIRECTORY:-${SOURCE_DIRECTORY}/build-sanitizers}"
 readonly C_COMPILER="${CC:-clang}"
 readonly COMPILER="${CXX:-clang++}"
 readonly SANITIZER_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all"
-
 readonly JOBS="${JOBS:-${CMAKE_BUILD_PARALLEL_LEVEL:-$(nproc)}}"
 
 # print the usage text
