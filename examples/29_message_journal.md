@@ -24,7 +24,7 @@ To build only this example, run `cmake --build build --target netcom_example_29_
 
 ## Step 1: Read the command line
 
-Open `examples/29_message_journal.cpp`. Find `// command line must be empty, "write FILE COUNT" or "read FILE"`. `parseCommandLine()` accepts no argument (the demo), `write FILE COUNT` with a positive count and `read FILE`. Everything else prints the usage with `printUsage()` and ends with the exit code 64.
+Open `examples/29_message_journal.cpp`. Find `// command line must be empty, "write FILE COUNT" or "read FILE"`. `parseCommandLine()` accepts no argument (the demo), `write FILE COUNT` with a positive count and `read FILE`. Everything else prints the usage on the standard error and ends with the exit code 64.
 
 ## Step 2: Read the writing
 
@@ -96,6 +96,19 @@ build/netcom_example_29_message_journal read build/demo.journal
 ```
 
 It prints `999 records` and `torn tail 24 bytes`: record 1000 has 31 bytes, 24 of them are left.
+
+## Step 8: Ask for the usage
+
+Run `build/netcom_example_29_message_journal --help`. It prints the usage on the standard output and ends with the exit code `0`:
+
+```
+usage: netcom_example_29_message_journal [options] [write FILE COUNT | read FILE]
+  --help  print this usage text and exit
+  write FILE COUNT appends that many records to the file.
+  read FILE reads the records of the file and reports a torn tail.
+```
+
+An unknown option or argument, such as `build/netcom_example_29_message_journal --unknown-option`, prints its reason and the same usage on the standard error and ends with the exit code `64`.
 
 ## Try it yourself
 

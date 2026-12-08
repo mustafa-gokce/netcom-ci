@@ -9,6 +9,7 @@
 #include <string_view>
 #include <vector>
 
+#include "../apps/common/include/CommandLine.h"
 #include "../core/include/Definitions.h"
 #include "../core/include/Utils.h"
 #include "../message/include/MessageJournal.h"
@@ -22,11 +23,6 @@
  */
 [[nodiscard]] bool parseCommandLine(
     int argc, char *argv[], std::string &mode, std::string &path, uint32_t &recordCount);
-
-/*
- * Print the usage text.
- */
-void printUsage(std::string_view programName);
 
 /*
  * Get the record of a number as the journal writes it: sequence number + 1, the event type, a fixed wall time.
@@ -88,13 +84,23 @@ int main(int argc, char *argv[])
 {
     using namespace netcom;
 
+    // the command line answers --help and a wrong command line by itself
+    CommandLine::CommandLine commandLine("netcom_example_29_message_journal", "");
+    commandLine.setArguments("[write FILE COUNT | read FILE]", 0, 3);
+    commandLine.addNote("write FILE COUNT appends that many records to the file.");
+    commandLine.addNote("read FILE reads the records of the file and reports a torn tail.");
+    int commandLineExitCode = 0;
+    if (!commandLine.parse(argc, argv, commandLineExitCode)) {
+        return commandLineExitCode;
+    }
+
     // command line must be empty, "write FILE COUNT" or "read FILE"
     static constexpr int invalidCommandLineExitCode = 64;
     std::string mode;
     std::string path;
     uint32_t recordCount = 0;
     if (!parseCommandLine(argc, argv, mode, path, recordCount)) {
-        printUsage(argc > 0 && argv[0] != nullptr ? argv[0] : "netcom_example_29_message_journal");
+        Utils::printErrorLine(commandLine.getUsageText());
         return invalidCommandLineExitCode;
     }
 
@@ -170,14 +176,6 @@ bool parseCommandLine(
 
     // everything else is wrong
     return false;
-}
-
-void printUsage(const std::string_view programName)
-{
-    using namespace netcom;
-
-    // print the usage text
-    Utils::printLine("usage: " + std::string(programName) + " [write FILE COUNT | read FILE]");
 }
 
 netcom::MessageJournal::JournalRecord getEventRecord(const uint64_t number)
