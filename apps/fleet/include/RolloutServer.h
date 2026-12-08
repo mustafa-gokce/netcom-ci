@@ -15,12 +15,11 @@
 #include <zmq.hpp>
 
 #include "../../../core/include/Clock.h"
-#include "../../../patterns/include/Publisher.h"
-#include "../../../patterns/include/RouterServer.h"
 #include "../../../patterns/include/ServerHandler.h"
 #include "../../../transport/include/Context.h"
 #include "../../../transport/include/GenericWorker.h"
 #include "../../../transport/include/Reactor.h"
+#include "../../../transport/include/Socket.h"
 #include "../../../transport/include/SocketOptions.h"
 #include "../include/FleetDefinitions.h"
 #include "../include/FleetMessages.h"
@@ -95,8 +94,13 @@ public:
      * A chunk outside the credit window after it is refused and counted.
      * A request below the highest chunk served is a resume.
      * A wave ends when every device of its sites that reported has ended.
+     * It waits two status periods after it opened, so every device that runs has reported once.
      * At the wave timeout it ends as well, and its silent devices count as failed.
      * When its failed devices pass the halt percent the rollout halts and the next waves never open.
+     * A device that already runs the version of the image counts as updated.
+     * With ZAP the User-Id of a request must be the device that it names.
+     * The ROUTER answers every request at once without the per-peer limit of RouterServer.
+     * One devices process shares one DEALER, the slots and the credit window bound the work instead.
      */
     explicit RolloutServer(Context::Context &context,
                            const Clock::Clock &clock,
@@ -168,30 +172,103 @@ protected:
     void maintain(std::chrono::milliseconds currentTime) final;
 
 private:
-    const RolloutConfiguration rolloutConfiguration;          // choices of the rollout
-    const std::vector<uint8_t> image;                         // image of the rollout
-    RolloutPlan::RolloutPlan rolloutPlan;                     // waves and the halt rule
-    std::unique_ptr<FleetMessages::Manifest> manifest;        // manifest of the image
-    std::unique_ptr<RouterServer::RouterServer> routerServer; // ROUTER of the transfers
-    std::unique_ptr<Publisher::Publisher> announcePublisher;  // PUB of the manifests
-    size_t routerIndex;                                       // reactor index of the ROUTER
-    size_t announceIndex;                                     // reactor index of the PUB
-    size_t openWaveIndex;                                     // wave that is open
-    std::chrono::milliseconds waveStartTime;    // steady time at which the wave opened
+    /*
+     * Answer a rollout status with the manifest when its device may start, or with the view of the server.
+     */
+    [[nodiscard]] Definitions::MessageStatusType handleRolloutStatus(
+        const netcom::ServerHandler::PeerRequest &peerRequest, std::vector<uint8_t> &response);
+
+    /*
+     * Answer a chunk request inside the credit window of a device with a slot, or refuse it.
+     */
+    [[nodiscard]] Definitions::MessageStatusType handleChunkRequest(
+        const netcom::ServerHandler::PeerRequest &peerRequest, std::vector<uint8_t> &response);
+
+    /*
+     * Get whether the ZAP User-Id of a request may speak for a device, any peer may without ZAP.
+     */
+    [[nodiscard]] bool getUserIdAllowed(const std::string &userId, const std::string &deviceName);
+
+    /*
+     * Get the wave of the site of a device, false for a device outside the plan.
+     */
+    [[nodiscard]] bool getDeviceWaveIndex(const std::string &deviceName, size_t &waveIndex) const;
+
+    /*
+     * Get the state of a device that the server answers with, HALTED for a wave that never opens.
+     */
+    [[nodiscard]] FleetDefinitions::RolloutStateType getServerStateType(
+        const std::string &deviceName, size_t waveIndex) const;
+
+    /*
+     * Get the response envelope of a message with the request id of its request.
+     */
+    [[nodiscard]] std::vector<uint8_t> getResponse(
+        FleetDefinitions::FleetMessageType fleetMessageType,
+        uint64_t requestId,
+        const std::vector<uint8_t> &body) const;
+
+    /*
+     * Send a response envelope or an error response to a peer, never waiting.
+     */
+    void sendResponse(const std::vector<uint8_t> &routingId,
+                      bool delimited,
+                      Definitions::MessageStatusType messageStatusType,
+                      uint64_t requestId,
+                      const std::vector<uint8_t> &response);
+
+    /*
+     * Open a wave: its report starts and its manifest is announced at once.
+     */
+    void openWave(size_t waveIndex, std::chrono::milliseconds currentTime);
+
+    /*
+     * End the open wave, count its silent devices as failed after a timeout and apply the halt rule.
+     */
+    void endWave(bool timedOut, std::chrono::milliseconds currentTime);
+
+    /*
+     * Count the devices of the open wave into its report, get whether every one of them ended.
+     */
+    [[nodiscard]] bool countOpenWave(std::chrono::milliseconds currentTime);
+
+    /*
+     * Publish the manifest on the rollout topic of every site of the open wave.
+     */
+    void announceManifest();
+
+    /*
+     * Free the slots that were silent for the idle timeout.
+     */
+    void releaseIdleSlots(std::chrono::milliseconds currentTime);
+
+private:
+    const RolloutConfiguration rolloutConfiguration;   // choices of the rollout
+    const std::vector<uint8_t> image;                  // image of the rollout
+    RolloutPlan::RolloutPlan rolloutPlan;              // waves and the halt rule
+    std::unique_ptr<FleetMessages::Manifest> manifest; // manifest of the image
+    Socket::Socket routerSocket;                       // ROUTER of the transfers
+    Socket::Socket announceSocket;                     // PUB of the manifests
+    size_t routerIndex;                                // reactor index of the ROUTER
+    size_t openWaveIndex;                    // wave that is open, or the first that never opens
+    bool waveOpen;                           // a wave is open, false after a halt or the last wave
+    std::chrono::milliseconds waveStartTime; // steady time at which the wave opened
     std::chrono::milliseconds nextAnnounceTime; // steady time of the next announcement
     std::map<std::string, FleetDefinitions::RolloutStateType>
-        deviceStates; // last state of every device of the waves that opened
+        deviceStates; // last state of every device of the plan that reported
     std::map<std::string, std::chrono::milliseconds>
         transferSlots; // last request time of every slot holder
     std::map<std::string, uint32_t>
         servedChunkCounts;                // one past the highest chunk served to every device
     std::set<std::string> resumedDevices; // devices that resumed after a dropout
-    mutable std::mutex reportMutex;       // lock of the reports and counters
-    std::vector<WaveReport> waveReports;  // reports of the waves that opened
-    RolloutStatistics rolloutStatistics;  // counters
-    bool complete;                        // every wave ended
-    bool halted;                          // a wave halted the rollout
-    std::string boundRolloutEndpoint;     // bound endpoint of the ROUTER
+    std::map<std::string, uint64_t>
+        announceSequences;               // sequence of the last announcement of every topic
+    mutable std::mutex reportMutex;      // lock of the reports, the counters and the flags
+    std::vector<WaveReport> waveReports; // reports of the waves that opened
+    RolloutStatistics rolloutStatistics; // counters
+    bool complete;                       // every wave ended
+    bool halted;                         // a wave halted the rollout
+    std::string boundRolloutEndpoint;    // bound endpoint of the ROUTER
 };
 
 } // namespace netcom::RolloutServer
