@@ -655,8 +655,9 @@ TEST_CASE_METHOD(TestLedgerServer,
     MockMonitorHandler monitorHandler;
     Monitor::Monitor monitor(*clientContext, monitorHandler, "client");
     connectClient(client, monitor, getClientOptions(clientKeyName), ledgerServer->getEndpoint());
-    REQUIRE(waitForEvent(monitor,
-                         [&monitorHandler]() { return monitorHandler.getSucceededCount() == 1; }));
+    REQUIRE(waitForEvent(monitor, [&monitorHandler]() noexcept {
+        return monitorHandler.getSucceededCount() == 1;
+    }));
     REQUIRE(ledgerServer->getAllowedCount() == static_cast<uint64_t>(1));
     REQUIRE(ledgerServer->getDeniedCount() == static_cast<uint64_t>(0));
 
@@ -700,7 +701,7 @@ TEST_CASE_METHOD(TestLedgerServer,
                   strangerMonitor,
                   getClientOptions(strangerName),
                   ledgerServer->getEndpoint());
-    REQUIRE(waitForEvent(strangerMonitor, [&strangerHandler]() {
+    REQUIRE(waitForEvent(strangerMonitor, [&strangerHandler]() noexcept {
         return strangerHandler.getAuthenticationFailedCount() >= 1;
     }));
     REQUIRE(ledgerServer->getDeniedCount() >= static_cast<uint64_t>(1));
@@ -713,7 +714,7 @@ TEST_CASE_METHOD(TestLedgerServer,
     MockMonitorHandler plainHandler;
     Monitor::Monitor plainMonitor(*clientContext, plainHandler, "plain");
     connectClient(plain, plainMonitor, plainOptions, ledgerServer->getEndpoint());
-    REQUIRE(waitForEvent(plainMonitor, [&plainHandler]() {
+    REQUIRE(waitForEvent(plainMonitor, [&plainHandler]() noexcept {
         return plainHandler.getProtocolFailedCount() + plainHandler.getDisconnectedCount() >= 1;
     }));
     REQUIRE(plainHandler.getSucceededCount() == static_cast<uint64_t>(0));
@@ -798,13 +799,14 @@ TEST_CASE_METHOD(
     MockMonitorHandler monitorHandler;
     Monitor::Monitor monitor(*clientContext, monitorHandler, "client");
     connectClient(client, monitor, getClientOptions(clientKeyName), ledgerServer->getEndpoint());
-    REQUIRE(waitForEvent(monitor,
-                         [&monitorHandler]() { return monitorHandler.getSucceededCount() == 1; }));
+    REQUIRE(waitForEvent(monitor, [&monitorHandler]() noexcept {
+        return monitorHandler.getSucceededCount() == 1;
+    }));
 
     // a frame above the largest message drops the connection before the server reads it
     REQUIRE(sendBytes(client, std::vector<uint8_t>(Settings::MaximumMessageSize + 1, 0x5A))
             == Definitions::SocketStatusType::SENT);
-    REQUIRE(waitForEvent(monitor, [&monitorHandler]() {
+    REQUIRE(waitForEvent(monitor, [&monitorHandler]() noexcept {
         return monitorHandler.getDisconnectedCount() >= 1
                && monitorHandler.getSucceededCount() >= 2;
     }));
@@ -900,7 +902,7 @@ TEST_CASE_METHOD(TestLedgerServer,
                   clientMonitor,
                   getClientOptions(clientKeyName),
                   ledgerServer->getAuditEndpoint());
-    REQUIRE(waitForEvent(clientMonitor, [&clientHandler]() {
+    REQUIRE(waitForEvent(clientMonitor, [&clientHandler]() noexcept {
         return clientHandler.getAuthenticationFailedCount() >= 1;
     }));
     REQUIRE(ledgerServer->getDeniedCount() >= static_cast<uint64_t>(1));
@@ -916,8 +918,9 @@ TEST_CASE_METHOD(TestLedgerServer,
                   ledgerServer->getAuditEndpoint());
     REQUIRE(auditFollower.subscribe(LedgerDefinitions::AUDIT_TOPIC_PREFIX)
             == Definitions::SocketStatusType::OPENED);
-    REQUIRE(waitForEvent(auditMonitor,
-                         [&auditHandler]() { return auditHandler.getSucceededCount() == 1; }));
+    REQUIRE(waitForEvent(auditMonitor, [&auditHandler]() noexcept {
+        return auditHandler.getSucceededCount() == 1;
+    }));
     std::vector<zmq::message_t> frames;
     REQUIRE(TestSupport::waitFor([&auditFollower, &frames]() {
         return auditFollower.receive(frames, true) == Definitions::SocketStatusType::RECEIVED;
