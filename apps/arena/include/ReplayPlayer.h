@@ -4,10 +4,11 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <fstream>
 #include <string>
-#include <vector>
 
 #include "../../../message/include/MessageJournal.h"
+#include "../../../message/include/MessageStreamReader.h"
 #include "../include/World.h"
 
 namespace netcom::ReplayPlayer {
@@ -38,7 +39,9 @@ class ReplayPlayer final
 public:
     /*
      * Player of a recorded match: it rebuilds the world from the seed and feeds it the recorded inputs (added in L103).
-     * The file is read with the streaming reader, so a match cut by a crash replays up to the torn record.
+     * The file goes to the streaming reader in chunks while the ticks run, so a match of any length takes little memory.
+     * A damaged record and a torn tail are skipped and counted, so a match cut by a crash replays up to the torn record.
+     * The joins and leaves of a tick are applied before its inputs, the ticks of lost records run without inputs.
      * A record of an unknown type or of an arena version that this build does not know ends the replay with false.
      * A checksum mismatch is counted and the replay goes on, the first mismatch names the tick where the builds parted.
      */
@@ -55,7 +58,7 @@ public:
 
 public:
     /*
-     * Read the records of a replay file and check its header, get false for a file without a valid header.
+     * Open a replay file and read its header, get false for a file that can not be read or has no valid header.
      */
     [[nodiscard]] bool load(const std::string &path);
 
@@ -86,16 +89,57 @@ public:
     [[nodiscard]] std::chrono::milliseconds getTickPeriod() const;
 
     /*
-     * Get whether every record is replayed.
+     * Get whether every record of the file is replayed.
      */
     [[nodiscard]] bool getEnded() const;
 
 private:
-    std::vector<MessageJournal::JournalRecord> journalRecords; // records of the file
-    size_t recordIndex;                                        // next record to replay
-    World::World world;                   // replayed world, rebuilt from the seed on the load
-    std::chrono::milliseconds tickPeriod; // tick period of the match
-    ReplayResult replayResult;            // result so far
+    /*
+     * Read the next intact record of the file ahead, get false when the file can not be read.
+     * The chunks of the file go to the streaming reader until a record is whole or the file has ended.
+     */
+    [[nodiscard]] bool readNextRecord();
+
+    /*
+     * Apply the record that was read ahead and read the one after it, get false for a refused record.
+     */
+    [[nodiscard]] bool applyNextRecord(bool &tickRun);
+
+    /*
+     * Read the header record, rebuild the world from its seed and take the room and the tick period, get false for a bad header.
+     */
+    [[nodiscard]] bool readHeader(const MessageJournal::JournalRecord &journalRecord);
+
+    /*
+     * Apply one record after the header, get false for a malformed record, an unknown type or a record behind the end.
+     * A join, a leave or inputs for a tick that the world has run already are refused too.
+     * Set the tick run flag when the record ran a tick.
+     */
+    [[nodiscard]] bool applyRecord(const MessageJournal::JournalRecord &journalRecord,
+                                   bool &tickRun);
+
+    /*
+     * Run ticks without inputs until the world reached the tick, the ticks of records that were lost.
+     * Get false when the gap is longer than the longest accepted gap.
+     */
+    [[nodiscard]] bool catchUp(uint64_t tick);
+
+    /*
+     * Count a recorded fact that the replay did not reach and keep the tick of the first one.
+     */
+    void addMismatch(uint64_t tick);
+
+private:
+    std::ifstream file;                                           // replay file, read in chunks
+    MessageStreamReader::MessageStreamReader messageStreamReader; // reader of the records of the file
+    MessageJournal::JournalRecord nextRecord; // record read ahead, the next one to replay
+    bool nextRecordHeld;                      // a record is read ahead
+    bool fileEnded;                           // file is read up to its end
+    World::World world;                       // replayed world, rebuilt from the seed on the load
+    std::chrono::milliseconds tickPeriod;     // tick period of the match
+    ReplayResult replayResult;                // result so far
+    bool loaded;                              // file is loaded with a valid header
+    bool failed;                              // replay met a record that it refuses
 };
 
 } // namespace netcom::ReplayPlayer
