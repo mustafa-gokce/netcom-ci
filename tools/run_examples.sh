@@ -9,6 +9,8 @@
 # Every example ends by itself in its default mode, a long-running one gets the arguments that examples/README.md lists
 # for the runner, so its output stays deterministic. The draft example is skipped with a line when it is not built.
 # Exit code 0 of an example is the expected result, 1 is not, 64 is a wrong command line.
+# Every example must also answer --help with its usage on the standard output and exit code 0, and an unknown option with
+# its usage on the standard error and exit code 64.
 # Every example runs before the exit code is set.
 #
 # usage: tools/run_examples.sh [build directory]
@@ -81,6 +83,28 @@ run_example() {
     timeout "${TIMEOUT_SECONDS}" "${program}" "${arguments[@]}" > "${log_file}" 2>&1
 }
 
+# check the usage contract of an example: --help prints the usage on the standard output and ends with 0,
+# an unknown option names its reason and prints the usage on the standard error and ends with 64
+check_usage() {
+    local program="$1"
+    local program_name="$2"
+    local help_status=0
+    local misuse_status=0
+    timeout "${TIMEOUT_SECONDS}" "${program}" --help > "${WORK_DIRECTORY}/help.out" 2> "${WORK_DIRECTORY}/help.err" || help_status=$?
+    timeout "${TIMEOUT_SECONDS}" "${program}" --unknown-option > "${WORK_DIRECTORY}/misuse.out" 2> "${WORK_DIRECTORY}/misuse.err" || misuse_status=$?
+    if [[ "${help_status}" != "0" || -s "${WORK_DIRECTORY}/help.err" ]] \
+       || [[ "$(head -n 1 "${WORK_DIRECTORY}/help.out")" != "usage: ${program_name} [options]"* ]]; then
+        echo "usage   ${program_name}: --help must print the usage on the standard output and end with 0 (exit code ${help_status})" >&2
+        return 1
+    fi
+    if [[ "${misuse_status}" != "64" || -s "${WORK_DIRECTORY}/misuse.out" ]] \
+       || ! grep -q "^usage: ${program_name} \[options\]" "${WORK_DIRECTORY}/misuse.err"; then
+        echo "usage   ${program_name}: an unknown option must print the usage on the standard error and end with 64 (exit code ${misuse_status})" >&2
+        return 1
+    fi
+    return 0
+}
+
 # run every example of the examples directory in the order of its number
 failed_examples=()
 skipped_examples=()
@@ -113,6 +137,10 @@ for source_file in "${SOURCE_DIRECTORY}"/examples/[0-9][0-9]_*.cpp; do
     if [[ "${exit_code}" != "0" ]]; then
         cat "${log_file}" >&2 2>/dev/null || true
         echo "failed   ${program_name} (exit code ${exit_code})" >&2
+        failed_examples+=("${program_name}")
+        continue
+    fi
+    if ! check_usage "${program}" "${program_name}"; then
         failed_examples+=("${program_name}")
         continue
     fi
