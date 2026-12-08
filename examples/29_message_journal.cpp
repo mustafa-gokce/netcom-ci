@@ -6,7 +6,6 @@
 #include <cstdio>
 #include <fstream>
 #include <string>
-#include <string_view>
 #include <vector>
 
 #include "../apps/common/include/CommandLine.h"
@@ -17,12 +16,15 @@
 #include "../message/include/MessageWriter.h"
 
 /*
- * Parse the command line, no argument for the demo, "write FILE COUNT" or "read FILE".
+ * Parse the arguments outside the options, none for the demo, "write FILE COUNT" or "read FILE".
  * The mode is empty for the demo, "write" or "read".
- * Get false when the command line is wrong.
+ * Get false with the reason when the arguments are wrong.
  */
-[[nodiscard]] bool parseCommandLine(
-    int argc, char *argv[], std::string &mode, std::string &path, uint32_t &recordCount);
+[[nodiscard]] bool parseArguments(const std::vector<std::string> &arguments,
+                                  std::string &mode,
+                                  std::string &path,
+                                  uint32_t &recordCount,
+                                  std::string &reason);
 
 /*
  * Get the record of a number as the journal writes it: sequence number + 1, the event type, a fixed wall time.
@@ -95,13 +97,12 @@ int main(int argc, char *argv[])
     }
 
     // command line must be empty, "write FILE COUNT" or "read FILE"
-    static constexpr int invalidCommandLineExitCode = 64;
     std::string mode;
     std::string path;
     uint32_t recordCount = 0;
-    if (!parseCommandLine(argc, argv, mode, path, recordCount)) {
-        Utils::printErrorLine(commandLine.getUsageText());
-        return invalidCommandLineExitCode;
+    std::string reason;
+    if (!parseArguments(commandLine.getArguments(), mode, path, recordCount, reason)) {
+        return commandLine.refuse(reason);
     }
 
     // write the records of the file
@@ -150,32 +151,44 @@ int main(int argc, char *argv[])
     return 0;
 }
 
-bool parseCommandLine(
-    const int argc, char *argv[], std::string &mode, std::string &path, uint32_t &recordCount)
+bool parseArguments(const std::vector<std::string> &arguments,
+                    std::string &mode,
+                    std::string &path,
+                    uint32_t &recordCount,
+                    std::string &reason)
 {
     using namespace netcom;
 
     // no argument runs the demo
-    if (argc == 1) {
+    if (arguments.empty()) {
         return true;
     }
 
     // "read FILE"
-    if (argc == 3 && std::string(argv[1]) == "read") {
+    static constexpr size_t readArgumentCount = 2;
+    static constexpr size_t writeArgumentCount = 3;
+    if (arguments.size() == readArgumentCount && arguments.front() == "read"
+        && !arguments.back().empty()) {
         mode = "read";
-        path = argv[2];
-        return !path.empty();
+        path = arguments.back();
+        return true;
     }
 
     // "write FILE COUNT" with a positive count
-    if (argc == 4 && std::string(argv[1]) == "write") {
-        mode = "write";
-        path = argv[2];
-        return !path.empty() && Utils::parseUint32(argv[3], recordCount) && recordCount > 0;
+    if (arguments.size() != writeArgumentCount || arguments.front() != "write"
+        || arguments.at(1).empty()) {
+        reason = "expected no argument, write FILE COUNT or read FILE";
+        return false;
+    }
+    if (!Utils::parseUint32(arguments.back(), recordCount) || recordCount == 0) {
+        reason = "the COUNT of write must be a positive number, got " + arguments.back();
+        return false;
     }
 
-    // everything else is wrong
-    return false;
+    // arguments parsed successfully
+    mode = "write";
+    path = arguments.at(1);
+    return true;
 }
 
 netcom::MessageJournal::JournalRecord getEventRecord(const uint64_t number)

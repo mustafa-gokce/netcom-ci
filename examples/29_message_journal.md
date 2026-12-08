@@ -24,7 +24,7 @@ To build only this example, run `cmake --build build --target netcom_example_29_
 
 ## Step 1: Read the command line
 
-Open `examples/29_message_journal.cpp`. Find `// command line must be empty, "write FILE COUNT" or "read FILE"`. `parseCommandLine()` accepts no argument (the demo), `write FILE COUNT` with a positive count and `read FILE`. Everything else prints the usage on the standard error and ends with the exit code 64.
+Open `examples/29_message_journal.cpp`. Find `// command line must be empty, "write FILE COUNT" or "read FILE"`. `parseArguments()` accepts no argument (the demo), `write FILE COUNT` with a positive count and `read FILE`. Everything else prints its reason and the usage on the standard error and ends with the exit code 64.
 
 ## Step 2: Read the writing
 
@@ -114,7 +114,7 @@ An unknown option or argument, such as `build/netcom_example_29_message_journal 
 
 1. Run `write build/demo.journal 3` on the file that is torn now. The journal continues at sequence 1000, and `read` finds 1002 records and still reports 24 skipped bytes, because the torn bytes stay in the file.
 2. Open `build/demo.journal` in a hex viewer (`xxd build/demo.journal | head`) and find the bytes `95 01 CF`: the array of five, the sequence 1 and the wall time. Change one byte of the first record with a hex editor and read the file again.
-3. Run `build/netcom_example_29_message_journal write` and `build/netcom_example_29_message_journal read`. Both print the usage and the exit code is `64`.
+3. Run `build/netcom_example_29_message_journal write` and `build/netcom_example_29_message_journal read`. Both print the reason `expected no argument, write FILE COUNT or read FILE` and the usage, and the exit code is `64`.
 4. In `runDemo()`, change `tornSize` from 7 to 1 and to 26. The demo stays green, only the byte counts change: the reader skips any number of torn bytes. Change it to 27, the size of the whole sixth record. Now the sixth record is complete, the journal continues at 7, and the demo ends with the exit code `1`.
 
 ## Where this is used
