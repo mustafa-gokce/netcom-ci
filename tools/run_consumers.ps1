@@ -31,6 +31,9 @@ $BUILD_DIRECTORY = if ($env:BUILD_DIRECTORY) { $env:BUILD_DIRECTORY } else {
 $BUILD_TYPE = if ($env:BUILD_TYPE) { $env:BUILD_TYPE } else { 'Debug' }
 $GENERATOR = if ($env:CMAKE_GENERATOR) { $env:CMAKE_GENERATOR } else { 'Ninja' }
 $TIMEOUT_SECONDS = if ($env:TIMEOUT_SECONDS) { [int]$env:TIMEOUT_SECONDS } else { 60 }
+$JOBS = if ($env:JOBS) { [int]$env:JOBS } elseif ($env:CMAKE_BUILD_PARALLEL_LEVEL) {
+    [int]$env:CMAKE_BUILD_PARALLEL_LEVEL
+} else { [Environment]::ProcessorCount }
 $EXECUTABLE_SUFFIX = if ($IsWindows) { '.exe' } else { '' }
 $STANDARD_PROBE_PROJECT = 'consume_without_cxx_standard'
 $INSTALLED_PROBE_PROJECT = 'consume_installed_probe'
@@ -42,6 +45,7 @@ function print_usage {
     Write-Output "  BUILD_TYPE sets the build type (default $BUILD_TYPE), CMAKE_GENERATOR the generator (default"
     Write-Output "  $GENERATOR), TIMEOUT_SECONDS stops a program after that time (default $TIMEOUT_SECONDS), CC and CXX"
     Write-Output '  select the compilers'
+    Write-Output "  JOBS sets the build jobs (default $JOBS`: CMAKE_BUILD_PARALLEL_LEVEL, else the processor count)"
 }
 
 # parse the arguments
@@ -79,7 +83,7 @@ function build_project([string] $project, [string] $projectDirectory, [string[]]
     invoke_checked 'cmake' (@('-S', $projectDirectory, '-B', $projectBuildDirectory, '-G', $GENERATOR,
                               "-DCMAKE_BUILD_TYPE=$BUILD_TYPE", '-DCMAKE_EXPORT_COMPILE_COMMANDS=ON') + $options)
     $logFile = Join-Path $BUILD_DIRECTORY "$project.build.log"
-    cmake --build $projectBuildDirectory --parallel 2>&1 | Tee-Object -FilePath $logFile
+    cmake --build $projectBuildDirectory --parallel $JOBS 2>&1 | Tee-Object -FilePath $logFile
     if ($LASTEXITCODE -ne 0) {
         throw "the build of $project exited with $LASTEXITCODE"
     }
@@ -91,7 +95,7 @@ function install_netcom {
     $netcomBuildDirectory = Join-Path $BUILD_DIRECTORY 'netcom'
     invoke_checked 'cmake' @('-S', $SOURCE_DIRECTORY, '-B', $netcomBuildDirectory, '-G', $GENERATOR,
                              "-DCMAKE_BUILD_TYPE=$BUILD_TYPE", '-DNETCOM_BUILD_BINARIES=OFF', '-DNETCOM_BUILD_TESTS=OFF')
-    invoke_checked 'cmake' @('--build', $netcomBuildDirectory, '--parallel')
+    invoke_checked 'cmake' @('--build', $netcomBuildDirectory, '--parallel', "$JOBS")
     invoke_checked 'cmake' @('--install', $netcomBuildDirectory, '--prefix', $INSTALL_DIRECTORY)
 }
 
