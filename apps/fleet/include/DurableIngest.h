@@ -36,6 +36,14 @@ struct DurableStatistics
     uint64_t malformedCount = 0; // messages that are not a device frame and an envelope
 };
 
+/*
+ * Get the options of a socket of the durable path from the options of its program.
+ * The durable path blocks instead of dropping, so its connections must outlive a reader that stalls.
+ * ZMTP heartbeats would drop such a connection with the batches in its buffers, so TCP keepalive finds a lost host.
+ */
+[[nodiscard]] SocketOptions::SocketOptions getDurableSocketOptions(
+    const SocketOptions::SocketOptions &socketOptions);
+
 class DurableIngest final : public GenericWorker::GenericWorker
 {
 public:
@@ -124,6 +132,27 @@ protected:
     void maintain(std::chrono::milliseconds currentTime) final;
 
 private:
+    /*
+     * Receive the waiting batches of the devices and send each one on, until no recorder takes one.
+     */
+    void receiveBatches();
+
+    /*
+     * Send the waiting batch to a recorder, get whether one took it.
+     */
+    [[nodiscard]] bool sendPendingBatch();
+
+    /*
+     * Check that a message is a device frame and an envelope that the ACL of its User-Id allows, count a refusal.
+     */
+    [[nodiscard]] bool checkBatch(const std::vector<zmq::message_t> &frames);
+
+    /*
+     * Copy the counters of the thread into the counters that the getter reads, under one lock.
+     */
+    void publishStatistics();
+
+private:
     const std::string inputEndpoint;                        // endpoint of the PULL
     const std::string outputEndpoint;                       // endpoint of the PUSH
     const SocketOptions::SocketOptions inputSocketOptions;  // options of the PULL
@@ -135,6 +164,8 @@ private:
     std::atomic<bool> stopRequested;                        // stop flag of the loop
     std::shared_ptr<const TopicAccessTable::TopicAccessTable>
         topicAccessTable; // table of the ACL in the thread of the ingest, null for none
+    DurableStatistics threadStatistics; // counters of the thread of the ingest
+    bool threadStatisticsChanged;       // counters changed since they were published
     mutable std::mutex statisticsMutex; // lock of the counters, the endpoints and the next table
     std::shared_ptr<const TopicAccessTable::TopicAccessTable>
         nextTopicAccessTable;            // table handed over by another thread
