@@ -121,6 +121,9 @@ if [[ -z "${PROCESS_GIVEN}" && "${default_process_count}" -gt "${PROCESS_COUNT}"
 fi
 readonly SIZE BOT_COUNT ROOM_COUNT SECONDS_OF_RUN BUDGET_MSEC SEED PROCESS_COUNT RELAY_PROFILE
 
+# the programs run inside the work directory, so a build directory that exists is named by its absolute path
+BUILD_DIRECTORY="$(cd "${BUILD_DIRECTORY}" 2>/dev/null && pwd || echo "${BUILD_DIRECTORY}")"
+readonly BUILD_DIRECTORY
 readonly LOBBY="${BUILD_DIRECTORY}/netcom_arena_lobby"
 readonly ROOM="${BUILD_DIRECTORY}/netcom_arena_room"
 readonly BOTS="${BUILD_DIRECTORY}/netcom_arena_bots"
@@ -140,7 +143,6 @@ if [[ $(( (BOT_COUNT + PROCESS_COUNT - 1) / PROCESS_COUNT )) -gt "${BOTS_PER_PRO
     echo "at most ${BOTS_PER_PROCESS_LIMIT} bots fit into one process, raise --processes" >&2
     exit 64
 fi
-BUILD_DIRECTORY="$(cd "${BUILD_DIRECTORY}" && pwd)"
 WORK_DIRECTORY="$(mktemp -d)"
 readonly WORK_DIRECTORY
 
