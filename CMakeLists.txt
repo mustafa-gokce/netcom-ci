@@ -148,8 +148,19 @@ set(WITH_PERF_TOOL OFF)
 set(ENABLE_CPACK OFF)
 set(ENABLE_PRECOMPILED OFF)
 
+# let the feature checks of libzmq, which run as strict C11, see the Linux socket options of the system headers
+if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set(NETCOM_REQUIRED_DEFINITIONS ${CMAKE_REQUIRED_DEFINITIONS})
+    list(APPEND CMAKE_REQUIRED_DEFINITIONS -D_GNU_SOURCE)
+endif()
+
 # include libzmq
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/dep/libzmq)
+
+# restore the definitions of the feature checks that follow
+if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set(CMAKE_REQUIRED_DEFINITIONS ${NETCOM_REQUIRED_DEFINITIONS})
+endif()
 
 # check the CURVE security of libzmq
 get_directory_property(LIBZMQ_HAVE_CURVE DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/dep/libzmq DEFINITION ZMQ_HAVE_CURVE)
