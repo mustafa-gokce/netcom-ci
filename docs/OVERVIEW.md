@@ -293,7 +293,7 @@ connects to in the column "Connects to".
 | netcom_jobq_monitor | none | none | 5522, or with `--tap` the capture endpoint that `--tap` of the broker names | none |
 | netcom_fleet_devices | 5560 live `PUB`, 5641 command `ROUTER` | 5640 | 5561, 5563, 5559, 5566 and 5562 | none, a second process takes `--first-site`, `--bind ""`, `--command ""` and `--control ""` |
 | netcom_fleet_proxy | 5561 ingest `XSUB`, 5562 public `XPUB`, 5567 alerter `XPUB`, 5563 durable `PULL`, 5568 durable `PUSH`, 5557 capture, 5900 legacy gateway with `--legacy` | 5591 | the ingest `XSUB` of a central proxy with `--upstream` | `--node N` (1 to 3) adds 100 x N to every port, so node 1 is 5661, 5662, 5667, 5663, 5668, 5657, 6000 and 5691 |
-| netcom_fleet_cache | 5564 last values `XPUB` (lvc), 5565 snapshot `ROUTER`, 5569 updates `PUB` and 5559 presence `PULL` (registry) | 5642 | 5562 (lvc), 5565 and 5569 (mirror) | none, the mirror takes `--control ""` beside the registry |
+| netcom_fleet_cache | 5564 last values `XPUB` (lvc), 5565 snapshot `ROUTER`, 5569 updates `XPUB` and 5559 presence `PULL` (registry) | 5642 | 5562 (lvc), 5565 and 5569 (mirror) | none, the mirror takes `--control ""` beside the registry |
 | netcom_fleet_recorder | none | 5643 | 5568 | none |
 | netcom_fleet_dashboard | none | none | 5564, 5565 and 5569 | none |
 | netcom_fleet_alerter | none | 5644 | 5567 | none |
