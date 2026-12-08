@@ -130,6 +130,34 @@ public:
     }
 
     /*
+     * Send a join request on a connection whose handshake fails.
+     * A DEALER drops its pipe when the handshake fails, so a request after that finds no pipe and would block.
+     */
+    void sendRefusedJoin(const std::string &name)
+    {
+        // the envelope of the join request
+        const ArenaMessages::JoinRequest joinRequest(ArenaDefinitions::ARENA_PROTOCOL_VERSION,
+                                                     0,
+                                                     name,
+                                                     std::vector<uint8_t>());
+        REQUIRE(joinRequest.getValid());
+        const Envelope::Envelope envelope(ArenaDefinitions::fromArenaMessageType(
+                                              ArenaDefinitions::ArenaMessageType::JOIN_REQUEST),
+                                          this->nextRequestId,
+                                          1700000000000ms,
+                                          joinRequest.getBytes());
+        ++this->nextRequestId;
+        REQUIRE(envelope.getValid());
+
+        // send without blocking, the request waits for the handshake or finds the pipe gone
+        std::vector<zmq::message_t> frames;
+        frames.emplace_back(envelope.getBytes().data(), envelope.getBytes().size());
+        const Definitions::SocketStatusType socketStatus = this->socket.send(frames, true);
+        REQUIRE((socketStatus == Definitions::SocketStatusType::SENT
+                 || socketStatus == Definitions::SocketStatusType::WOULD_BLOCK));
+    }
+
+    /*
      * Send an input and get its request id.
      */
     uint64_t sendInput(const uint64_t sequence, const uint64_t tick, const uint8_t inputFlags)
@@ -1573,10 +1601,8 @@ TEST_CASE_METHOD(TestRoomServer,
     MockPlayer plain(context, 3);
     REQUIRE(impostor.open(roomServer->getCommandEndpoint(), otherKeyPair.publicKey));
     REQUIRE(plain.open(roomServer->getCommandEndpoint()));
-    [[maybe_unused]] const uint64_t impostorRequestId
-        = impostor.sendJoin(ArenaDefinitions::ARENA_PROTOCOL_VERSION, 0, "eve");
-    [[maybe_unused]] const uint64_t plainRequestId
-        = plain.sendJoin(ArenaDefinitions::ARENA_PROTOCOL_VERSION, 0, "bob");
+    impostor.sendRefusedJoin("eve");
+    plain.sendRefusedJoin("bob");
 
     // the player that pins the key of the node joins
     MockPlayer player(context, 1);
