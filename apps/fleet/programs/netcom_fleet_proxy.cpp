@@ -133,6 +133,12 @@ void setGatewayStatistics(netcom::ProgramRunner::ProgramRunner &programRunner,
                           const netcom::LegacyGateway::LegacyGateway &legacyGateway);
 
 /*
+ * Set the counters of the ZAP handler that STATISTICS reports.
+ */
+void setZapStatistics(netcom::ProgramRunner::ProgramRunner &programRunner,
+                      const netcom::ZapHandler::ZapHandler &zapHandler);
+
+/*
  * Read the allow-list again and hand a changed configuration to the ZAP handler and the ACLs of the workers.
  */
 void reloadAllowList(netcom::FleetSecurity::FleetSecurity &fleetSecurity,
@@ -413,6 +419,9 @@ int run(const netcom::CommandLine::CommandLine &commandLine)
         }
         if (legacyGateway != nullptr) {
             setGatewayStatistics(programRunner, *legacyGateway);
+        }
+        if (zapHandler != nullptr) {
+            setZapStatistics(programRunner, *zapHandler);
         }
 
         // read the allow-list again after its period
@@ -772,6 +781,15 @@ void setGatewayStatistics(netcom::ProgramRunner::ProgramRunner &programRunner,
     programRunner.setStatistic("legacy_impostors", gatewayStatistics.impostorCount);
     programRunner.setStatistic("legacy_idle", gatewayStatistics.idleCount);
     programRunner.setStatistic("legacy_invalid", gatewayStatistics.invalidCount);
+}
+
+void setZapStatistics(netcom::ProgramRunner::ProgramRunner &programRunner,
+                      const netcom::ZapHandler::ZapHandler &zapHandler)
+{
+    // counters of the ZAP handler, a denial is a key outside the allow-list or the wrong class of a key
+    programRunner.setStatistic("zap_allowed", zapHandler.getAllowedCount());
+    programRunner.setStatistic("zap_denied", zapHandler.getDeniedCount());
+    programRunner.setStatistic("zap_malformed", zapHandler.getMalformedCount());
 }
 
 void reloadAllowList(netcom::FleetSecurity::FleetSecurity &fleetSecurity,
