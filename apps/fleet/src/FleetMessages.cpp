@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <locale>
 #include <map>
 #include <sstream>
 
@@ -20,7 +21,7 @@ namespace {
 /*
  * Get the result of writing the fields of a message and keep the written bytes when it succeeded.
  */
-Definitions::MessageStatusType getBuiltMessageStatusType(
+[[nodiscard]] Definitions::MessageStatusType getBuiltMessageStatusType(
     const MessageWriter::MessageWriter &messageWriter, std::vector<uint8_t> &bytes)
 {
     // fields must be within the limits
@@ -39,11 +40,12 @@ Definitions::MessageStatusType getBuiltMessageStatusType(
 /*
  * Get the result of decoding the bytes of a message as an array of at least the field count.
  */
-Definitions::MessageStatusType getOpenedMessageStatusType(const uint8_t *data,
-                                                          const size_t size,
-                                                          const size_t fieldCount,
-                                                          std::vector<msgpack::object> &elements,
-                                                          MessageReader::MessageReader &messageReader)
+[[nodiscard]] Definitions::MessageStatusType getOpenedMessageStatusType(
+    const uint8_t *data,
+    const size_t size,
+    const size_t fieldCount,
+    std::vector<msgpack::object> &elements,
+    MessageReader::MessageReader &messageReader)
 {
     // bytes must be a message
     const Definitions::MessageStatusType openedMessageStatusType = messageReader.open(data, size);
@@ -63,7 +65,7 @@ Definitions::MessageStatusType getOpenedMessageStatusType(const uint8_t *data,
 /*
  * Get whether a text fits its maximum size in bytes.
  */
-bool getTextFits(const std::string_view text, const size_t maximumSize)
+[[nodiscard]] bool getTextFits(const std::string_view text, const size_t maximumSize)
 {
     // compare the size
     return text.size() <= maximumSize;
@@ -72,10 +74,10 @@ bool getTextFits(const std::string_view text, const size_t maximumSize)
 /*
  * Get the scaled integer of a value for an integer number type, false when it does not fit the type.
  */
-bool getScaledValue(const double value,
-                    const double scale,
-                    const FleetDefinitions::NumberType numberType,
-                    int64_t &scaledValue)
+[[nodiscard]] bool getScaledValue(const double value,
+                                  const double scale,
+                                  const FleetDefinitions::NumberType numberType,
+                                  int64_t &scaledValue)
 {
     // value must be finite
     const double scaled = std::round(value * scale);
@@ -102,7 +104,7 @@ bool getScaledValue(const double value,
 /*
  * Get whether a number type is one of the integer types.
  */
-bool getIntegerNumberType(const FleetDefinitions::NumberType numberType)
+[[nodiscard]] bool getIntegerNumberType(const FleetDefinitions::NumberType numberType)
 {
     // compare with the integer types
     return numberType == FleetDefinitions::NumberType::INT16
@@ -112,7 +114,7 @@ bool getIntegerNumberType(const FleetDefinitions::NumberType numberType)
 /*
  * Get the scale of a sensor kind, one for a kind without one.
  */
-double getScale(const FleetDefinitions::SensorKindType sensorKindType)
+[[nodiscard]] double getScale(const FleetDefinitions::SensorKindType sensorKindType)
 {
     // an unknown kind has the scale one
     const double scale = FleetDefinitions::getSensorProperties(sensorKindType).scale;
@@ -122,7 +124,8 @@ double getScale(const FleetDefinitions::SensorKindType sensorKindType)
 /*
  * Write the four fields of a sample as an array, false when its value does not fit its encoding.
  */
-bool writeSampleValue(MessageWriter::MessageWriter &messageWriter, const SampleValue &sampleValue)
+[[nodiscard]] bool writeSampleValue(MessageWriter::MessageWriter &messageWriter,
+                                    const SampleValue &sampleValue)
 {
     // sensor kind must be known
     const FleetDefinitions::SensorProperties sensorProperties
@@ -158,7 +161,7 @@ bool writeSampleValue(MessageWriter::MessageWriter &messageWriter, const SampleV
 /*
  * Read the four fields of a sample, an unknown sensor kind is read with the scale one.
  */
-bool readSampleValue(const msgpack::object &object, SampleValue &sampleValue)
+[[nodiscard]] bool readSampleValue(const msgpack::object &object, SampleValue &sampleValue)
 {
     // read the fields in wire order
     std::vector<msgpack::object> elements;
@@ -205,7 +208,7 @@ void writeRegistryEntry(MessageWriter::MessageWriter &messageWriter,
 /*
  * Get whether the texts of a registry entry fit their limits.
  */
-bool getRegistryEntryFits(const RegistryEntry &registryEntry)
+[[nodiscard]] bool getRegistryEntryFits(const RegistryEntry &registryEntry)
 {
     // compare the sizes
     return getTextFits(registryEntry.deviceName, FleetDefinitions::MAXIMUM_DEVICE_NAME_SIZE)
@@ -215,7 +218,7 @@ bool getRegistryEntryFits(const RegistryEntry &registryEntry)
 /*
  * Read the seven fields of a registry entry, false for a field of the wrong type or an unknown presence state.
  */
-bool readRegistryEntry(const msgpack::object &object, RegistryEntry &registryEntry)
+[[nodiscard]] bool readRegistryEntry(const msgpack::object &object, RegistryEntry &registryEntry)
 {
     // read the fields in wire order
     std::vector<msgpack::object> elements;
@@ -261,7 +264,7 @@ void appendLittleEndian(std::vector<uint8_t> &buffer, const uint64_t value, cons
 /*
  * Read a little-endian value of a number of bytes.
  */
-uint64_t readLittleEndian(const uint8_t *data, const size_t byteCount)
+[[nodiscard]] uint64_t readLittleEndian(const uint8_t *data, const size_t byteCount)
 {
     // lowest byte first
     uint64_t value = 0;
@@ -276,10 +279,10 @@ uint64_t readLittleEndian(const uint8_t *data, const size_t byteCount)
 /*
  * Append one value to a column of a number type, false when it does not fit the type.
  */
-bool appendColumnValue(std::vector<uint8_t> &values,
-                       const double value,
-                       const double scale,
-                       const FleetDefinitions::NumberType numberType)
+[[nodiscard]] bool appendColumnValue(std::vector<uint8_t> &values,
+                                     const double value,
+                                     const double scale,
+                                     const FleetDefinitions::NumberType numberType)
 {
     // floats keep their IEEE 754 bits
     if (numberType == FleetDefinitions::NumberType::FLOAT32) {
@@ -316,10 +319,10 @@ bool appendColumnValue(std::vector<uint8_t> &values,
 /*
  * Read one value of a column of a number type, false for a float that is not finite.
  */
-bool readColumnValue(const uint8_t *data,
-                     const double scale,
-                     const FleetDefinitions::NumberType numberType,
-                     double &value)
+[[nodiscard]] bool readColumnValue(const uint8_t *data,
+                                   const double scale,
+                                   const FleetDefinitions::NumberType numberType,
+                                   double &value)
 {
     // floats from their IEEE 754 bits
     if (numberType == FleetDefinitions::NumberType::FLOAT32) {
@@ -353,10 +356,10 @@ bool readColumnValue(const uint8_t *data,
 /*
  * Write one column of the samples of one sensor kind, false when a sample does not fit the layout.
  */
-bool writeColumn(MessageWriter::MessageWriter &messageWriter,
-                 const uint8_t sensorKindTypeAsInteger,
-                 const std::vector<SampleValue> &sampleValues,
-                 const FleetDefinitions::NumberType numberType)
+[[nodiscard]] bool writeColumn(MessageWriter::MessageWriter &messageWriter,
+                               const uint8_t sensorKindTypeAsInteger,
+                               const std::vector<SampleValue> &sampleValues,
+                               const FleetDefinitions::NumberType numberType)
 {
     // number type of the column and the time of its first sample
     const FleetDefinitions::SensorKindType sensorKindType = FleetDefinitions::toSensorKindType(
@@ -417,9 +420,9 @@ bool writeColumn(MessageWriter::MessageWriter &messageWriter,
 /*
  * Write the columns of the samples of a batch, false when a sample does not fit the layout.
  */
-bool writeColumns(MessageWriter::MessageWriter &messageWriter,
-                  const std::vector<SampleValue> &sampleValues,
-                  const FleetDefinitions::NumberType numberType)
+[[nodiscard]] bool writeColumns(MessageWriter::MessageWriter &messageWriter,
+                                const std::vector<SampleValue> &sampleValues,
+                                const FleetDefinitions::NumberType numberType)
 {
     // every sample must have a known sensor kind
     const bool known
@@ -457,9 +460,9 @@ bool writeColumns(MessageWriter::MessageWriter &messageWriter,
  * Read one column of a batch into the samples, false for a malformed column.
  * A column of an unknown sensor kind or number type is skipped and counted.
  */
-bool readColumn(const msgpack::object &object,
-                std::vector<SampleValue> &sampleValues,
-                size_t &skippedCount)
+[[nodiscard]] bool readColumn(const msgpack::object &object,
+                              std::vector<SampleValue> &sampleValues,
+                              size_t &skippedCount)
 {
     // read the fields in wire order
     std::vector<msgpack::object> elements;
@@ -523,7 +526,9 @@ bool readColumn(const msgpack::object &object,
 /*
  * Get the number of chunks of an image, false when the sizes are not those of a rollout.
  */
-bool getImageChunkCount(const uint64_t imageSize, const uint64_t chunkSize, uint32_t &chunkCount)
+[[nodiscard]] bool getImageChunkCount(const uint64_t imageSize,
+                                      const uint64_t chunkSize,
+                                      uint32_t &chunkCount)
 {
     // sizes must lie inside the limits of a rollout
     if (imageSize == 0 || imageSize > FleetSettings::MAXIMUM_IMAGE_SIZE || chunkSize == 0
@@ -541,14 +546,36 @@ bool getImageChunkCount(const uint64_t imageSize, const uint64_t chunkSize, uint
 }
 
 /*
- * Write the text of a value for JSON with up to six significant digits.
+ * Write the text of a value for JSON in its shortest form that reads back as the same double.
+ * The classic locale keeps the decimal point a dot whatever the locale of the process is.
  */
-std::string getJsonNumber(const double value)
+[[nodiscard]] std::string getJsonNumber(const double value)
 {
-    // shortest form of six significant digits
-    std::ostringstream stream;
-    stream << value;
-    return stream.str();
+    // a value that JSON can not hold is null
+    if (!std::isfinite(value)) {
+        return "null";
+    }
+
+    // try more significant digits until the text reads back as the value
+    static constexpr int maximumPrecision = std::numeric_limits<double>::max_digits10;
+    std::string text;
+    for (int precision = 1; precision <= maximumPrecision; ++precision) {
+        std::ostringstream stream;
+        stream.imbue(std::locale::classic());
+        stream.precision(precision);
+        stream << value;
+        text = stream.str();
+        std::istringstream readStream(text);
+        readStream.imbue(std::locale::classic());
+        double readValue = 0.0;
+        readStream >> readValue;
+        if (!readStream.fail() && std::memcmp(&readValue, &value, sizeof(value)) == 0) {
+            break;
+        }
+    }
+
+    // expose the text
+    return text;
 }
 
 } // namespace
@@ -1941,7 +1968,7 @@ size_t getRowBatchMapSize(const std::string_view deviceName,
 {
     // write the batch with a field name before every value
     MessageWriter::MessageWriter messageWriter;
-    messageWriter.writeMap(3);
+    messageWriter.writeMap(static_cast<uint32_t>(FleetDefinitions::ROW_BATCH_FIELD_COUNT));
     messageWriter.writeString("device");
     messageWriter.writeString(deviceName);
     messageWriter.writeString("sequence");
@@ -1952,14 +1979,28 @@ size_t getRowBatchMapSize(const std::string_view deviceName,
                   sampleValues.cend(),
                   [&messageWriter](const SampleValue &sampleValue) {
                       // write one row as a map
-                      messageWriter.writeMap(4);
+                      messageWriter.writeMap(
+                          static_cast<uint32_t>(FleetDefinitions::SAMPLE_FIELD_COUNT));
                       messageWriter.writeString("kind");
                       messageWriter.writeUint(
                           FleetDefinitions::fromSensorKindType(sampleValue.sensorKindType));
                       messageWriter.writeString("time");
                       messageWriter.writeTimestamp(sampleValue.sampleTime);
+
+                      // value in the encoding of the row form, so only the field names differ
+                      const FleetDefinitions::SensorProperties sensorProperties
+                          = FleetDefinitions::getSensorProperties(sampleValue.sensorKindType);
+                      int64_t scaledValue = 0;
                       messageWriter.writeString("value");
-                      messageWriter.writeDouble(sampleValue.value);
+                      if (getIntegerNumberType(sensorProperties.numberType)
+                          && getScaledValue(sampleValue.value,
+                                            sensorProperties.scale,
+                                            sensorProperties.numberType,
+                                            scaledValue)) {
+                          messageWriter.writeInt(scaledValue);
+                      } else {
+                          messageWriter.writeDouble(sampleValue.value);
+                      }
                       messageWriter.writeString("quality");
                       messageWriter.writeUint(sampleValue.qualityFlags);
                   });
