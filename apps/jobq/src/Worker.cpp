@@ -170,7 +170,7 @@ bool Worker::open(Reactor::Reactor &reactor)
         return false;
     }
 
-    // name must fit the routing id of the broker
+    // name must fit a peer name of the broker
     const std::string &workerName = this->workerConfiguration.workerName;
     if (workerName.empty() || workerName.size() > JobqSettings::MAXIMUM_PEER_NAME_SIZE) {
         // warn the user
@@ -1085,13 +1085,9 @@ void Worker::stopWorker(const std::chrono::milliseconds currentTime,
 
 bool Worker::connectSocket()
 {
-    // the routing id of the socket is the name of the worker, set before the connect
-    SocketOptions::SocketOptions socketOptions = this->workerConfiguration.socketOptions;
-    socketOptions.routingId = std::vector<uint8_t>(this->workerConfiguration.workerName.cbegin(),
-                                                   this->workerConfiguration.workerName.cend());
-
-    // open closes the old socket first
-    const Definitions::SocketStatusType openStatusType = this->socket.open(socketOptions);
+    // libzmq gives the routing id, the READY names the worker, open closes the old socket first
+    const Definitions::SocketStatusType openStatusType = this->socket.open(
+        this->workerConfiguration.socketOptions);
     if (openStatusType != Definitions::SocketStatusType::OPENED) {
         // warn the user
         const std::string warningMessage = "Worker " + this->workerConfiguration.workerName

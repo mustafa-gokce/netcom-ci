@@ -51,7 +51,7 @@ ServiceType toServiceType(std::string_view serviceType);
  */
 struct WorkerConfiguration
 {
-    std::string workerName;                         // name of the worker, also its routing id
+    std::string workerName;                         // name of the worker in its READY
     ServiceType serviceType = ServiceType::UNKNOWN; // service of the worker
     std::vector<std::string> brokerEndpoints; // worker endpoints of the brokers, tried in their order
     uint32_t credit = 1;                      // jobs that the worker runs at once
