@@ -10,6 +10,7 @@
 #include <zmq.h>
 #include <zmq.hpp>
 
+#include "../apps/common/include/CommandLine.h"
 #include "../core/include/Clock.h"
 #include "../core/include/Definitions.h"
 #include "../core/include/Endpoint.h"
@@ -20,11 +21,6 @@
 #include "../transport/include/Poller.h"
 #include "../transport/include/Socket.h"
 #include "../transport/include/SocketOptions.h"
-
-/*
- * Print the usage text.
- */
-void printUsage(std::string_view programName);
 
 /*
  * Parse the command line, warn the user and get false on any error.
@@ -143,6 +139,21 @@ int main(int argc, char *argv[])
 {
     using namespace netcom;
 
+    // the command line answers --help and a wrong command line by itself
+    CommandLine::CommandLine commandLine("netcom_example_16_heartbeats", "");
+    commandLine.setArguments("[server | client ENDPOINT]", 0, 2);
+    commandLine.addTextOption("--port", "PORT", "port of the server", "");
+    commandLine.addTextOption("--seconds",
+                              "SECONDS",
+                              "run time of the server or the client, 10 by default",
+                              "");
+    commandLine.addNote(
+        "Without arguments the example runs three experiments on the loopback interface.");
+    int commandLineExitCode = 0;
+    if (!commandLine.parse(argc, argv, commandLineExitCode)) {
+        return commandLineExitCode;
+    }
+
     // settings of the example
     static constexpr int invalidCommandLineExitCode = 64;
     static constexpr uint32_t defaultSeconds = 10;
@@ -153,7 +164,7 @@ int main(int argc, char *argv[])
     uint16_t port = 0;
     uint32_t seconds = defaultSeconds;
     if (!parseCommandLine(argc, argv, mode, endpoint, port, seconds)) {
-        printUsage(argv[0]);
+        Utils::printErrorLine(commandLine.getUsageText());
         return invalidCommandLineExitCode;
     }
 
@@ -194,21 +205,6 @@ int main(int argc, char *argv[])
 
     // example finished successfully
     return 0;
-}
-
-void printUsage(const std::string_view programName)
-{
-    using namespace netcom;
-
-    // print the usage text
-    const std::string usage
-        = std::string("Usage: ") + std::string(programName)
-          + " [server [--port <port>] [--seconds <count>]]\n" + "       " + std::string(programName)
-          + " [client <endpoint> [--seconds <count>]]\n"
-          + "Without arguments the example runs three experiments on the loopback interface.\n"
-          + "The server and the client run for 10 seconds by default, a hostile relay can sit "
-            "between them.";
-    Utils::printLine(usage);
 }
 
 bool parseCommandLine(const int argc,

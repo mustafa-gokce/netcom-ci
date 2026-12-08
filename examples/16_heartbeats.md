@@ -83,6 +83,20 @@ Find `runClient`. The monitor is the C function `zmq_socket_monitor`: libzmq bin
 
 Now put the hostile relay between them. Start `python3 tools/hostile_relay.py --target 127.0.0.1:5600 --listen 127.0.0.1:5601 --profile blackhole --after 5 --until 12` and point the client at port 5601. After 5 seconds the relay swallows every byte and closes nothing. About 400 ms later, the heartbeat period plus the timeout, the client prints `DISCONNECTED` and reconnects at once. The TCP connection to the relay opens (`CONNECTED`), but no handshake can finish inside the hole, so the handshake timeout ends each try with `HANDSHAKE_FAILED_NO_DETAIL` and the client tries again. When the hole ends at second 12 the next try prints `HANDSHAKE_SUCCEEDED`, and the replies continue, also those of the messages that the DEALER queued during the hole. Add `--bytes relay.bytes` to the relay and run `python3 tools/zmtp_dissect.py relay.bytes | grep -E "PING|PONG"` to see the commands on the wire.
 
+## Step 8: Ask for the usage
+
+Run `build/netcom_example_16_heartbeats --help`. It prints the usage on the standard output and ends with the exit code `0`:
+
+```
+usage: netcom_example_16_heartbeats [options] [server | client ENDPOINT]
+  --help             print this usage text and exit
+  --port PORT        port of the server
+  --seconds SECONDS  run time of the server or the client, 10 by default
+  Without arguments the example runs three experiments on the loopback interface.
+```
+
+An unknown option or argument, such as `build/netcom_example_16_heartbeats --unknown-option`, prints its reason and the same usage on the standard error and ends with the exit code `64`.
+
 ## Try it yourself
 
 1. Change `heartbeatTimeout = 300ms` to `heartbeatTimeout = 1000ms` in `getHeartbeatOptions`. Experiment 2 now needs about 1.1 seconds to find the dead peer, and its line says `its heartbeat timeout is 1000 ms`, because the program prints the option. The check at its end follows the option too: the drop must come at least the timeout, less a margin of 50 ms, after the PING.
