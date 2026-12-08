@@ -76,11 +76,18 @@ readonly WORK_DIRECTORY
 readonly DATABASE="${WORK_DIRECTORY}/ledger.db"
 readonly STORE="${WORK_DIRECTORY}/audit.journal"
 
-# stop the programs that are still running and remove the work directory on exit
+# stop the programs that are still running and remove the work directory on exit, the relays by their process id
+# files because they start in the subshell of a command substitution and are no jobs of this shell
 clean_up() {
     local job
     for job in $(jobs -p); do
         kill -KILL "${job}" 2>/dev/null || true
+    done
+    local pid_file
+    for pid_file in "${WORK_DIRECTORY}"/*.pid; do
+        if [[ -f "${pid_file}" ]]; then
+            kill -KILL "$(cat "${pid_file}")" 2>/dev/null || true
+        fi
     done
     rm -rf "${WORK_DIRECTORY}"
 }
@@ -155,6 +162,7 @@ start_relay() {
     local target="$2"
     python3 -u "${RELAY}" --target "${target#tcp://}" --listen 127.0.0.1:0 --profile "${RELAY_PROFILE}" --seed "${SEED}" \
         --until "${FAULT_SECONDS}" --log "${WORK_DIRECTORY}/${name}.log" > "${WORK_DIRECTORY}/${name}.txt" 2> "${WORK_DIRECTORY}/${name}.err" &
+    echo "$!" > "${WORK_DIRECTORY}/${name}.pid"
     local relay_line
     if relay_line="$(wait_for_line "${WORK_DIRECTORY}/${name}.txt" '^Started HostileRelay on tcp://127\.0\.0\.1:[0-9]+$')"; then
         echo "${relay_line}" | get_endpoint
