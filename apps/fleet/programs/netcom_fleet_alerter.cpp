@@ -1,12 +1,25 @@
+#include <algorithm>
 #include <cstdint>
+#include <fstream>
+#include <iterator>
+#include <sstream>
 #include <string>
+#include <vector>
 
+#include "../../../core/include/Definitions.h"
 #include "../../../core/include/HostClock.h"
+#include "../../../core/include/Settings.h"
 #include "../../../core/include/Utils.h"
+#include "../../../security/include/CurveKeyPair.h"
+#include "../../../security/include/CurveKeys.h"
+#include "../../../security/include/KeyStore.h"
 #include "../../../transport/include/Context.h"
+#include "../../../transport/include/SocketOptions.h"
 #include "../../common/include/CommandLine.h"
 #include "../../common/include/CommonSettings.h"
 #include "../../common/include/ProgramRunner.h"
+#include "../include/Alerter.h"
+#include "../include/AlertRules.h"
 #include "../include/FleetSettings.h"
 
 /*
@@ -18,6 +31,24 @@ void addOptions(netcom::CommandLine::CommandLine &commandLine);
  * Run the program with its parsed command line and get its exit code.
  */
 [[nodiscard]] int run(const netcom::CommandLine::CommandLine &commandLine);
+
+/*
+ * Read the text of a file and get false when it can not be read.
+ */
+[[nodiscard]] bool readTextFile(const std::string &path, std::string &text);
+
+/*
+ * Get the items of a comma separated list without the empty ones.
+ */
+[[nodiscard]] std::vector<std::string> getList(const std::string &text);
+
+/*
+ * Set the CURVE client options of a key pair of a directory and the public key of the proxy.
+ */
+[[nodiscard]] bool setSecurity(const std::string &keyDirectory,
+                               const std::string &keyName,
+                               netcom::SocketOptions::SocketOptions &socketOptions,
+                               std::string &reason);
 
 /*
  * Main entry point of the executable.
@@ -65,17 +96,171 @@ void addOptions(netcom::CommandLine::CommandLine &commandLine)
         "DIR",
         "key pair of the alerter and the public key of the proxy, empty for no CURVE",
         "");
+    commandLine.addTextOption("--name",
+                              "NAME",
+                              "name of the key pair of the alerter in the key directory",
+                              "alerter");
     commandLine.addNumberOption("--seed", "N", "seed of the backoff", 1, 0, UINT32_MAX);
     ProgramRunner::addControlOption(commandLine,
                                     "tcp://127.0.0.1:"
                                         + std::to_string(FleetSettings::ALERTER_CONTROL_PORT));
 }
 
-int run([[maybe_unused]] const netcom::CommandLine::CommandLine &commandLine)
+int run(const netcom::CommandLine::CommandLine &commandLine)
 {
     using namespace netcom;
 
-    // NETCOM_STUB
-    Utils::printErrorLine("netcom_fleet_alerter: not built yet (NETCOM_STUB)");
-    return CommonSettings::FAILED_EXIT_CODE;
+    // the rules must read and parse as a whole before anything starts
+    const std::string rulesPath = commandLine.getText("--rules");
+    std::string rulesText;
+    if (!readTextFile(rulesPath, rulesText)) {
+        Utils::printErrorLine("netcom_fleet_alerter: the rules file " + rulesPath
+                              + " can not be read");
+        return CommonSettings::FAILED_EXIT_CODE;
+    }
+    AlertRules::AlertRules alertRules;
+    std::string reason;
+    if (!alertRules.parse(rulesText, reason)) {
+        Utils::printErrorLine("netcom_fleet_alerter: " + rulesPath + " " + reason);
+        return CommonSettings::FAILED_EXIT_CODE;
+    }
+
+    // the feed is a CURVE client with keys, the alerter gives it the deep queue of the lossless path
+    SocketOptions::SocketOptions feedSocketOptions;
+    const std::string keyDirectory = commandLine.getText("--keys");
+    if (!keyDirectory.empty()
+        && !setSecurity(keyDirectory, commandLine.getText("--name"), feedSocketOptions, reason)) {
+        return commandLine.refuse(reason);
+    }
+
+    // the alerter runs in its thread while this one serves the control endpoint and prints the events
+    HostClock::HostClock hostClock;
+    Context::Context context;
+    ProgramRunner::ProgramRunner programRunner(context, hostClock, "netcom_fleet_alerter");
+    Alerter::Alerter alerter(context,
+                             hostClock,
+                             "alerter",
+                             commandLine.getText("--feed"),
+                             getList(commandLine.getText("--prefix")),
+                             rulesText,
+                             feedSocketOptions,
+                             static_cast<uint32_t>(commandLine.getNumber("--seed")));
+    if (!programRunner.start(commandLine.getText(std::string(CommonSettings::CONTROL_OPTION)))) {
+        return CommonSettings::FAILED_EXIT_CODE;
+    }
+    if (!alerter.start()) {
+        Utils::printErrorLine("netcom_fleet_alerter: the alerter did not start");
+        return CommonSettings::FAILED_EXIT_CODE;
+    }
+    ProgramRunner::printStarted("Alerter", commandLine.getText("--feed"));
+
+    // serve the control endpoint, print the state changes and report the counters until a stop
+    while (programRunner.serve(Settings::POLL_PERIOD_MSEC)) {
+        const std::vector<AlertRules::AlertEvent> alertEvents = alerter.takeAlertEvents();
+        std::for_each(alertEvents.cbegin(),
+                      alertEvents.cend(),
+                      [](const AlertRules::AlertEvent &alertEvent) {
+                          Utils::printLine(AlertRules::getAlertEventText(alertEvent));
+                      });
+        const Alerter::AlerterStatistics alerterStatistics = alerter.getAlerterStatistics();
+        programRunner.setStatistic("samples", alerterStatistics.sampleCount);
+        programRunner.setStatistic("gaps", alerterStatistics.gapCount);
+        programRunner.setStatistic("skipped", alerterStatistics.skippedCount);
+        programRunner.setStatistic("events", alerterStatistics.eventCount);
+        programRunner.setStatistic("resubscribes", alerterStatistics.resubscribeCount);
+        programRunner.setStatistic("dropped_events", alerterStatistics.droppedEventCount);
+    }
+
+    // the last events and the counters of the run
+    Utils::logDebug("Closing the Alerter");
+    alerter.stop();
+    const std::vector<AlertRules::AlertEvent> lastAlertEvents = alerter.takeAlertEvents();
+    std::for_each(lastAlertEvents.cbegin(),
+                  lastAlertEvents.cend(),
+                  [](const AlertRules::AlertEvent &alertEvent) {
+                      Utils::printLine(AlertRules::getAlertEventText(alertEvent));
+                  });
+    const Alerter::AlerterStatistics finalAlerterStatistics = alerter.getAlerterStatistics();
+    Utils::printLine("samples: " + std::to_string(finalAlerterStatistics.sampleCount));
+    Utils::printLine("gaps: " + std::to_string(finalAlerterStatistics.gapCount));
+    Utils::printLine("skipped: " + std::to_string(finalAlerterStatistics.skippedCount));
+    Utils::printLine("events: " + std::to_string(finalAlerterStatistics.eventCount));
+    Utils::printLine("dropped events: " + std::to_string(finalAlerterStatistics.droppedEventCount));
+    Utils::printLine("resubscribes: " + std::to_string(finalAlerterStatistics.resubscribeCount));
+    Utils::printLine("Closed Alerter");
+    programRunner.close();
+
+    // program ran successfully
+    return CommonSettings::SUCCEEDED_EXIT_CODE;
+}
+
+bool readTextFile(const std::string &path, std::string &text)
+{
+    // file must open
+    std::ifstream stream(path, std::ios::in | std::ios::binary);
+    if (!stream.is_open()) {
+        return false;
+    }
+
+    // read every byte
+    const std::string fileText((std::istreambuf_iterator<char>(stream)),
+                               std::istreambuf_iterator<char>());
+    if (stream.bad()) {
+        return false;
+    }
+
+    // text read successfully
+    text = fileText;
+    return true;
+}
+
+std::vector<std::string> getList(const std::string &text)
+{
+    // split at the commas
+    std::vector<std::string> items;
+    std::istringstream stream(text);
+    std::string item;
+    while (std::getline(stream, item, ',')) {
+        // an empty item is no item
+        if (!item.empty()) {
+            items.push_back(item);
+        }
+    }
+
+    // expose the items
+    return items;
+}
+
+bool setSecurity(const std::string &keyDirectory,
+                 const std::string &keyName,
+                 netcom::SocketOptions::SocketOptions &socketOptions,
+                 std::string &reason)
+{
+    using namespace netcom;
+
+    // the key pair of the alerter and the public key of the proxy come from the directory
+    const KeyStore::KeyStore keyStore(keyDirectory);
+    CurveKeyPair::CurveKeyPair curveKeyPair;
+    std::string proxyPublicKey;
+    if (keyStore.loadKeyPair(keyName, curveKeyPair) != CurveKeys::KeyStatusType::VALID) {
+        reason = "the key pair " + keyName + " can not be read from " + keyDirectory;
+        return false;
+    }
+    if (keyStore.loadPublicKey(std::string(FleetSettings::PROXY_KEY_NAME), proxyPublicKey)
+        != CurveKeys::KeyStatusType::VALID) {
+        reason = "the public key " + std::string(FleetSettings::PROXY_KEY_NAME)
+                 + " can not be read from " + keyDirectory;
+        return false;
+    }
+
+    // the alerter is a CURVE client of the alerter XPUB of the proxy
+    socketOptions.mechanismType = Definitions::MechanismType::CURVE;
+    socketOptions.curveServer = false;
+    socketOptions.curvePublicKey = curveKeyPair.publicKey;
+    socketOptions.curveSecretKey = curveKeyPair.secretKey;
+    socketOptions.curveServerKey = proxyPublicKey;
+    socketOptions.zapDomain = std::string(FleetSettings::ALERTER_ZAP_DOMAIN);
+
+    // security set successfully
+    return true;
 }
