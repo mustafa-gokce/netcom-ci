@@ -14,6 +14,7 @@
 #include <zmq.hpp>
 
 #include "../../../core/include/Clock.h"
+#include "../../../core/include/RetryPolicy.h"
 #include "../../../core/include/RetryReport.h"
 #include "../../../patterns/include/RequestClient.h"
 #include "../../../patterns/include/RequestHandler.h"
@@ -192,27 +193,79 @@ private:
      */
     [[nodiscard]] uint64_t getNextJobId();
 
+    /*
+     * Check the job against the limits of the client, keep it and send its submission.
+     */
+    [[nodiscard]] JobqDefinitions::JobqStatusType addJob(const JobqMessages::JobHeader &jobHeader,
+                                                         const std::vector<uint8_t> &payload,
+                                                         uint64_t &jobId);
+
+    /*
+     * Take a RESULT: an inline result, the trailer of a large result or an answer of the broker itself.
+     */
+    void onResultMessage(const JobqMessages::ResultMessage &resultMessage, uint64_t requestId);
+
+    /*
+     * Take a FAILED of the broker.
+     */
+    void onFailedMessage(const JobqMessages::FailedMessage &failedMessage);
+
+    /*
+     * Send the credit that a large result of a job needs to go on.
+     */
+    void sendCredit(UnfinishedJob &unfinishedJob);
+
+    /*
+     * Send the jobs that wait for room in the request client or for their delay.
+     */
+    void submitWaitingJobs(std::chrono::milliseconds currentTime);
+
+    /*
+     * Let a job wait for its next submission, after the delay of the retry policy when it asks for one.
+     */
+    void scheduleSubmission(uint64_t jobId, std::chrono::milliseconds currentTime, bool delayed);
+
+    /*
+     * Submit every unfinished job again after a failover.
+     */
+    void resubmitJobs(std::chrono::milliseconds currentTime);
+
+    /*
+     * End the jobs whose give-up time passed.
+     */
+    void giveUpJobs(std::chrono::milliseconds currentTime);
+
+    /*
+     * Ask the broker whether it lives, when jobs are open and it was quiet for the ping period.
+     */
+    void sendPing(std::chrono::milliseconds currentTime);
+
 private:
     const Clock::Clock &clock;                            // reference for clock
     JobClientHandler::JobClientHandler &jobClientHandler; // reference for job client handler
     const JobClientConfiguration jobClientConfiguration;  // configuration of the client
+    const uint32_t resolvedSeed;                          // seed of the client, never zero
     const std::string routingName;                        // routing id of the client
     RequestClient::RequestClient requestClient;           // DEALER with request ids and failover
-    size_t socketIndex;                                   // reactor index of the DEALER
+    Reactor::Reactor *reactor;                            // reactor of the DEALER, null before open
+    size_t dealerIndex;                                   // reactor index of the DEALER
     uint32_t jobIdEpoch;                                  // random upper half of the job ids
     uint32_t jobIdCounter;                                // lower half of the next job id
     std::map<uint64_t, UnfinishedJob> unfinishedJobs;     // unfinished jobs by job id
     std::map<uint64_t, uint64_t> requestJobs;             // job id of every pending request id
-    std::deque<uint64_t> waitingJobs;       // jobs that wait for room in the request client
-    std::set<uint64_t> finishedJobIds;      // ended jobs, against duplicate results
-    std::deque<uint64_t> finishedOrder;     // ended jobs in their order, to bound the set
-    uint64_t lastReopenCount;               // reopen count of the request client seen last
-    uint64_t heartbeatRequestId;            // request id of the pending heartbeat, zero for none
-    uint64_t heartbeatCounter;              // heartbeats sent
-    std::chrono::milliseconds lastSentTime; // steady time of the last message to the broker
-    uint64_t duplicateCount;                // duplicate results
-    uint64_t resubmittedCount;              // resubmitted jobs
-    uint64_t failoverCount;                 // failovers
+    std::deque<uint64_t> waitingJobs; // jobs that wait for room in the request client
+    std::map<uint64_t, std::chrono::milliseconds> submissionTimes; // steady time of the next submission
+    RetryPolicy::RetryPolicy retryPolicy;    // delays of the refused submissions
+    std::set<uint64_t> finishedJobIds;       // ended jobs, against duplicate results
+    std::deque<uint64_t> finishedOrder;      // ended jobs in their order, to bound the set
+    uint64_t lastReopenCount;                // reopen count of the request client seen last
+    uint64_t heartbeatRequestId;             // request id of the pending heartbeat, zero for none
+    uint64_t heartbeatCounter;               // heartbeats sent
+    std::chrono::milliseconds lastSentTime;  // steady time of the last message to the broker
+    std::chrono::milliseconds lastHeardTime; // steady time of the last message of the broker
+    uint64_t duplicateCount;                 // duplicate results
+    uint64_t resubmittedCount;               // resubmitted jobs
+    uint64_t failoverCount;                  // failovers
 };
 
 } // namespace netcom::JobClient
