@@ -99,7 +99,9 @@ The layouts are section 10 of `docs/PROTOCOL.md`.
    owner → `AccountBook::transfer` → entry, postings, balances, outbox record and stored response in one transaction
    → `EntryResponse`.
 3. Retry: the same envelope again (same request id and sent time) or a new run with `--request-key` → the stored
-   response; other content under the same key → `DUPLICATE_REQUEST`.
+   response; other content under the same key → `DUPLICATE_REQUEST`. After a timeout the client reopens its socket
+   on the next endpoint of the failover list of the shard, a second server on the same WAL database for instance,
+   and that server answers the retry from the stored response too.
 4. Transfer between shards: `TransferRequest` to the clearing service → saga log → `HoldRequest` (shard of the source)
    → `CreditRequest` (shard of the target) → `SettleRequest` (shard of the source) → `EntryResponse` to the client.
    A refused credit sends `ReverseRequest` and the client gets the refusal.
@@ -108,10 +110,171 @@ The layouts are section 10 of `docs/PROTOCOL.md`.
 
 ## 6. Run book
 
-The run book (start order, key rotation, backup schedule, restore on a new host, full disk, stuck sagas, a broken audit
-chain) is written with lecture L070 from the runs of `tests/e2e/ledger_day_test.sh`.
+The commands are the ones that `tests/e2e/ledger_curve_test.sh`, `ledger_faults_test.sh` and `ledger_day_test.sh` run
+every day; the paths are examples. `KEYS` is the key directory, `/srv/ledger/keys`, which holds the key files, the
+allow-list `ledger.access` and the session key `session.secret`.
+
+### Start order
+
+1. `netcom_ledger_admin keygen --directory KEYS --name server` writes the key pair of the servers and the session key.
+   It never overwrites a key pair or the session key, so a second run for another name keeps the clients logged in.
+   The directory must exist; the admin does not create it, and the secret files are the ones to protect with the
+   permissions of the host (owner only, no backup of the secrets to the same place as the data).
+2. One key pair for every client program: `keygen --name alice`, `--name auditor`, `--name clearing`. The owner of a
+   key sends its public file `NAME.key`; the operator allows it with
+   `add-client-key --directory KEYS --role client|auditor|clearing NAME NAME.key`. The command checks that the file
+   holds a valid public key and refuses a name that holds another key or another role.
+3. `add-user --database shard-0.db --password-file FILE alice` stores the hash of the password in the database of
+   shard 0, the shard of the login. The password comes from the file or from the standard input, never from the
+   command line or a log; it needs 8 to 128 bytes.
+4. The shards: `netcom_ledger_server --shard N --shards 2 --keys KEYS --database shard-N.db`. Every shard creates its
+   database and checks the shard name of an existing one, so a file under the wrong `--shard` is refused at the start.
+5. The clearing service, `netcom_ledger_clearing --shards 2 --keys KEYS --journal saga.journal`, then the audit
+   follower, `netcom_ledger_audit --shards 2 --keys KEYS --store audit.journal`, then the clients.
+   The follower and the clearing service start in any order after the shards; both retry their requests.
+
+The programs print `Started <Class> on <endpoint>` when they are ready. Stop in the opposite order: clients, clearing
+service, follower, shards. A stop through `netcom_cli control ENDPOINT stop` or SIGTERM is clean; a kill is safe too,
+because every commit is durable (`--synchronous full`) and the clearing service resumes its sagas from the saga log.
+
+### Lab mode on one host
+
+`--insecure` runs every program without CURVE, ZAP and sessions on the default ports, for a demonstration or a test
+and never for real money; the server names the mode in its start line. Two shards, the clearing service and the
+audit follower, then the clients:
+
+```
+netcom_ledger_server --insecure --shard 0 --shards 2 --database build/shard-0.db &
+netcom_ledger_server --insecure --shard 1 --shards 2 --database build/shard-1.db &
+netcom_ledger_clearing --insecure --journal build/clearing.journal &
+netcom_ledger_audit --insecure --shards 2 --store build/audit.journal &
+netcom_ledger_client --insecure --shards 2 open bob 10000
+netcom_ledger_client --insecure --shards 2 open carol 0
+netcom_ledger_client --insecure --shards 2 transfer bob carol 500
+netcom_ledger_admin check --database build/shard-0.db,build/shard-1.db --journal build/clearing.journal
+```
+
+Amounts are minor units, so `10000` is 100.00 EUR. The ring of `LedgerSettings` places bob on shard 0 and carol and
+alice on shard 1, so the transfer from bob to carol is a saga of the clearing service (`Saga 1 ended as settled` in
+its log) and the client prints `shard: clearing`. One server without `--shards` is the single shard of the lab.
+
+### Key rotation
+
+A key pair is replaced without a stop of the service:
+
+1. `keygen --directory KEYS --name server-next` writes the successor.
+2. Start a second server on the same database with `--key-name server-next` on another endpoint. SQLite in WAL mode
+   lets two processes share the file, and the session key is shared, so the sessions of the clients stay valid.
+3. Move the clients one by one with `--server-key server-next` and the new endpoint. A client that still trusts the old
+   key does not reach the new server, and one that trusts the new key does not reach the old one.
+4. Stop the old server. Restart the new one without a second process when the endpoint should go back; the name of the
+   key pair stays `server-next` until the next rotation, or the files are renamed while the server is stopped.
+
+A client key is rotated the same way: allow the new public key, move the client, `revoke` the old name. A revoke is
+effective at the next start of the servers, because the allow-list is read once; restart the shards after it, one at a
+time. After the restart the refusal is counted as `zap_denied` in the STATISTICS answer of the control endpoint.
+
+### Backup schedule
+
+`netcom_ledger_admin backup --database shard-N.db --to backups/shard-N-<time>.db` copies a shard online, while the
+server writes: the copy is a consistent snapshot, and the command verifies its audit chain and prints
+`chain valid: N records`. It never overwrites a file. Take one backup per shard every hour and keep the last day, the
+last week of the day-end backups and the last month of the week-end ones, on another disk or host. The audit store of
+the follower, `audit.journal`, is the other half of every backup: it holds the records after the last backup, so
+copy it with the backups. Back up `KEYS` once after every key change.
+
+### Restore on a new host
+
+1. Install the programs, copy `KEYS`, the newest backup of every shard and `audit.journal`.
+2. `netcom_ledger_admin restore --from backup.db --to shard-N.db --replay audit.journal` copies the backup and applies
+   the records of the store after the head of the backup, in order, each one verified against the chain from the hash
+   of the backup head. It prints `records replayed: N`, `chain valid: M records` and `money conserved: yes`. Records
+   at or below the head of the backup are never applied twice, and a store that disagrees with the backup at its head
+   is refused. On a failure the target file is removed, so a half restored shard never starts.
+3. `netcom_ledger_admin check --database shard-0.db,shard-1.db --journal saga.journal` prints the four invariant lines.
+   The list names every shard once, in any order; a list that names one shard twice, a backup next to its shard for
+   instance, fails all four lines, because it would count the money of that shard twice. A restored shard has the
+   money of the store; sagas that were open at the loss are in the saga log, which the clearing service reads at its
+   start.
+4. Start the programs in the start order. The audit follower starts at the head of its store and fills the rest.
+
+Without `--replay` the restore is the backup as it was, and the transfers since then are lost: that is the recovery
+point of a host without a follower. The fault day runs this procedure at the end of every run.
+
+### Full disk
+
+A shard whose database can not grow answers writes with `STORAGE_FULL` and keeps answering reads, statements and
+balances; a request that failed that way is never stored as a response, so the client repeats it with its request key
+when there is room again. The counter `storage_full` of the control endpoint is 1 while it lasts, and the shard probes
+for room every few seconds and takes writes again by itself. Free the disk (old backups first), do not delete the WAL
+files, and do not restart the shard in the hope that it helps: the restart does not make room.
+
+### Stuck sagas
+
+`check --journal saga.journal` reports `no saga left open` as FAILED with the number of open sagas and open holds. A
+saga is open when its last record is not SETTLED, REVERSED or FAILED. The clearing service resumes every open saga at
+its start, so the first step is to start it, or to restart it, and to run the check again after a minute. Every step
+carries a request key derived from the hold key, so a step that is sent again is applied once. A hold that stays open
+without a saga means a lost saga log: stop the clearing service, restore the log from its backup and start again;
+never delete or edit the log, and never release a hold by hand in the database.
+
+### A broken audit chain
+
+The follower counts a shard whose chain fails as `broken`, prints a warning that names the shard and the reason, never
+stores the record that broke it and stops following that shard; the other shards go on. A store that can not be
+written is a different case: the follower warns, closes the store, drops what arrives and opens the store again after
+a head period, then fetches the missed records by range requests. A write that failed after its bytes reached the disk
+leaves a copy of the last record in the store; `verify-audit`, `restore --replay` and the follower skip a copy of the
+head, and a record older than the head breaks the chain. Run
+`verify-audit --database shard-N.db` and `verify-audit --journal audit.journal`. A store that verifies and a database
+that breaks means the database was changed: stop the shard, keep the file as evidence and restore the last backup with
+`--replay`. A database that verifies and a store that breaks means damage at the follower: move the store away and
+start the follower again, it fetches the whole chain by range requests. Both breaking at the same record means a fork
+of the publisher, a case for the security procedure of the owner and not for a restart.
 
 ## 7. Measured numbers
 
-The numbers of `tools/run_load_test.sh ledger --size full` (shards, workers, synchronous modes, throughput and
-latency percentiles) are recorded here by the integration of the case study, with the machine they were measured on.
+The numbers come from `tools/run_load_test.sh ledger --size full --seed 1`, which runs
+`netcom_ledger_load --size full --seed 1` and adds the machine lines. All 16 cases passed their five invariant lines
+(80 of 80), 20000 transfers each, 16 client threads, one process with the servers and the clients.
+
+Machine: Intel Core i7-12700H, 20 logical cores, 31 GB of memory, NVMe disk with ext4, Linux 5.15, g++ 7.5 with
+`-DCMAKE_BUILD_TYPE=Release`, loopback TCP, SQLite in WAL mode. The machine was busy with other builds and tests
+during the run (a load average of about 40 on 20 cores), so the numbers show the shape and not the best case, and a
+single case can stand out; run the program on your own host, and never compare numbers across machines. The driver
+measures on the steady clock in microseconds and prints the latencies in milliseconds with three decimals.
+
+| shards | workers | synchronous | throughput (transfers/s) | p50 latency (ms) | p99 latency (ms) |
+|--------|---------|-------------|--------------------------|------------------|------------------|
+| 1 | 1 | full | 270.3 | 58.887 | 95.699 |
+| 1 | 1 | normal | 1627.1 | 7.007 | 41.903 |
+| 1 | 2 | full | 368.2 | 48.131 | 95.168 |
+| 1 | 2 | normal | 1703.8 | 4.155 | 201.348 |
+| 1 | 4 | full | 431.5 | 16.634 | 92.017 |
+| 1 | 4 | normal | 1672.2 | 1.579 | 203.579 |
+| 1 | 8 | full | 330.7 | 27.700 | 636.971 |
+| 1 | 8 | normal | 1670.6 | 0.780 | 204.924 |
+| 2 | 1 | full | 1552.7 | 7.347 | 80.755 |
+| 2 | 1 | normal | 3398.2 | 1.442 | 21.820 |
+| 2 | 2 | full | 559.7 | 10.655 | 89.287 |
+| 2 | 2 | normal | 3449.5 | 1.833 | 30.472 |
+| 2 | 4 | full | 572.9 | 7.516 | 140.579 |
+| 2 | 4 | normal | 3410.6 | 1.217 | 86.330 |
+| 2 | 8 | full | 518.9 | 5.053 | 569.972 |
+| 2 | 8 | normal | 2981.4 | 1.389 | 57.114 |
+
+What the table shows:
+
+- `synchronous=full` is bound by the commit: every transfer waits for the disk, so one shard stays between 270 and
+  430 transfers per second whatever the number of workers. More workers do not help one writer, because SQLite has
+  one writer per database; the extra workers only queue behind its lock and raise the 99th percentile.
+- `synchronous=normal` is four to six times faster, because a commit no longer waits for the disk. It may lose the
+  last commits of a power loss, so the run book uses `full` for money.
+- Two shards are two databases with two writers: the throughput about doubles at `normal` (about 3400 against 1700
+  transfers per second). At `full` the two writers share one disk and gain less, about 520 to 570 transfers per
+  second; the case of one worker per shard at 1552.7 is an outlier of the busy machine and not a property of one
+  worker, so run a case like that again before reading anything into it.
+- The tail of the latency (p99) grows with the workers at `full` (637 ms and 570 ms at eight workers), the queue
+  behind the write lock; four workers per shard is the setting of the default.
+- The driver ends the 16 cases with 31 MB resident and a peak of 31.5 MB (`rss_last`, `rss_peak` in the report);
+  the soak size watches for ten minutes that the memory stays flat.
