@@ -66,6 +66,7 @@ constexpr std::string_view VERSION_FIELD = "version";            // map key of t
 constexpr std::string_view ROOM_FIELD = "room";                  // map key of the room id
 constexpr std::string_view NAME_FIELD = "name";                  // map key of the player name
 constexpr std::string_view TICKET_FIELD = "ticket";              // map key of the join ticket
+constexpr std::string_view SESSION_FIELD = "session";            // map key of the session id
 constexpr std::string_view STATUS_FIELD = "status";              // map key of the arena status
 constexpr std::string_view PLAYER_FIELD = "player";              // map key of the entity id
 constexpr std::string_view TICK_FIELD = "tick";                  // map key of the room tick
