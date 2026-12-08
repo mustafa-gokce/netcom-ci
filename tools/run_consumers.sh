@@ -156,6 +156,25 @@ run_project() {
     timeout "${TIMEOUT_SECONDS}" "${BUILD_DIRECTORY}/${project}/${program}" > "${log_file}" 2>&1 \
         || { cat "${log_file}" >&2; return 1; }
     cat "${log_file}"
+
+    # the generated probes have no usage contract, the examples have
+    if [[ "${project}" != [0-9][0-9]_* ]]; then
+        return 0
+    fi
+
+    # --help must print the usage on the standard output with 0, an unknown option on the standard error with 64
+    local help_status=0
+    local misuse_status=0
+    timeout "${TIMEOUT_SECONDS}" "${BUILD_DIRECTORY}/${project}/${program}" --help > "${log_file}.help" 2> "${log_file}.help.err" || help_status=$?
+    timeout "${TIMEOUT_SECONDS}" "${BUILD_DIRECTORY}/${project}/${program}" --unknown-option > "${log_file}.misuse" 2> "${log_file}.misuse.err" || misuse_status=$?
+    if [[ "${help_status}" != "0" || -s "${log_file}.help.err" ]] || ! grep -q "^usage: .* \[options\]" "${log_file}.help"; then
+        echo "failed   ${project}: --help must print the usage on the standard output and end with 0 (exit code ${help_status})" >&2
+        return 1
+    fi
+    if [[ "${misuse_status}" != "64" || -s "${log_file}.misuse" ]] || ! grep -q "^usage: .* \[options\]" "${log_file}.misuse.err"; then
+        echo "failed   ${project}: an unknown option must print the usage on the standard error and end with 64 (exit code ${misuse_status})" >&2
+        return 1
+    fi
 }
 
 # install the checkout for the installed consumers
