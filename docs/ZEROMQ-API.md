@@ -149,7 +149,7 @@ The checker `tools/check_api_coverage.py` reads this file; draft items are not c
 |------|--------|----------|---------|---------|
 | `zmq_bind` | stable | `[ApiContext]`, `[ApiTransport]` | L011 | 03 |
 | `zmq_connect` | stable | `[ApiContext]`, `[ApiTransport]` | L011 | 03 |
-| `zmq_disconnect` | stable | `[ApiTransport]` | L011 | 03 |
+| `zmq_disconnect` | stable | `[ApiTransport]` | L013 | 03 |
 | `zmq_unbind` | stable | `[ApiContext]`, `[ApiTransport]` | L011 | 03 |
 
 ## Socket options
@@ -246,7 +246,7 @@ The checker `tools/check_api_coverage.py` reads this file; draft items are not c
 | `sockopt::heartbeat_ttl` | stable | `[ApiOptions]` | L024 | 16 |
 | `sockopt::immediate` | stable | `[ApiOptions]` | L023 | 15 |
 | `sockopt::ipv6` | stable | `[ApiOptions]` | L013 | 05 |
-| `sockopt::last_endpoint` | stable | `[ApiOptions]`, `[ApiTransport]` | L011 | 03 |
+| `sockopt::last_endpoint` | stable | `[ApiOptions]`, `[ApiTransport]` | L013 | 03 |
 | `sockopt::linger` | stable | `[ApiContext]`, `[ApiOptions]` | L011 | 03 |
 | `sockopt::maxmsgsize` | stable | `[ApiOptions]` | L023 | 15 |
 | `sockopt::mechanism` | stable | `[ApiOptions]` | L013 | - |
@@ -432,9 +432,9 @@ The checker `tools/check_api_coverage.py` reads this file; draft items are not c
 
 | Item | Status | Test tag | Lecture | Example |
 |------|--------|----------|---------|---------|
-| `zmq_proxy` | stable | `[ApiProxy]` | L018 | 13 |
+| `zmq_proxy` | stable | `[ApiProxy]` | L045 | 13 |
 | `zmq_proxy_steerable` | stable | `[ApiProxy]` | L045 | - |
-| `proxy` | stable | `[ApiProxy]` | L018 | 13 |
+| `proxy` | stable | `[ApiProxy]` | L045 | 13 |
 | `proxy_steerable` | stable | `[ApiProxy]` | L045 | - |
 
 ## Authentication errors
@@ -461,7 +461,7 @@ The checker `tools/check_api_coverage.py` reads this file; draft items are not c
 | `ZMQ_IPC_FILTER_PID` | deprecated | `[ApiOptions]` | L013 | - |
 | `ZMQ_IPC_FILTER_UID` | deprecated | `[ApiOptions]` | L013 | - |
 | `ZMQ_IPV4ONLY` | deprecated | `[ApiOptions]` | L013 | - |
-| `ZMQ_NOBLOCK` | deprecated | `[ApiOptions]` | L012 | - |
+| `ZMQ_NOBLOCK` | deprecated | `[ApiOptions]` | L013 | - |
 | `ZMQ_QUEUE` | deprecated | - | L010 | - |
 | `ZMQ_ROUTER_BEHAVIOR` | deprecated | `[ApiOptions]` | L016 | - |
 | `ZMQ_SRCFD` | deprecated | - | L010 | - |
