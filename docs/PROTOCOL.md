@@ -722,3 +722,85 @@ counted as malformed. The recorder keeps the envelope only, the batch body names
 - A time is the timestamp extension (`-1`) of the wall time with millisecond precision, in any of its three layouts.
 - Column bytes are little-endian whatever the platform; the number type of a column says the element size.
 - A writer refuses a message outside its limits with `LIMIT_EXCEEDED` and sends nothing.
+
+## 10. Arena messages (`0x0400` to `0x04FF`)
+
+The arena case study owns the message types `0x0400` to `0x04FF`; [ARENA.md](ARENA.md) describes the system. Hot
+messages (inputs and snapshots) are arrays with small integers, rare ones (joins, matches, reports) are maps whose
+unknown keys a receiver ignores and whose missing keys make the message malformed. A map has at most 8 keys, so every
+arena message fits the small limits of the test build. The field counts and the map keys are constants of
+`apps/arena/include/ArenaDefinitions.h`, the arena version of this chapter is 1.
+
+| Value | Name | Form | Channel |
+|------:|------|------|---------|
+| `0x0401` | `JOIN_REQUEST` | map | player to room node, session |
+| `0x0402` | `JOIN_RESPONSE` | map | room node to player, session |
+| `0x0403` | `INPUT` | array | player to room node, session |
+| `0x0404` | `ROOM_KEYFRAME` | array | room topic |
+| `0x0405` | `ROOM_DELTA` | array | room topic |
+| `0x0406` | `PLAYER_KEYFRAME` | array | room node to player, session |
+| `0x0407` | `PLAYER_DELTA` | array | room node to player, session |
+| `0x0408` | `NACK` | array | player to room node, session |
+| `0x0409` | `KICK` | map | room node to player, session |
+| `0x040A` | `LEAVE` | array | player to room node, session |
+| `0x040B` | `ROSTER` | map | room topic |
+| `0x040C` | `SPECTATOR_KEYFRAME` | array | spectator topic, one frame |
+| `0x0410` | `MATCH_REQUEST` | map | player to lobby |
+| `0x0411` | `MATCH_RESPONSE` | map | lobby to player |
+| `0x0412` | `NODE_REPORT` | map | room node to lobby |
+
+A session also carries the generic `HEARTBEAT` of a player without input and the `ERROR_RESPONSE` of a message that
+the room node can not use. A room node answers a `JOIN_REQUEST` of another arena version with a `JOIN_RESPONSE` whose
+status is `UNSUPPORTED_VERSION`, never with silence.
+
+### 10.1 Entity blocks
+
+A keyframe carries its entities as one `bin` of 10 bytes per entity in rising id order, every field in network byte
+order:
+
+| Offset | Size | Field |
+|------:|-----:|-------|
+| 0 | 2 | entity id |
+| 2 | 1 | kind: `1` player, `2` projectile, `3` pickup |
+| 3 | 2 | x, quantised: world units divided by `POSITION_QUANTUM` |
+| 5 | 2 | y, quantised |
+| 7 | 1 | facing: `1` north to `8` north-west, clockwise |
+| 8 | 1 | health, `0` for the kinds without health |
+| 9 | 1 | flags: `0x01` alive or available, `0x02` fired in the tick, `0x04` hit in the tick |
+
+A delta carries its changes as one `bin`: per changed entity its id (2 bytes) and a change mask (1 byte), then the fields
+that the mask names in the order of the block: `0x01` kind, `0x02` x and y, `0x04` facing, `0x08` health, `0x10` flags.
+A new entity has every bit, a gone entity only `0x80` and no field. The ids rise strictly; a block or a change list
+that breaks a rule is malformed as a whole.
+
+### 10.2 Arrays
+
+| Message | Fields |
+|---------|--------|
+| `INPUT`, 3 fields | `sequence` (uint64, one more than the previous input of the session), `tick` (uint64, the tick the input is for), `flags` (uint8: `0x01` up, `0x02` down, `0x04` left, `0x08` right, `0x10` fire) |
+| `ROOM_KEYFRAME`, `PLAYER_KEYFRAME`, `SPECTATOR_KEYFRAME`, 3 fields | `tick`, `acknowledgedSequence` (the last input of the player that the room applied, `0` on a topic), `entities` (`bin`, section 10.1) |
+| `ROOM_DELTA`, `PLAYER_DELTA`, 4 fields | `tick`, `baseTick` (the keyframe the changes apply to), `acknowledgedSequence`, `changes` (`bin`, section 10.1) |
+| `NACK`, 2 fields | `channel` (uint8: `1` room, `2` player), `lastTick` (the newest tick the player holds, `0` for none) |
+| `LEAVE`, 0 fields | none |
+
+### 10.3 Maps
+
+| Message | Keys |
+|---------|------|
+| `JOIN_REQUEST` | `version` (uint8), `room` (uint32, `0` for any room of the node), `name` (str, 1 to 16 bytes), `ticket` (bin, empty for an open room) |
+| `JOIN_RESPONSE` | `status` (uint8, `ArenaStatusType`), `room`, `player` (uint16 entity id), `tick`, `tickPeriod` (uint32, milliseconds), `seed` (uint64), `snapshotEndpoint` (str), `resumed` (bool) |
+| `KICK` | `reason` (uint8, `KickReasonType`), `text` (str) |
+| `ROSTER` | `tick`, `players` (array of `[entity id, name, score]`) |
+| `MATCH_REQUEST` | `version`, `name`, `previousRoom` (uint32, the room the player lost, `0` for none) |
+| `MATCH_RESPONSE` | `status`, `room`, `node` (uint32), `commandEndpoint`, `snapshotEndpoint`, `serverKey` (Z85 text, empty without CURVE), `ticket` (bin), `replaced` (bool) |
+| `NODE_REPORT` | `node`, `endpoints` (array of the command, snapshot and spectator endpoints), `serverKey`, `capacity` (uint32 free rooms), `playerCount` (uint32), `tickTime` (uint32 p99 in microseconds), `rooms` (array of `[room id, [names]]`), `token` (bin, empty without a ticket key) |
+
+### 10.4 Topics and tickets
+
+The room topic is `room.<id>.` and the spectator topic `spectate.<id>.` with the room id in decimal; the final dot keeps
+`room.1.` from matching room 10. Room publications use the two-frame form of section 8.3 with the topic sequence as the
+request id; spectator keyframes use its one-frame form, because the spectators conflate.
+
+A join ticket is a token of `security/TokenAuthority` (subject: the player name, audience: `arena.node.<node>.room.<room>`,
+binding: the bytes of the name). A room node accepts each nonce once until the ticket expires. A node token has the
+subject `node.<node>`, the audience `arena.lobby` and the bytes of the command endpoint as binding.
