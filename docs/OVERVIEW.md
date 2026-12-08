@@ -173,6 +173,10 @@ facts behind the table and the toolchains are in [PLATFORMS.md](PLATFORMS.md).
 | Unit and integration tests | `build/netcom_test` | The classes, on inproc and on `tcp://127.0.0.1:*` |
 | Examples | `tools/run_examples.sh build` | Every example ends with exit code 0, answers `--help` with its usage and exit code 0 and an unknown option with its usage on the standard error and exit code 64 |
 | netcom_cli | `tests/e2e/netcom_cli_test.sh build` | Real processes: help, misuse, capabilities, dump, keygen, ping, control, send and listen |
+| Case studies | `tests/e2e/<study>_<name>_test.sh build` | Real processes of the four studies: every case and every invariant line of a script passes, and every `.sh` has a `.ps1` twin that prints the same lines |
+| Hostile peers | `tests/e2e/hostile_peer_test.sh build` | Garbage, broken handshakes and malformed bodies on every server port of the studies: every server serves the next valid peer and counts what it refused |
+| Chaos | `tests/e2e/<script>_test.sh build --relay wan` | The scripts `ledger_faults`, `ledger_day`, `jobq_once`, `fleet_fanout` and `arena_load` keep their invariants behind `tools/hostile_relay.py` |
+| Load | `tools/run_load_test.sh <study> --size smoke` | The invariant lines of the load driver of a study hold; its numbers are printed, they never gate |
 | Consumers | `tools/run_consumers.sh` | The three consumer projects build without warnings and run |
 | Style | `python3 tools/analysis/check_style.py` | Comments, countable idioms, the include graph and the boundaries |
 | Format | `tools/analysis/check_format.sh` | Every file equals the output of clang-format 18 |
