@@ -13,6 +13,7 @@
 #include "../apps/fleet/include/RecordingIndex.h"
 #include "../apps/fleet/include/ReplayHandler.h"
 #include "../apps/fleet/include/Replayer.h"
+#include "../core/include/Settings.h"
 #include "../message/include/MessageJournal.h"
 
 using namespace std::chrono_literals;
@@ -296,17 +297,26 @@ TEST_CASE_METHOD(TestReplayer,
     REQUIRE_FALSE(replayer.replay(0ms, 0));
     REQUIRE(mockReplayHandler.journalRecords.size() == static_cast<size_t>(100));
     REQUIRE(replayer.getRecordCount() == static_cast<uint64_t>(100));
+}
 
-    // records larger than a read chunk cross the chunk boundaries
-    MockReplayHandler largeHandler;
-    removeRecording();
-    writeRecording({3}, 40000);
-    Replayer::Replayer largeReplayer(directory, largeHandler);
-    REQUIRE(largeReplayer.open());
-    REQUIRE_FALSE(largeReplayer.replay(0ms, 0));
-    REQUIRE(largeHandler.journalRecords.size() == static_cast<size_t>(3));
-    REQUIRE(largeHandler.journalRecords.at(2).payload
-            == std::vector<uint8_t>(40000, static_cast<uint8_t>(2)));
+TEST_CASE_METHOD(TestReplayer,
+                 "Records larger than a read chunk cross the chunk boundaries",
+                 "[Replayer][testLargeRecords]")
+{
+    // the journal refuses a record above the maximum message size, which the small-limit build keeps small
+    static constexpr size_t largePayloadSize = 40000;
+    if (Settings::MaximumMessageSize < largePayloadSize) {
+        SKIP("The maximum message size of this build is below the large records");
+    }
+
+    // three large records come back whole
+    writeRecording({3}, largePayloadSize);
+    Replayer::Replayer replayer(directory, mockReplayHandler);
+    REQUIRE(replayer.open());
+    REQUIRE_FALSE(replayer.replay(0ms, 0));
+    REQUIRE(mockReplayHandler.journalRecords.size() == static_cast<size_t>(3));
+    REQUIRE(mockReplayHandler.journalRecords.at(2).payload
+            == std::vector<uint8_t>(largePayloadSize, static_cast<uint8_t>(2)));
 }
 
 TEST_CASE_METHOD(TestReplayer,
