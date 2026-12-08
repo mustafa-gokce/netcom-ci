@@ -48,7 +48,9 @@ public:
      * A late start gets every current value at once from the cache, then the live stream.
      * A silence of the stream for the live silence of FleetSettings is a lost proxy or cache.
      * Then the dashboard subscribes again with the backoff of the retry policy, the reconnect of libzmq stays on.
-     * The status line shows the attempt and the last retry report of the mirror.
+     * A dashboard that misses more than the maximum subscriber lag of FleetSettings within a live silence is too slow.
+     * It gives up its subscription with the queue behind it and subscribes anew, the cache sends the current values.
+     * The status line shows the attempt, the resynchronisations and the last retry report of the mirror.
      * The quit key q is read in maintain through Terminal::readKey, never as a poll item.
      * Windows polls sockets only.
      */
@@ -93,6 +95,33 @@ public:
     void maintain(std::chrono::milliseconds currentTime) final;
 
 private:
+    /*
+     * Open the subscriber of the values and run the reactor until the user ends the run or the subscriber is given up.
+     * Get false when the subscriber can not be opened.
+     */
+    [[nodiscard]] bool runSubscription();
+
+    /*
+     * Act on the keys that wait: q quits, the cursor keys scroll the rows.
+     */
+    void readKeys();
+
+    /*
+     * Subscribe again after a silence of the stream, with the backoff of the retry policy.
+     */
+    void resubscribe(std::chrono::milliseconds currentTime);
+
+    /*
+     * Draw the frame on the terminal or print the summary line.
+     */
+    void draw(std::chrono::milliseconds currentTime);
+
+    /*
+     * Get the status text: the state of the stream, of the mirror and its last retry report.
+     */
+    [[nodiscard]] std::string getStatusText(std::chrono::milliseconds currentTime) const;
+
+private:
     Context::Context &context;                           // reference for context
     const Clock::Clock &clock;                           // reference for clock
     const DashboardConfiguration dashboardConfiguration; // endpoints and choices
@@ -108,6 +137,13 @@ private:
     std::chrono::milliseconds lastHeardTime;       // steady time of the last sample
     std::chrono::milliseconds nextResubscribeTime; // steady time of the next resubscription
     std::chrono::milliseconds nextDrawTime;        // steady time of the next frame
+    std::chrono::milliseconds lagStartTime;        // steady time of the start of the lag window
+    uint64_t lagCount;                             // samples missed in the lag window
+    uint64_t sampleCount;                          // samples handed to the model
+    uint64_t gapCount;                             // samples missed in the whole run
+    uint64_t resubscribeCount;                     // subscriptions sent again after a silence
+    uint64_t resyncCount;                          // subscribers given up for being too slow
+    bool resyncRequested;                          // the subscriber is given up after this poll
     bool quitRequested;                            // the user pressed q
 };
 
