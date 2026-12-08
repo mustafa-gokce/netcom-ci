@@ -38,7 +38,8 @@ struct LegacySample
 };
 
 /*
- * Get the bytes of a frame with its sync bytes and its CRC32, empty for a payload above the maximum size.
+ * Get the bytes of a frame with its sync bytes and its CRC32, empty for a payload that its length byte can not hold.
+ * A payload above the maximum legacy payload size is built, so a test can show that the decoder refuses it.
  */
 [[nodiscard]] std::vector<uint8_t> getLegacyFrameBytes(const LegacyFrame &legacyFrame);
 
@@ -105,6 +106,12 @@ public:
      * Get the number of bytes that wait for the rest of their frame.
      */
     [[nodiscard]] size_t getBufferedSize() const;
+
+private:
+    /*
+     * Drop bytes from the start of the buffer and count them as skipped.
+     */
+    void skipBytes(size_t count);
 
 private:
     size_t maximumBufferSize;    // most bytes that wait
