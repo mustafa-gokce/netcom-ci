@@ -14,6 +14,7 @@
 #include <zmq.hpp>
 
 #include "../../../core/include/Clock.h"
+#include "../../../core/include/Definitions.h"
 #include "../../../core/include/RateLimiter.h"
 #include "../../../message/include/Envelope.h"
 #include "../../../patterns/include/HeartbeatTracker.h"
@@ -23,6 +24,7 @@
 #include "../../../transport/include/Reactor.h"
 #include "../../../transport/include/Socket.h"
 #include "../include/ArenaDefinitions.h"
+#include "../include/ArenaMessages.h"
 #include "../include/RoomSimulation.h"
 
 namespace netcom::RoomServer {
@@ -41,6 +43,21 @@ struct Session
     std::chrono::milliseconds lostTime
         = std::chrono::milliseconds::zero(); // time at which the session fell silent
     uint64_t joinRequestId = 0;              // request id of the join, the answer carries it
+    uint64_t joinToken = 0; // token of the join or rejoin that waits for the simulation, zero for none
+    uint64_t droppedMessageCount = 0; // messages that the rate limit dropped in the flood
+    std::chrono::milliseconds lastDroppedTime
+        = std::chrono::milliseconds::zero(); // time of the latest message that the rate limit dropped
+};
+
+/*
+ * Join or rejoin that waits for the answer of the simulation, keyed by its join token.
+ */
+struct PendingJoin
+{
+    std::string sessionId;      // session of the join, never logged
+    std::vector<uint8_t> nonce; // nonce of the ticket that the join used, empty without a ticket
+    std::chrono::milliseconds sentTime
+        = std::chrono::milliseconds::zero(); // time at which the join went to the simulation
 };
 
 /*
@@ -81,6 +98,7 @@ public:
      * Every session has a rate limit, a flood is dropped and counted, a long flood and too many refused inputs kick.
      * A session kicked for cheating bans its name for BAN_PERIOD_MSEC.
      * The node reports its endpoints, load and rooms to the lobby every NODE_REPORT_PERIOD_MSEC with a node token.
+     * The DEALER is a CURVE client of the lobby when the key directory holds arena_lobby.key, NULL otherwise.
      * The simulation runs in its own worker, which this thread starts and stops and reaches over inproc.
      */
     explicit RoomServer(Context::Context &context,
@@ -156,10 +174,14 @@ private:
     void handleJoin(const std::string &sessionId, const Envelope::Envelope &envelope);
 
     /*
-     * Check a ticket for the node and the room, get the status of the check.
+     * Check a ticket for the node and the room, get the status of the check and the token of the ticket.
+     * A node without a ticket key accepts every join and leaves the token empty.
      */
     [[nodiscard]] ArenaDefinitions::ArenaStatusType getTicketStatus(
-        const std::vector<uint8_t> &ticket, uint32_t roomId, const std::string &name);
+        const std::vector<uint8_t> &ticket,
+        uint32_t roomId,
+        const std::string &name,
+        TokenAuthority::Token &token);
 
     /*
      * Handle one command of the simulation.
@@ -184,7 +206,97 @@ private:
     /*
      * Send the node report with the latest load of the simulation to the lobby.
      */
-    void sendNodeReport(std::chrono::milliseconds currentTime);
+    void sendNodeReport();
+
+    /*
+     * Answer a join with a refusal.
+     */
+    void sendJoinRefusal(const std::string &sessionId,
+                         uint64_t requestId,
+                         ArenaDefinitions::ArenaStatusType arenaStatusType);
+
+    /*
+     * Answer a message that can not be used with an error response.
+     */
+    void sendErrorResponse(const std::string &sessionId,
+                           Definitions::MessageStatusType messageStatusType,
+                           uint64_t requestId);
+
+    /*
+     * Send one command over the PAIR to the simulation, a command that does not fit is dropped and warned about.
+     * The PAIR never blocks the network thread, so the caller undoes what a dropped command would have started.
+     */
+    [[nodiscard]] bool sendCommand(ArenaDefinitions::SimulationCommandType simulationCommandType,
+                                   const std::vector<uint8_t> &body);
+
+    /*
+     * Forget a session with its heartbeat, rate limit and seat.
+     */
+    void removeSession(const std::string &sessionId);
+
+    /*
+     * Hand a join to the simulation with a new join token, the answer finds the session again.
+     * A join that can not be handed over is refused with NODE_FULL and frees its session and nonce.
+     */
+    void sendJoinCommand(const std::string &sessionId,
+                         const std::string &name,
+                         uint32_t roomId,
+                         const std::vector<uint8_t> &nonce);
+
+    /*
+     * Resume a known session that joins again, the simulation answers with the seat.
+     */
+    void resumeSession(const std::string &sessionId, const Envelope::Envelope &envelope);
+
+    /*
+     * Handle the answer of the simulation to a join.
+     */
+    void handleJoined(const zmq::message_t &frame);
+
+    /*
+     * Handle the order of the simulation to end the session of a seat that it freed already.
+     */
+    void handleKick(const zmq::message_t &frame);
+
+    /*
+     * Refuse the joins that the simulation did not answer in time, a rejoin is only forgotten.
+     */
+    void removeStalledJoins(std::chrono::milliseconds currentTime);
+
+    /*
+     * Forget the ticket nonces whose tickets expired, a ticket can not be used after its expiry anyway.
+     */
+    void removeExpiredNonces(std::chrono::milliseconds wallTime);
+
+    /*
+     * Forget the bans that ended.
+     */
+    void removeEndedBans(std::chrono::milliseconds currentTime);
+
+    /*
+     * Forward an input envelope or a NACK of a session to the simulation.
+     */
+    void forwardToSimulation(Session &session, const Envelope::Envelope &envelope);
+
+    /*
+     * Count a message dropped by the rate limit and kick the session of a sustained flood.
+     */
+    void setRateLimited(const std::string &sessionId, std::chrono::milliseconds currentTime);
+
+    /*
+     * Ban a name for the ban period, the list stays within its bound.
+     */
+    void setBanned(const std::string &name, std::chrono::milliseconds currentTime);
+
+    /*
+     * Count one more event of the network thread.
+     */
+    void addCount(uint64_t RoomServerStatistics::*counter);
+
+    /*
+     * Make the session count of the statistics follow the table of sessions.
+     */
+    void setSessionCount();
 
 private:
     const RoomSimulation::RoomNodeConfiguration roomNodeConfiguration; // configuration of the node
@@ -203,10 +315,15 @@ private:
     std::map<std::vector<uint8_t>, std::chrono::milliseconds>
         usedTicketNonces; // used nonces until their expiry
     std::map<std::string, std::chrono::milliseconds>
-        bannedNames;                           // banned names until the end of the ban
-    std::string serverPublicKey;               // Z85 CURVE public key, empty for NULL
-    std::string serverSecretKey;               // Z85 CURVE secret key, never logged
-    std::vector<uint8_t> lastReportBody;       // latest report of the simulation
+        bannedNames;                              // banned names until the end of the ban
+    std::string serverPublicKey;                  // Z85 CURVE public key, empty for NULL
+    std::string serverSecretKey;                  // Z85 CURVE secret key, never logged
+    std::map<uint64_t, PendingJoin> pendingJoins; // joins that wait for the simulation by token
+    uint64_t nextJoinToken;                       // token of the next join
+    std::chrono::milliseconds nextPurgeTime;      // time of the next purge of nonces and bans
+    ArenaMessages::NodeStatus reportedStatus;     // latest load and rooms of the simulation
+    bool statusReported;                          // simulation reported at least once
+    bool reportFailing; // latest node report could not be sent, warned about once
     std::chrono::milliseconds nextReportTime;  // time of the next node report
     size_t commandIndex;                       // reactor index of the ROUTER
     size_t lobbyIndex;                         // reactor index of the DEALER
