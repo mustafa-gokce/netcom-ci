@@ -85,6 +85,17 @@ Then run `echo $?` to see the exit code. It prints `0`. A wrong command line end
 - `connect before bind on tcp delivered after the retry: yes` takes about 100 ms of the run time of the example.
 - The last line is `IPv6 loopback is not available on this host (...), skipped` on a host without `::1`.
 
+## Step 9: Ask for the usage
+
+Run `build/netcom_example_05_transports --help`. It prints the usage on the standard output and ends with the exit code `0`:
+
+```
+usage: netcom_example_05_transports [options]
+  --help  print this usage text and exit
+```
+
+An unknown option or argument, such as `build/netcom_example_05_transports --unknown-option`, prints its reason and the same usage on the standard error and ends with the exit code `64`.
+
 ## Try it yourself
 
 1. Use a short ipc path. Change `longPathSize` to `20`. The bind of a path of 20 characters works, so `too long path is refused with ENAMETOOLONG` says `no` and the exit code is `1`. The limit of `sun_path` is 108 bytes on Linux, and a path of 107 characters still works.
