@@ -61,10 +61,9 @@ public:
      */
     [[nodiscard]] bool open(const bool answering)
     {
-        // a new connection takes over the routing id of the old one
+        // bind
         this->answering = answering;
         SocketOptions::SocketOptions socketOptions;
-        socketOptions.routerHandover = true;
         return this->socket.open(socketOptions) == Definitions::SocketStatusType::OPENED
                && this->socket.bind(this->endpoint) == Definitions::SocketStatusType::BOUND;
     }
