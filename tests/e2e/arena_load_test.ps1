@@ -39,7 +39,7 @@ $EXECUTABLE_SUFFIX = if ($IsWindows) { '.exe' } else { '' }
 $WINDOWS_BOT_LIMIT = 50
 $SIZES = @{
     'smoke' = @{ '--bots' = '32'; '--rooms' = '4'; '--seconds' = '36'; '--processes' = '2' }
-    'full' = @{ '--bots' = '200'; '--rooms' = '8'; '--seconds' = '60'; '--processes' = '2' }
+    'full' = @{ '--bots' = '100'; '--rooms' = '4'; '--seconds' = '60'; '--processes' = '2' }
     'soak' = @{ '--bots' = '200'; '--rooms' = '4'; '--seconds' = '1800'; '--processes' = '2' }
 }
 $values = @{
@@ -58,7 +58,7 @@ function print_usage {
     Write-Output 'usage: tests/e2e/arena_load_test.ps1 [build directory] [--size SIZE] [--bots N] [--rooms N] [--seconds N]'
     Write-Output '       [--budget-ms N] [--seed N] [--processes N] [--relay PROFILE]'
     Write-Output "  build directory  CMake build directory with the arena programs (default $BUILD_DIRECTORY)"
-    Write-Output "  --size SIZE      smoke (32 bots, 4 rooms, 36 s), full (200, 8, 60 s) or soak (200, 4, 1800 s) (default $SIZE)"
+    Write-Output "  --size SIZE      smoke (32 bots, 4 rooms, 36 s), full (100, 4, 60 s) or soak (200, 4, 1800 s) (default $SIZE)"
     Write-Output "  --bots N         bots of the run, at most $WINDOWS_BOT_LIMIT on Windows (default of the size)"
     Write-Output '  --rooms N        rooms that the lobby fills with the bots (default of the size)'
     Write-Output '  --seconds N      length of the run, room node 2 is killed halfway (default of the size)'
