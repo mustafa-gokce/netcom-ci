@@ -72,6 +72,17 @@ Run `echo $?`. It prints `0`. Without `2>/dev/null` you also see the warning of 
 - `status 1 answered by the worker`: a command and its answer, both of one frame. The pipe has no request id, because a thread pipe is a conversation of two and the commands are few.
 - `WRONG_THREAD` is a status, not an exception and not a crash. Every failure of netcom is a status value that the caller can print and test.
 
+## Step 7: Ask for the usage
+
+Run `build/netcom_example_12_pair_threads --help`. It prints the usage on the standard output and ends with the exit code `0`:
+
+```
+usage: netcom_example_12_pair_threads [options]
+  --help  print this usage text and exit
+```
+
+An unknown option or argument, such as `build/netcom_example_12_pair_threads --unknown-option`, prints its reason and the same usage on the standard error and ends with the exit code `64`.
+
 ## Try it yourself
 
 1. Add a fourth runner. Add the endpoint `relay.fourth`, a `runRunner` thread between the second and the third, and let main connect to the fourth leg. The baton shows `main > runner one > runner two > runner three`, and you must change the text that the last line of `runRelay` compares with.
