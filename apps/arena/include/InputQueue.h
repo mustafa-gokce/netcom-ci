@@ -17,6 +17,7 @@ struct QueuedInput
     uint64_t sequence = 0;  // input sequence of the session
     uint64_t tick = 0;      // tick that the input is for
     uint8_t inputFlags = 0; // input flags
+    bool movedLate = false; // late input moved to the current tick
 };
 
 class InputQueue final
@@ -29,10 +30,12 @@ public:
      * An input more than the lead ahead of the room tick is refused, so a client can not queue a burst for later.
      * A late input within the lag moves to the current tick, a later one is refused, the room never rewinds.
      * Each tick takes one input, so a speed hack that sends more inputs per tick moves no faster.
-     * Every refusal is counted, the room kicks a session above the kick count.
+     * An input on time takes its tick over from a late input moved there, the newer intent of the player wins.
+     * A late input that finds the current tick taken is refused as TOO_LATE, it is no cheat.
+     * Every refusal is counted, the room kicks a session whose refusals other than TOO_LATE reach the kick count.
      */
     explicit InputQueue(size_t capacity, uint32_t maximumLeadTicks, uint32_t maximumLagTicks);
-    ~InputQueue() = default;
+    ~InputQueue();
 
     // delete copy constructor and copy assignment operator
     InputQueue(const InputQueue &) = delete;
