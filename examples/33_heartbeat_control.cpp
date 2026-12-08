@@ -13,6 +13,7 @@
 
 #include <zmq.hpp>
 
+#include "../apps/common/include/CommandLine.h"
 #include "../core/include/Clock.h"
 #include "../core/include/Definitions.h"
 #include "../core/include/Endpoint.h"
@@ -118,11 +119,6 @@ private:
                                     std::string &endpoint);
 
 /*
- * Print the usage text.
- */
-void printUsage(std::string_view programName);
-
-/*
  * Answer every waiting request of the control server, also a request that its socket dropped for its frame count.
  */
 void serveControlRequests(netcom::ControlServer::ControlServer &controlServer);
@@ -146,6 +142,15 @@ int main(int argc, char *argv[])
 {
     using namespace netcom;
 
+    // the command line answers --help and a wrong command line by itself
+    CommandLine::CommandLine commandLine("netcom_example_33_heartbeat_control", "");
+    commandLine.addTextOption("--seconds", "SECONDS", "run time, 2 by default", "");
+    commandLine.addTextOption("--endpoint", "ENDPOINT", "control endpoint of the server", "");
+    int commandLineExitCode = 0;
+    if (!commandLine.parse(argc, argv, commandLineExitCode)) {
+        return commandLineExitCode;
+    }
+
     // command line must be empty or have the options
     static constexpr int invalidCommandLineExitCode = 64;
     static constexpr uint32_t defaultSeconds = 2;
@@ -153,7 +158,7 @@ int main(int argc, char *argv[])
     uint32_t seconds = defaultSeconds;
     std::string endpoint = Endpoint::getTcpEndpoint(Settings::LOOPBACK_ADDRESS, controlPort);
     if (!parseCommandLine(argc, argv, seconds, endpoint)) {
-        printUsage(argc > 0 && argv[0] != nullptr ? argv[0] : "netcom_example_33_heartbeat_control");
+        Utils::printErrorLine(commandLine.getUsageText());
         return invalidCommandLineExitCode;
     }
 
@@ -274,13 +279,6 @@ bool parseCommandLine(const int argc, char *argv[], uint32_t &seconds, std::stri
 
     // command line is right
     return true;
-}
-
-void printUsage(const std::string_view programName)
-{
-    // print the usage on the standard error stream
-    netcom::Utils::logWarning("usage: " + std::string(programName)
-                              + " [--seconds N] [--endpoint ENDPOINT]");
 }
 
 void serveControlRequests(netcom::ControlServer::ControlServer &controlServer)

@@ -77,6 +77,19 @@ To stop the program from outside, run it with a long run time, `build/netcom_exa
 - `STOP: stopping` is the response of the server before it ends. The server closes its socket with a linger, so the response leaves before the program exits.
 - A wrong command line, such as `--seconds many`, prints the usage text and ends with the exit code `64`. The exit code `1` means that the control port was busy, that a request was not answered or that the peers did not behave as described.
 
+## Step 7: Ask for the usage
+
+Run `build/netcom_example_33_heartbeat_control --help`. It prints the usage on the standard output and ends with the exit code `0`:
+
+```
+usage: netcom_example_33_heartbeat_control [options]
+  --help               print this usage text and exit
+  --seconds SECONDS    run time, 2 by default
+  --endpoint ENDPOINT  control endpoint of the server
+```
+
+An unknown option or argument, such as `build/netcom_example_33_heartbeat_control --unknown-option`, prints its reason and the same usage on the standard error and ends with the exit code `64`.
+
 ## Try it yourself
 
 1. Run the example twice at once. The second program prints a warning that the control endpoint can not be bound and ends with the exit code `1`: a REP socket owns its endpoint. Start it with `--endpoint tcp://127.0.0.1:*` and it prints the port that the system picked.
