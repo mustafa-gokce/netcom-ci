@@ -34,8 +34,8 @@ TEST_CASE_METHOD(TestHostClock, "Steady time never goes back", "[HostClock][test
     std::this_thread::sleep_for(20ms);
     const std::chrono::milliseconds secondTime = hostClock.getTime();
 
-    // check that the time moved by at least the sleep
-    REQUIRE(secondTime >= firstTime + 20ms);
+    // check that the time moved by at least the sleep, two reads in whole milliseconds may lose one of them
+    REQUIRE(secondTime + 1ms >= firstTime + 20ms);
 }
 
 TEST_CASE_METHOD(TestHostClock, "Wall time is after 2026", "[HostClock][testWallTime]")
