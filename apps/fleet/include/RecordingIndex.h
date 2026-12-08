@@ -30,8 +30,9 @@ public:
      * The recorder never creates or lists directories, because GCC 7 has no <filesystem>.
      * The directory must exist and the index names every file, so a reader needs nothing else.
      * The index is replaced whole: the new text goes to the temporary file, which std::rename moves over the index.
-     * Windows refuses to rename over an existing file, so the old index is removed first there.
+     * Windows refuses to rename over an existing file, so when the rename fails the old index is removed first.
      * A reader that finds no index takes the temporary file.
+     * An index that names more than the maximum journal file count is refused like a corrupt one.
      * Beyond the maximum journal file count the oldest file is removed with std::remove and leaves the index.
      */
     explicit RecordingIndex(const std::string &directory);
