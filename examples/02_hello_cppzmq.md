@@ -78,6 +78,17 @@ Then run `echo $?` to see the exit code. It prints `0`. A wrong command line end
 - `a failed connect() throws zmq::error_t 93 (Protocol not supported)` shows the number and the text of the exception that a failed `connect()` would throw. The number is the errno of the platform, it differs on Windows.
 - `closing the sockets` is printed when `runHello()` is about to return. The destructors of the two sockets close them right after this line, and the context is terminated when `main()` returns.
 
+## Step 7: Ask for the usage
+
+Run `build/netcom_example_02_hello_cppzmq --help`. It prints the usage on the standard output and ends with the exit code `0`:
+
+```
+usage: netcom_example_02_hello_cppzmq [options]
+  --help  print this usage text and exit
+```
+
+An unknown option or argument, such as `build/netcom_example_02_hello_cppzmq --unknown-option`, prints its reason and the same usage on the standard error and ends with the exit code `64`.
+
 ## Try it yourself
 
 1. Provoke the exception. In `runRounds()` replace `requestSocket.connect(endpoint);` by `requestSocket.connect("no-such-transport://nowhere");`. The program ends with `terminate called after throwing an instance of 'zmq::error_t'` and `what():  Protocol not supported`, and the shell shows the exit code 134 (abort). Put the line back.

@@ -5,6 +5,7 @@
 #include <zmq.h>
 #include <zmq.hpp>
 
+#include "../apps/common/include/CommandLine.h"
 #include "../core/include/Endpoint.h"
 #include "../core/include/Settings.h"
 #include "../core/include/Utils.h"
@@ -44,17 +45,15 @@
  */
 int main(int argc, char *argv[]);
 
-int main(int argc, [[maybe_unused]] char *argv[])
+int main(int argc, char *argv[])
 {
     using namespace netcom;
 
-    // settings of the example
-    static constexpr int invalidCommandLineExitCode = 64;
-
-    // command line must be empty
-    if (argc != 1) {
-        Utils::logWarning("Expected no arguments");
-        return invalidCommandLineExitCode;
+    // the command line answers --help and a wrong command line by itself
+    CommandLine::CommandLine commandLine("netcom_example_02_hello_cppzmq", "");
+    int commandLineExitCode = 0;
+    if (!commandLine.parse(argc, argv, commandLineExitCode)) {
+        return commandLineExitCode;
     }
 
     // create the context, it is declared before the sockets so it is destroyed after them
