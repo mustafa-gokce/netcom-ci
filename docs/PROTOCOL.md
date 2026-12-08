@@ -535,9 +535,9 @@ broker accepts both. `tools/jobq_reference.py` writes the golden files of `tests
 | `0x0207` | `FAILED` | broker, client | `jobId`, `status`, `attemptCount` (unsigned 32), `reasonText` (`str`) |
 | `0x0208` | `DISCONNECT` | broker or worker | `status`, `reasonText` (`str`) |
 | `0x0209` | `CHUNK` | worker, broker, client | `jobId`, `attempt`, `chunkIndex` (unsigned 64, from `0`), `chunkCount` (unsigned 64); the bytes follow in a second frame |
-| `0x020A` | `CREDIT` | client, broker, worker | `jobId`, `attempt`, `credit` (unsigned 32): further chunks that the client accepts |
+| `0x020A` | `CREDIT` | client, broker, worker | `jobId`, `attempt`, `credit` (unsigned 32, 1 to 64): further chunks that the client accepts |
 | `0x020B` | `STATISTICS` | broker, monitor | `brokerName` (`str`), `pairState` (10.4), `draining` (`bool`), `counters` (array of `[name, value]` as in 3.4), `services` (array of service rows, 10.3) |
-| `0x020C` | `TRACE` | broker, monitor | `jobId`, `traceId` (unsigned 64), `event` (10.4), `service` (`str`), `workerName` (`str`, empty without one), `attempt`, `status` |
+| `0x020C` | `TRACE` | broker, monitor | `jobId`, `traceId` (unsigned 64), `event` (10.4), `service` (`str`), `workerName` (`str`, empty without one), `attempt`, `status` (`0` for a step without an outcome) |
 | `0x020D` | `PEER_STATE` | broker, broker | `pairState`, `brokerName` (`str`) |
 
 Two clients may choose the same job id, so the broker names a job to its workers by a dispatch id of its own: `JOB`
@@ -549,6 +549,14 @@ that the broker does not know is dropped and counted.
 
 `HEARTBEAT` is the generic heartbeat of section 3.1 (`0x0001`) between broker and worker in both directions, and the
 request of a client with unfinished jobs, which the broker answers with a heartbeat of the same request id.
+
+The broker names a client by its routing id: the routing id itself when every byte is printable ASCII (`!` to `~`) and
+the first one is not `#`, otherwise `#` and two hex digits per byte, as ZeroMQ generates binary routing ids. The name
+is at most 32 bytes; a client with a longer one is dropped and counted as malformed. A client that wants its jobs back
+after a restart of the broker sets its own routing id, as `JobClient` does. A `RESULT` or `FAILED` that the broker can
+not send to its client, because the client is not connected or a restarted broker has not heard it yet, is held: it
+goes out at the next message of that client, for as long as the broker retains the job (`RESULT_RETENTION_PERIOD_MSEC`,
+60 s). The chunks of a chunked result are not held; its client submits the job again.
 
 ### 10.2 The job header
 
@@ -562,8 +570,13 @@ The header is a map, so that a newer writer can add keys that an older reader sk
 | `trace` | unsigned 64 | `0` | Trace id, `0` for a job without a trace |
 | `attempt` | unsigned 32 | `1` | Attempt of the run, written by the broker into `JOB` |
 
-A reader skips a key that it does not know, refuses a header without `service`, with a duplicate key, with more than
-`MAXIMUM_HEADER_KEY_COUNT` (8) keys or with a known key of the wrong type, as `MALFORMED_PAYLOAD`. The broker converts the
+A reader skips a key that it does not know, refuses a header without `service`, with a duplicate key (an unknown one
+too), with a key that is not text, with more than `MAXIMUM_HEADER_KEY_COUNT` (8) keys or with a known key of the wrong
+type or out of range (a `service` outside 1 to 32 bytes, a `priority` outside 1 to 3), as `MALFORMED_PAYLOAD`. The
+`attempt` belongs to the broker: a `SUBMIT` never carries it, and a broker that reads one ignores it, whatever its
+type; only `JOB` carries it, and a `JOB` without it is attempt 1. A deadline of `0` is not written, and a reader takes
+a `deadline` of `0` as none. The timestamp is the extension -1 in its 32, 64 or 96 bit layout, a nanosecond count above
+999999999 is `MALFORMED_PAYLOAD`, and the sub-millisecond part of a time is dropped. The broker converts the
 wall-time deadline to its steady clock on receipt and refuses a deadline that has passed with `REJECTED`
 `DEADLINE_EXPIRED`; the deadline therefore depends on the clocks of client and broker agreeing to within the
 deadlines that are used.
@@ -602,7 +615,21 @@ of the newest 1024 waits).
 | 15 | `CANCELLED` | | | | |
 | 16 | `CORRUPT_RESULT` | | | | |
 
-`0` is unknown in every column and never sent. A reader treats a number that it does not know as `MALFORMED_PAYLOAD`.
+`0` is unknown in every column and never sent, except in the `status` of a `TRACE`, where `0` stands for a step
+without an outcome. A reader treats a number that it does not know as `MALFORMED_PAYLOAD`.
+
+A reader of a body refuses these as `MALFORMED_PAYLOAD`, on top of the rules of 10.2: a body that is not an array of at
+least the fields of its table (fields behind the known ones come from a newer protocol and are left unread), a field of
+another type, an unsigned integer that does not fit its width, a `status`, `event` or `pairState` that is `0` or not in
+the table, a `workerName`, `brokerName` or `clientName` above 32 bytes, a `service` outside 1 to 32 bytes, a `credit` of
+`READY` or `CREDIT` outside 1 to 64, a `payload` above `MaximumPayloadSize`, a list of more than 100 dead letters, a
+time (`medianWait`, `tailWait`, `failedTime`: unsigned 64, milliseconds) above the largest signed 64 bit value, and a
+field string that is not UTF-8. The value of a skipped header key and a field behind the known ones are never read, so
+neither their type nor an invalid string or timestamp inside them refuses a body. A message with bytes behind it is
+`TRAILING_BYTES` and one that ends early is `TRUNCATED` (section 3.2). The reader checks the size of every array, map,
+string and binary against the limits of `MessageReader` before it allocates anything. A `protocolVersion` of `READY` is
+any unsigned 8 bit number, the broker answers the ones it does not accept with `UNSUPPORTED_VERSION`. A writer puts
+every integer in its smallest format and does not judge the values it is given, the reader is the boundary.
 
 ### 10.5 Framing
 
@@ -639,3 +666,9 @@ A replay keeps every accepted job that did not finish, with its attempt count, a
 a snapshot carries the attempt count in its `attempt` key. A compaction writes the snapshot to the file with the suffix
 `.compact` and renames it over the journal; a `.compact` file without a `SNAPSHOT_FINISHED` record is discarded, and a
 complete one without a journal beside it is the end of an interrupted compaction and becomes the journal.
+
+The broker checks that the replay will read back every record that it appends. A `SUBMIT` body that is a valid
+submission but too large for a record, because of header keys that the broker does not know, is written with its known
+keys only, which is still a valid `SUBMIT` body. A replay that meets a torn or corrupt record counts its bytes, and the
+broker then rewrites the journal as a snapshot, so that nothing is ever appended behind them. The jobs of a client come
+back in the order in which the broker accepted them.
