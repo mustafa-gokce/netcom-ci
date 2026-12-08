@@ -22,11 +22,14 @@ readonly C_COMPILER="${CC:-clang}"
 readonly COMPILER="${CXX:-clang++}"
 readonly SANITIZER_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all"
 
+readonly JOBS="${JOBS:-${CMAKE_BUILD_PARALLEL_LEVEL:-$(nproc)}}"
+
 # print the usage text
 print_usage() {
     echo "usage: tools/run_sanitizer_test.sh [--build-dir DIR]"
     echo "  --build-dir DIR  build directory (default ${BUILD_DIRECTORY})"
     echo "  CC and CXX select the compilers (default ${C_COMPILER} and ${COMPILER})"
+    echo "  JOBS sets the build jobs (default ${JOBS}: CMAKE_BUILD_PARALLEL_LEVEL, else the processor count)"
 }
 
 # parse the arguments
@@ -45,7 +48,7 @@ cmake -S "${SOURCE_DIRECTORY}" -B "${BUILD_DIRECTORY}" -DCMAKE_BUILD_TYPE=Debug 
     -DCMAKE_C_FLAGS="${SANITIZER_FLAGS}" -DCMAKE_CXX_FLAGS="${SANITIZER_FLAGS} -Wno-unknown-warning-option"
 
 # build the project
-cmake --build "${BUILD_DIRECTORY}" --parallel
+cmake --build "${BUILD_DIRECTORY}" --parallel "${JOBS}"
 
 # run every test in declaration order, a leak fails the run
 ASAN_OPTIONS="${ASAN_OPTIONS:-detect_leaks=1:halt_on_error=1}" \
