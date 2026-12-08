@@ -119,11 +119,13 @@ public:
 public:
     /*
      * Add a stored account to the book, false for a known name, an invalid name or an unknown currency.
+     * False as well for a held amount below zero, or a customer whose balance does not cover the held amount.
      */
     [[nodiscard]] bool addAccount(const AccountState &accountState);
 
     /*
      * Add a stored open hold to the book, false for a known hold key or an account that is not in the book.
+     * False as well for an empty key, another currency, or an amount that is zero or above the held amount.
      */
     [[nodiscard]] bool addHold(const HoldState &holdState);
 
