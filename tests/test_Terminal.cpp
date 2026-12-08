@@ -29,10 +29,13 @@ public:
     [[nodiscard]] TerminalSequence::KeyType getKeyTypeWithBytes(const std::string &bytes)
     {
         // read the key and keep the character and the consumed count
-        REQUIRE(TerminalSequence::getKeyWithBytes(bytes, keyType, character, consumedCount));
+        REQUIRE(TerminalSequence::getKeyWithBytes(bytes,
+                                                  this->keyType,
+                                                  this->character,
+                                                  this->consumedCount));
 
         // expose the key type
-        return keyType;
+        return this->keyType;
     }
 
     // delete copy and move operators
