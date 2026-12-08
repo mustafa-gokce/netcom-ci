@@ -26,6 +26,7 @@
 #include "../core/include/Clock.h"
 #include "../core/include/Definitions.h"
 #include "../core/include/HostClock.h"
+#include "../core/include/Settings.h"
 #include "../message/include/Envelope.h"
 #include "../security/include/Crypto.h"
 #include "../security/include/CurveKeyPair.h"
@@ -183,9 +184,16 @@ public:
     /*
      * Secure the shards and the clearing service: key pairs, the allow-list of the clients and the session key.
      * The clearing service has the key name that the clients load, the clients are allowed by their key names.
+     * A build whose maximum frame count cannot carry a ZAP request skips the test.
      */
     void writeKeyDirectory(const std::vector<std::string> &clientKeyNames)
     {
+        // a CURVE request has seven frames, the ZAP handler gets none of them in a build with fewer frames
+        static constexpr size_t zapRequestFrameCount = 7;
+        if (Settings::MaximumFrameCount < zapRequestFrameCount) {
+            SKIP("The maximum frame count of this build is below the frames of a ZAP request");
+        }
+
         // the servers of the shards and the clearing service have key pairs
         this->secured = true;
         this->removeFiles();
