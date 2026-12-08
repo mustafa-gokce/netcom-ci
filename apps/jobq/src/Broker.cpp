@@ -21,7 +21,9 @@ Broker::Broker(Context::Context &context,
                      JobqSettings::MAXIMUM_CLIENT_QUEUED_JOB_COUNT)
     , brokerStatistics(brokerConfiguration.brokerName, JobqSettings::WAIT_SAMPLE_COUNT)
     , brokerJournal(clock, brokerConfiguration.journalPath, brokerConfiguration.flushEveryRecord)
-    , jobTable(JobqSettings::MAXIMUM_RETAINED_JOB_COUNT, JobqSettings::RESULT_RETENTION_PERIOD_MSEC)
+    , jobTable(JobqSettings::MAXIMUM_RETAINED_JOB_COUNT,
+               JobqSettings::RESULT_RETENTION_PERIOD_MSEC,
+               1)
     , heartbeatTracker(JobqSettings::WORKER_EXPIRY_TIMEOUT_MSEC)
     , serviceQueues()
     , workerSelectors()
