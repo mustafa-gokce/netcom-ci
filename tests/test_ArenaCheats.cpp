@@ -1,5 +1,4 @@
 #include <algorithm>
-#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -19,7 +18,6 @@
 #include "../apps/arena/include/RoomServer.h"
 #include "../apps/arena/include/SnapshotBuilder.h"
 #include "../apps/arena/include/World.h"
-#include "../core/include/Clock.h"
 #include "../core/include/Definitions.h"
 #include "../core/include/Settings.h"
 #include "../message/include/ControlMessages.h"
@@ -29,6 +27,7 @@
 #include "../security/include/CurveKeys.h"
 #include "../security/include/KeyStore.h"
 #include "../security/include/TokenAuthority.h"
+#include "../tests/MockClock.h"
 #include "../tests/TestSupport.h"
 #include "../transport/include/Context.h"
 #include "../transport/include/Socket.h"
@@ -37,62 +36,6 @@ using namespace netcom;
 using namespace std::chrono_literals;
 
 namespace {
-
-class MockAtomicClock final : public Clock::Clock
-{
-public:
-    /*
-     * Clock that a test moves from its own thread while the threads of the room node read it.
-     */
-    explicit MockAtomicClock(const std::chrono::milliseconds time,
-                             const std::chrono::milliseconds wallTime)
-        : Clock::Clock()
-        , time(time.count())
-        , wallTime(wallTime.count())
-    {}
-    ~MockAtomicClock() final = default;
-
-    // delete copy constructor and copy assignment operator
-    MockAtomicClock(const MockAtomicClock &) = delete;
-    MockAtomicClock &operator=(const MockAtomicClock &) = delete;
-
-    // delete move constructor and move assignment operator
-    MockAtomicClock(MockAtomicClock &&) = delete;
-    MockAtomicClock &operator=(MockAtomicClock &&) = delete;
-
-public:
-    /*
-     * Get the steady time that the test set.
-     */
-    [[nodiscard]] std::chrono::milliseconds getTime() const final
-    {
-        // expose the steady time
-        return std::chrono::milliseconds(this->time.load());
-    }
-
-    /*
-     * Get the wall time that the test set.
-     */
-    [[nodiscard]] std::chrono::milliseconds getWallTime() const final
-    {
-        // expose the wall time
-        return std::chrono::milliseconds(this->wallTime.load());
-    }
-
-    /*
-     * Move both times forward by a step.
-     */
-    void advanceTime(const std::chrono::milliseconds step)
-    {
-        // move both times
-        this->time += step.count();
-        this->wallTime += step.count();
-    }
-
-private:
-    std::atomic<int64_t> time;     // steady time in milliseconds
-    std::atomic<int64_t> wallTime; // wall time in milliseconds since 1970
-};
 
 class MockPlayer final
 {
@@ -327,14 +270,14 @@ public:
     {
         // count the type after the waiting messages
         this->receiveAll();
-        size_t receivedCount = 0;
-        for (size_t index = 0; index < this->received.size(); ++index) {
-            if (this->received.at(index).getMessageType()
-                == ArenaDefinitions::fromArenaMessageType(arenaMessageType)) {
-                ++receivedCount;
-            }
-        }
-        return receivedCount;
+        const uint16_t messageType = ArenaDefinitions::fromArenaMessageType(arenaMessageType);
+        return static_cast<size_t>(std::count_if(this->received.cbegin(),
+                                                 this->received.cend(),
+                                                 [messageType](const Envelope::Envelope &envelope) {
+                                                     // envelope must be of the type
+                                                     return envelope.getMessageType()
+                                                            == messageType;
+                                                 }));
     }
 
     /*
@@ -570,7 +513,7 @@ public:
 
 protected:
     Context::Context context;             // context of the node and the players
-    MockAtomicClock mockClock;            // clock that the test moves
+    MockClock::MockClock mockClock;       // clock that the test moves
     const std::vector<uint8_t> ticketKey; // key of the tickets of the node
     RoomSimulation::RoomNodeConfiguration roomNodeConfiguration; // configuration of the node
     std::unique_ptr<RoomServer::RoomServer> roomServer;          // node under test
@@ -622,6 +565,48 @@ TEST_CASE_METHOD(TestArenaCheats,
             == ArenaDefinitions::ArenaStatusType::TICKET_REUSED);
     REQUIRE(getJoinStatus(second, 1, "ada", getGoodTicket("ada", 1))
             == ArenaDefinitions::ArenaStatusType::ACCEPTED);
+}
+
+TEST_CASE_METHOD(TestArenaCheats,
+                 "Arena cheats: a full nonce table refuses new tickets until the used ones expire",
+                 "[ArenaCheats][testTicket]")
+{
+    // a node that remembers two ticket nonces seats two players
+    static constexpr size_t usedTicketCount = 2;
+    roomNodeConfiguration.maximumUsedTicketCount = usedTicketCount;
+    startServer();
+    MockPlayer first(context, 1);
+    MockPlayer second(context, 2);
+    MockPlayer third(context, 3);
+    REQUIRE(first.open(roomServer->getCommandEndpoint()));
+    REQUIRE(second.open(roomServer->getCommandEndpoint()));
+    REQUIRE(third.open(roomServer->getCommandEndpoint()));
+    const std::vector<uint8_t> firstTicket = getGoodTicket("ada", 1);
+    REQUIRE(getJoinStatus(first, 1, "ada", firstTicket)
+            == ArenaDefinitions::ArenaStatusType::ACCEPTED);
+    REQUIRE(getJoinStatus(second, 1, "bob", getGoodTicket("bob", 1))
+            == ArenaDefinitions::ArenaStatusType::ACCEPTED);
+
+    // a third good ticket finds the table full and gets no seat
+    REQUIRE(getJoinStatus(third, 1, "eve", getGoodTicket("eve", 1))
+            == ArenaDefinitions::ArenaStatusType::NODE_FULL);
+    REQUIRE(getStatistics().sessionCount == static_cast<uint64_t>(2));
+
+    // a leave frees the seat but not the nonce, the ticket stays used until it expires
+    first.sendLeave();
+    REQUIRE(TestSupport::waitFor(
+        [this]() { return getStatistics().sessionCount == static_cast<uint64_t>(1); }));
+    REQUIRE(getJoinStatus(third, 1, "eve", getGoodTicket("eve", 1))
+            == ArenaDefinitions::ArenaStatusType::NODE_FULL);
+
+    // once the used tickets expired, their nonces go and a fresh ticket gets the seat
+    mockClock.advanceTime(ArenaSettings::TICKET_LIFETIME_MSEC + 1000ms);
+    REQUIRE(getJoinStatus(third, 1, "eve", getGoodTicket("eve", 1))
+            == ArenaDefinitions::ArenaStatusType::ACCEPTED);
+
+    // the forgotten nonce lets no replay in, its ticket is expired
+    REQUIRE(getJoinStatus(first, 1, "ada", firstTicket)
+            == ArenaDefinitions::ArenaStatusType::TICKET_EXPIRED);
 }
 
 TEST_CASE_METHOD(TestArenaCheats,
