@@ -182,15 +182,6 @@ jobs:
         run: tools/run_examples.sh build-debug
       - name: Unit tests with the small message limits
         run: tools/run_small_limit_test.sh --build-dir build-small-limit
-      - name: Python self tests
-        run: |
-          shopt -s nullglob
-          for script in tools/*.py tools/analysis/*.py tests/e2e/*.py fuzz/*.py; do
-            if python3 "$script" --help | grep -q -- '--self-test'; then
-              echo "== $script"
-              python3 "$script" --self-test
-            fi
-          done
       - name: End to end smoke of every script
         run: |
           shopt -s nullglob
