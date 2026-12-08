@@ -751,16 +751,16 @@ TEST_CASE_METHOD(TestSpectators,
     REQUIRE(waitForNodes(1));
 
     // a player joins and keeps its session open, the time of the request bounds the tick of the room
-    SocketOptions::SocketOptions sessionOptions;
-    sessionOptions.routingId = std::vector<uint8_t>(ArenaSettings::SESSION_ID_SIZE, 0x42);
     Socket::Socket session(*context, Definitions::SocketType::DEALER, "session");
-    REQUIRE(session.open(sessionOptions) == Definitions::SocketStatusType::OPENED);
+    REQUIRE(session.open() == Definitions::SocketStatusType::OPENED);
     REQUIRE(session.connect(roomServer.getCommandEndpoint())
             == Definitions::SocketStatusType::CONNECTED);
     const ArenaMessages::JoinRequest joinRequest(ArenaDefinitions::ARENA_PROTOCOL_VERSION,
                                                  0,
                                                  "Ada",
-                                                 {});
+                                                 {},
+                                                 std::vector<uint8_t>(ArenaSettings::SESSION_ID_SIZE,
+                                                                      0x42));
     const Envelope::Envelope joinEnvelope(ArenaDefinitions::fromArenaMessageType(
                                               ArenaDefinitions::ArenaMessageType::JOIN_REQUEST),
                                           1,
