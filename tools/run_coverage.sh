@@ -47,6 +47,10 @@ while [[ $# -gt 0 ]]; do
         *) echo "unknown option: $1" >&2; print_usage >&2; exit 64 ;;
     esac
 done
+
+# the profile files are named by an absolute path, an end to end script may run its programs in another directory
+mkdir -p "${BUILD_DIRECTORY}"
+BUILD_DIRECTORY="$(cd "${BUILD_DIRECTORY}" && pwd)"
 readonly BUILD_DIRECTORY
 readonly PROFILE_DIRECTORY="${BUILD_DIRECTORY}/profiles"
 readonly PROFILE_DATA="${BUILD_DIRECTORY}/coverage.profdata"
