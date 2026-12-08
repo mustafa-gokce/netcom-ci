@@ -223,7 +223,7 @@ Poller::PollStatusType BotClient::runOnce(const std::chrono::milliseconds timeou
         return pollStatusType;
     }
 
-    // every tick that passed gets its choice in order, so the behaviour depends on the ticks and not on the polls
+    // every passed tick gets its choice in order, the behaviour follows the ticks and not the polls
     static constexpr uint64_t maximumChosenTickCount = 1000;
     uint64_t firstTick = this->lastChosenTick + 1;
     if (tick > this->lastChosenTick + maximumChosenTickCount) {
@@ -283,7 +283,7 @@ uint8_t BotClient::getInputFlags([[maybe_unused]] const uint64_t tick)
 
     // a random bot walks in a direction for a while and fires now and then
     if (this->botConfiguration.botBehaviourType == ArenaDefinitions::BotBehaviourType::RANDOM) {
-        // the walk ends after its ticks, the raw output of the generator keeps it the same on every platform
+        // a walk ends after its ticks, the raw generator output is the same on every platform
         static constexpr std::array<uint8_t, 9> directionFlags
             = {0,
                ArenaDefinitions::INPUT_UP,
