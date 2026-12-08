@@ -113,6 +113,16 @@ private:
      */
     void verifyImage();
 
+    /*
+     * Fail the download with a detail that fits a rollout status and free the image.
+     */
+    void failDownload(std::string_view failureDetail);
+
+    /*
+     * Free the image and the chunk tables of a download that ended.
+     */
+    void releaseImage();
+
 private:
     const std::string deviceName;                        // name of the device
     const size_t creditWindow;                           // most chunks in flight
