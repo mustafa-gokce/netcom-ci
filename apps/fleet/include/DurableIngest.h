@@ -83,7 +83,7 @@ public:
      * Replace the topic access table from another thread, the loop takes it before its next poll.
      */
     void setTopicAccessTable(
-        const std::shared_ptr<const TopicAccessTable::TopicAccessTable> &topicAccessTable);
+        const std::shared_ptr<const TopicAccessTable::TopicAccessTable> &changedTopicAccessTable);
 
     /*
      * Get a copy of the counters, read under a lock.

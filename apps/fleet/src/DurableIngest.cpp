@@ -65,11 +65,11 @@ void DurableIngest::stop()
 }
 
 void DurableIngest::setTopicAccessTable(
-    const std::shared_ptr<const TopicAccessTable::TopicAccessTable> &topicAccessTable)
+    const std::shared_ptr<const TopicAccessTable::TopicAccessTable> &changedTopicAccessTable)
 {
     // hand the table over to the loop, which takes it before its next poll
     const std::lock_guard<std::mutex> locker(this->statisticsMutex);
-    this->nextTopicAccessTable = topicAccessTable;
+    this->nextTopicAccessTable = changedTopicAccessTable;
     this->nextTopicAccessTableSet = true;
 }
 
