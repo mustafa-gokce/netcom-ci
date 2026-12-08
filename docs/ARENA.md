@@ -24,7 +24,7 @@ integers that the room checks before the world sees them.
 | The same match gives the same result everywhere | integer world, ordered containers, raw `mt19937` output, CRC32 checksum per keyframe tick | `test_World`, the golden replay of `tests/e2e/arena_replay_test.sh` |
 | A fixed tick that keeps its numbers when work runs late | `TickClock` accumulator, catch-up bounded by `MAXIMUM_CATCH_UP_TICKS` | `test_TickClock` |
 | A joiner and a client that lost messages are in sync at once | keyframe on join and on `NACK`, deltas against the latest keyframe | `test_SnapshotBuilder`, the forced HWM drop of `test_RoomServer` |
-| A reconnect keeps the seat | session id as routing id, `router_handover`, a lost seat waits `SESSION_EXPIRY_MSEC` | `test_RoomServer` (handover, expiry) |
+| A reconnect keeps the seat | session id in every join, a join moves its session to the new connection, a lost seat waits `SESSION_EXPIRY_MSEC` | `test_RoomServer` (rejoin, full queue, expiry) |
 | No client retries forever | `RetryPolicy` with `MAXIMUM_RETRY_COUNT`, backoff with jitter, a `RetryReport` at the give-up | `test_PlayerClient` (give-up cases) |
 | No player sees what it must not see | per-player view through `InterestFilter` on the session; the room topic is public state only | `test_InterestFilter`, `test_ArenaCheats` (empty-prefix subscriber) |
 | Only placed players join, each ticket once | `TokenAuthority` ticket bound to name, node and room; a nonce table | `test_ArenaCheats`, `test_Lobby` (real node) |
@@ -65,8 +65,8 @@ printed as well, but they never fail a run.
 | `netcom_arena_replay` | main thread | none for a file, a conflated `SUB` with `--watch` |
 
 A player asks the lobby for a room (`MATCH_REQUEST`), gets the endpoints of a room node, the CURVE key of the node and a
-join ticket (`MATCH_RESPONSE`), connects a `DEALER` whose routing id is its session id to the command `ROUTER` of the
-node and joins (`JOIN_REQUEST`, `JOIN_RESPONSE`). From then on it sends one `INPUT` per tick and receives the public
+join ticket (`MATCH_RESPONSE`), connects a `DEALER` to the command `ROUTER` of the node and joins with its session id
+(`JOIN_REQUEST`, `JOIN_RESPONSE`). From then on it sends one `INPUT` per tick and receives the public
 state of its room on the snapshot `SUB` and its own view on the session. A player without a lobby joins a node directly
 with `--room`, which serves open rooms when it has no ticket key.
 
@@ -147,34 +147,38 @@ only and the positions of players and projectiles go over the session (L105).
 
 ### 2.5 Sessions
 
-A session id is 16 random bytes of libsodium, chosen by the client and set as the routing id of its `DEALER`. The
-`ROUTER` runs with `router_handover`, so a client that reconnects with the same session id takes the routing id over and
-its session resumes in its seat with a keyframe. The session id is the only secret of a session: it is never logged,
+A session id is 16 random bytes of libsodium, chosen by the client and carried by every `JOIN_REQUEST`. The `ROUTER`
+keeps the routing ids that libzmq gives the connections, and the node maps every session to the connection of its latest
+join. A client that reconnects joins again with the same session id: the session moves to the new connection and resumes
+in its seat with a keyframe (`sessions_moved`), and the old connection is forgotten, a message on it gets `KICK`
+`EXPIRED`, which makes a playing client join again. The session id is the only secret of a session: it is never logged,
 published or sent to another session, and under the NULL mechanism it crosses the network in clear (CURVE closes this).
 
 | State | Enters when | Leaves when |
 |---|---|---|
 | `JOINING` | a join passed the checks of the network thread | the simulation answers |
 | `PLAYING` | the join was accepted | `SESSION_TIMEOUT_MSEC` without input or heartbeat, a leave, a kick |
-| `LOST` | the session fell silent; the player stands still | a message of the same session id, `SESSION_EXPIRY_MSEC` |
+| `LOST` | the session fell silent; the player stands still | a message on its connection, a join with its session id, `SESSION_EXPIRY_MSEC` |
 | `REJOINED` | a lost session came back; it gets a keyframe | the next input |
 | `LEFT` | a leave, a kick or the expiry; the seat is freed | never |
 
 ZMTP heartbeats (`heartbeat_ivl`, `heartbeat_timeout`) close dead connections, but a `ROUTER` does not tell its owner,
 so the room detects a lost player with a `HeartbeatTracker` fed by inputs and application heartbeats.
 
-The handover has one fault in libzmq 4.3.5, and the master branch of libzmq still has the same code: a `ROUTER` with
+The node never sets `router_handover`, the option that lets a new connection take over the routing id of an old one,
+because it has one fault in libzmq 4.3.5, and the master branch of libzmq still has the same code: a `ROUTER` with
 `router_handover` aborts with `Assertion failed: !it->second.active (src/socket_base.cpp:2089)` when a new connection
 takes over the routing id of a connection whose queue had reached its high-water mark, while the `ROUTER` still reads a
 message of the old connection, and the old connection then drains its queue. The takeover enters the old pipe into the
-table as writable, and the write activation that the full pipe still owes then trips the assertion. A scratch program
-of 80 lines against the pinned libzmq triggers it every time (a `DEALER` that does not read, a message of it that a
-poll of the `ROUTER` has fetched, a second `DEALER` with the same routing id, then the first one reads); without the
-fetched message, or without a full queue, nothing happens. An honest client reads its session, so its queue on the node
-never fills, but a client that stops reading on purpose can abort the node. The node counts every send to a full
-session queue as `sends_blocked` (section 6.1). netcom does not work around it: `THIRD-PARTY.md` allows a new pin but
-no patch inside `dep/`, and `router_handover` is the design of L099. The way out is a libzmq pin with an upstream fix,
-or a session id that travels in the join instead of the routing id.
+table as writable, and the write activation that the full pipe still owes then trips the assertion. The steps are a
+`DEALER` that does not read, a message of it that a poll of the `ROUTER` has fetched, a second `DEALER` with the same
+routing id, then the first one reads; without the fetched message, or without a full queue, nothing happens. A client
+that stops reading on purpose could abort a node that lets the routing id of a session be taken over, so the session id
+travels in the join and the routing ids stay those of libzmq. `[RoomServer][testHandoverFault]` keeps the fault as the
+pitfall of L099: it runs the steps on the sockets of the node and passes, and with `NETCOM_TEST_HANDOVER_FAULT=1` it
+runs them with a chosen routing id and `router_handover` and aborts, which a step of the CI expects of the pinned
+libzmq. `[RoomServer][testRejoinFullQueue]` moves a session whose old connection stopped reading with a full queue. A
+send to a full session queue is dropped and counted as `sends_blocked` (section 6.1).
 
 ### 2.6 The client
 
@@ -265,8 +269,8 @@ player                         lobby                        room node (RoomServe
   | <------- MATCH_RESPONSE      |                              |
   |   node, room, endpoints, serverKey, ticket                  |
   | SUB subscribe room.<id>., then connect to the snapshot PUB  |
-  | DEALER (routing id = session id, CURVE with serverKey)      |
-  | JOIN_REQUEST room, name, ticket -------------------------->  | ticket, nonce, ban, rate limit
+  | DEALER (routing id of libzmq, CURVE with serverKey)         |
+  | JOIN_REQUEST room, name, ticket, session id -------------->  | ticket, nonce, ban, rate limit
   |                                                             | JOIN over the PAIR -> seat
   | <-------------------------------------------- JOIN_RESPONSE | JOINED <- entity id, tick, seed
   | <------------------------------------------ PLAYER_KEYFRAME | session
@@ -283,7 +287,7 @@ player                                                        room node
   | NACK channel 2, last tick ---------------------------------> | NACK -> keyframe requested
   | <--------------------------------------------- PLAYER_KEYFRAME | session
   | (session silent for SESSION_TIMEOUT_MSEC)                    | LOST: the player stands still
-  | JOIN_REQUEST with the same session id --------------------> | router_handover, RESUME with join token
+  | JOIN_REQUEST with the same session id --------------------> | session moves to the connection, RESUME
   | <------------------------------------ JOIN_RESPONSE RESUMED | keyframes of the player and the room
   | <----------------------------------------- KICK ROOM_CLOSED | node stops (control stop)
   | MATCH_REQUEST to the lobby, a new room as above              |
@@ -489,9 +493,9 @@ working directory, and `programs ended` fails a run whose node did not end with 
 under gdb, 5 under AddressSanitizer with UndefinedBehaviorSanitizer, 4 under ThreadSanitizer, 12 on the plain Debug
 build) and in the 15 days of 200 to 1000 bots after the fixes (2 under ThreadSanitizer, 2 under AddressSanitizer, 2
 soaks of 30 minutes), the abort did not come back, and the sanitizers reported nothing, so its cause is not proven.
-netcom calls no `abort` and no `assert`; the one abort found on the paths of the node is the handover fault of libzmq in
-section 2.5. Its precondition, a full session queue, is counted as `sends_blocked`, and that counter stayed at 0 in
-every run since it exists.
+netcom calls no `abort` and no `assert`; the one abort found on the paths of the node was the handover fault of libzmq
+in section 2.5, and the node no longer sets `router_handover`. Its precondition, a full session queue, is counted as
+`sends_blocked`, and that counter stayed at 0 in every run since it exists.
 
 ## 6. Run book
 
@@ -531,11 +535,12 @@ A room node (`netcom_cli control tcp://127.0.0.1:5611 statistics`):
 | `tickets_refused` | joins with a bad, expired or foreign ticket | rate above 5 percent of the joins: see 6.5 |
 | `tickets_reused` | tickets that came twice | any rise: a replay or a client that sends twice |
 | `sessions_lost`, `sessions_expired` | players that went silent | a burst: network trouble, not the node |
+| `sessions_moved` | joins that moved a session to a new connection | a burst: clients reconnect, network trouble |
 | `inputs_refused`, `kicks`, `joins_banned` | anti-cheat counters | a rise of `kicks` is the system working; `inputs_refused` rising with `tick_time_p99_us` far above the budget is an overloaded node whose players' inputs come late, which never kicks (section 3): move rooms |
 | `nacks` | keyframe requests from clients | a burst: a lossy network, a quiet rise per room is normal |
 | `rate_limited` | requests dropped by the limit of a peer | as in the lobby |
 | `commands_dropped` | commands that found the `PAIR` to the simulation full, a dropped `LEAVE` is sent again | any rise: the simulation does not keep up, move rooms, see 6.4 |
-| `sends_blocked` | messages to a session whose queue was full, dropped | any rise: a client that does not read its session, see the handover fault of section 2.5 |
+| `sends_blocked` | messages to a session whose queue was full, dropped | any rise: a client that does not read its session, section 2.5 |
 
 The load day prints the same numbers: `tick_p99` of the `measured` line is `tick_time_p99_us` of node 1.
 
