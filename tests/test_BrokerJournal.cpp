@@ -128,7 +128,7 @@ public:
     [[nodiscard]] static std::vector<uint8_t> getSubmitBytes(const JobTable::Job &job)
     {
         // the bytes that the broker keeps in the journal
-        const JobqMessages::SubmitRequest submitRequest(job.jobId, job.jobHeader, job.payload);
+        const JobqMessages::SubmitRequest submitRequest(job.jobId, job.jobHeader, job.payload, "");
         REQUIRE(submitRequest.getValid());
         return submitRequest.getBytes();
     }
@@ -1236,7 +1236,7 @@ TEST_CASE_METHOD(TestBrokerJournal,
     bool fitting = true;
     while (fitting) {
         MessageWriter::MessageWriter messageWriter;
-        messageWriter.writeArray(static_cast<uint32_t>(JobqDefinitions::SUBMIT_FIELD_COUNT));
+        messageWriter.writeArray(static_cast<uint32_t>(JobqDefinitions::UNNAMED_SUBMIT_FIELD_COUNT));
         messageWriter.writeUint(job.jobId);
         messageWriter.writeMap(3);
         messageWriter.writeString("service");
