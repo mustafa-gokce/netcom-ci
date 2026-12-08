@@ -7,6 +7,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -54,6 +55,16 @@ struct NodeEntry
 };
 
 /*
+ * Seat that the lobby gave to a player whose join the node has not reported yet.
+ */
+struct PendingSeat
+{
+    std::string name; // name of the player
+    std::chrono::milliseconds expiryTime
+        = std::chrono::milliseconds::zero(); // time at which the seat is given up
+};
+
+/*
  * Room as the lobby placed it.
  */
 struct RoomEntry
@@ -63,6 +74,10 @@ struct RoomEntry
     std::vector<std::string> playerNames; // seated players of the latest report
     size_t pendingCount = 0;              // tickets issued that the node has not reported yet
     bool reported = false;                // node reported the room at least once
+    bool selected = false;                // room took one credit of the selector when it was placed
+    std::chrono::milliseconds placedTime
+        = std::chrono::milliseconds::zero(); // time at which the lobby placed the room
+    std::vector<PendingSeat> pendingSeats;   // seats that wait for their players, one per ticket
 };
 
 /*
@@ -70,11 +85,20 @@ struct RoomEntry
  */
 struct Reservation
 {
-    std::string name;            // name of the player
-    uint32_t roomId = 0;         // new room of the player
-    uint32_t previousRoomId = 0; // room of the dead node
+    std::string name;    // name of the player
+    uint32_t roomId = 0; // new room of the player
     std::chrono::milliseconds expiryTime
         = std::chrono::milliseconds::zero(); // time at which the seat is given up
+};
+
+/*
+ * Rate limit of a peer of the ROUTER, a player or a node.
+ */
+struct PeerLimit
+{
+    std::unique_ptr<RateLimiter::RateLimiter> rateLimiter; // bucket of the messages of the peer
+    std::chrono::milliseconds seenTime
+        = std::chrono::milliseconds::zero(); // time of the latest message of the peer
 };
 
 /*
@@ -91,6 +115,7 @@ struct LobbyStatistics
     uint64_t ticketCount = 0;         // join tickets issued
     uint64_t deadNodeCount = 0;       // nodes that fell silent
     uint64_t replacedPlayerCount = 0; // players re-placed from dead nodes
+    uint64_t unplacedPlayerCount = 0; // players of dead nodes that found no node with space
     uint64_t reservationCount = 0;    // reservations that wait
     uint64_t refusedReportCount = 0;  // node reports with a missing or wrong node token
     uint64_t rateLimitedCount = 0;    // messages dropped by the rate limit of a peer
@@ -130,12 +155,12 @@ public:
 
 public:
     /*
-     * Get the bound endpoint of the ROUTER, empty before the start.
+     * Get the bound endpoint of the ROUTER, empty before the start and after the stop.
      */
     [[nodiscard]] std::string getEndpoint() const;
 
     /*
-     * Get the bound spectator endpoint of the proxy, empty before the start or without a proxy.
+     * Get the bound spectator endpoint of the proxy, empty without a proxy, before the start and after the stop.
      */
     [[nodiscard]] std::string getSpectatorEndpoint() const;
 
@@ -145,7 +170,7 @@ public:
     [[nodiscard]] std::string getServerKey() const;
 
     /*
-     * Get the counters of the lobby, from any thread.
+     * Get the counters of the lobby, from any thread, every answer that the lobby sent is counted.
      */
     [[nodiscard]] LobbyStatistics getLobbyStatistics() const;
 
@@ -166,11 +191,22 @@ protected:
     void onReceivedMessage(size_t socketIndex, std::vector<zmq::message_t> &frames) final;
 
     /*
-     * Find dead nodes and re-place their players, drop expired reservations and pending seats.
+     * Find dead nodes and re-place their players, drop expired reservations, pending seats and idle peers.
      */
     void maintain(std::chrono::milliseconds currentTime) final;
 
 private:
+    /*
+     * Check the rate limit of a peer, a peer that finds the bounded table full of active peers is refused.
+     */
+    [[nodiscard]] bool getPeerAllowed(const std::string &peerId,
+                                      std::chrono::milliseconds currentTime);
+
+    /*
+     * Forget the rate limits of the peers that were silent for the deactivation period.
+     */
+    void removeIdlePeers(std::chrono::milliseconds currentTime);
+
     /*
      * Answer a match request with a seat or a refusal.
      */
@@ -200,6 +236,67 @@ private:
     void replaceNode(uint32_t nodeId, std::chrono::milliseconds currentTime);
 
     /*
+     * Place a room of a dead node again with a reservation for each of its players, or count them as unplaced.
+     */
+    void replaceRoom(const RoomEntry &deadRoom, std::chrono::milliseconds currentTime);
+
+    /*
+     * Place a new room on the least loaded node, false when no node has a free room.
+     */
+    [[nodiscard]] bool placeRoom(uint32_t &roomId, std::chrono::milliseconds currentTime);
+
+    /*
+     * Get the seats of a room that are taken, the seated players and the tickets that wait.
+     */
+    [[nodiscard]] size_t getUsedSeatCount(const RoomEntry &roomEntry) const;
+
+    /*
+     * Get the room of a name that the lobby seated or gave a ticket, false for none.
+     */
+    [[nodiscard]] bool getRoomOfName(const std::string &playerName, uint32_t &roomId) const;
+
+    /*
+     * Keep a seat for a name in a room until the expiry time, a repeated request only moves the expiry.
+     */
+    void setPendingSeat(uint32_t roomId,
+                        const std::string &playerName,
+                        std::chrono::milliseconds expiryTime);
+
+    /*
+     * Take the reported rooms of a node over, drop the rooms that it no longer reports and set the credit.
+     */
+    void applyNodeRooms(uint32_t nodeId, std::chrono::milliseconds currentTime);
+
+    /*
+     * Remove a room and give its credit back when it took one.
+     */
+    void removeRoom(uint32_t roomId);
+
+    /*
+     * Tell the proxy to connect to the spectator endpoints of new nodes and to drop those of dead ones.
+     */
+    void syncSpectators();
+
+    /*
+     * Copy the counters for the threads that read them.
+     */
+    void publishStatistics();
+
+    /*
+     * Send a match answer to a peer.
+     */
+    void sendMatchResponse(const std::string &peerId,
+                           uint64_t requestId,
+                           const ArenaMessages::MatchResult &matchResult);
+
+    /*
+     * Send an error response to a peer.
+     */
+    void sendErrorResponse(const std::string &peerId,
+                           Definitions::MessageStatusType messageStatusType,
+                           uint64_t requestId);
+
+    /*
      * Send an envelope to a peer of the ROUTER.
      */
     void sendToPeer(const std::string &peerId,
@@ -221,15 +318,17 @@ private:
     std::map<uint32_t, NodeEntry> nodeEntries;       // living nodes by node id
     std::map<uint32_t, RoomEntry> roomEntries;       // placed rooms by room id
     std::map<std::string, Reservation> reservations; // seats of re-placed players by name
-    std::map<std::string, std::unique_ptr<RateLimiter::RateLimiter>>
-        rateLimiters;                   // rate limit of every peer
-    std::string serverPublicKey;        // Z85 CURVE public key, empty for NULL
-    std::string serverSecretKey;        // Z85 CURVE secret key, never logged
-    uint32_t nextRoomId;                // id of the next placed room
-    size_t routerIndex;                 // reactor index of the ROUTER
-    mutable std::mutex statisticsMutex; // lock of the endpoint and the statistics
-    std::string boundEndpoint;          // bound ROUTER endpoint
-    LobbyStatistics lobbyStatistics;    // counters of the lobby
+    std::map<std::string, PeerLimit> peerLimits;    // rate limits of the active peers by routing id
+    std::string serverPublicKey;                    // Z85 CURVE public key, empty for NULL
+    std::set<std::string> wantedSpectatorEndpoints; // node feeds that the proxy should connect to
+    std::set<std::string> announcedSpectatorEndpoints; // node feeds that the proxy was told about
+    LobbyStatistics workStatistics;                    // counters of the lobby thread
+    std::string boundSpectatorEndpoint;                // bound spectator endpoint
+    uint32_t nextRoomId;                               // id of the next placed room
+    size_t routerIndex;                                // reactor index of the ROUTER
+    mutable std::mutex statisticsMutex;                // lock of the endpoint and the statistics
+    std::string boundEndpoint;                         // bound ROUTER endpoint
+    LobbyStatistics lobbyStatistics;                   // counters of the lobby
 };
 
 } // namespace netcom::Lobby
