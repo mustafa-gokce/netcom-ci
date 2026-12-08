@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <deque>
 #include <fstream>
+#include <map>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -16,13 +17,16 @@
 #include "../../../core/include/Clock.h"
 #include "../../../core/include/RetryPolicy.h"
 #include "../../../core/include/RetryReport.h"
+#include "../../../message/include/Envelope.h"
 #include "../../../patterns/include/RequestClient.h"
 #include "../../../patterns/include/RequestHandler.h"
+#include "../../../security/include/CurveKeyPair.h"
 #include "../../../transport/include/Context.h"
 #include "../../../transport/include/Poller.h"
 #include "../../../transport/include/Reactor.h"
 #include "../../../transport/include/ReactorHandler.h"
 #include "../../../transport/include/Socket.h"
+#include "../../../transport/include/SocketOptions.h"
 #include "../../common/include/Terminal.h"
 #include "../include/ArenaDefinitions.h"
 #include "../include/ArenaMessages.h"
@@ -105,7 +109,9 @@ public:
      * The own player is predicted from the unacknowledged inputs and corrected beyond the reconciliation tolerance.
      * The others are drawn INTERPOLATION_DELAY_MSEC in the past between the two snapshots around that time.
      * A missing keyframe of a channel is NACKed once per keyframe interval, never in a loop.
-     * A silent room makes the client rejoin with the RetryPolicy, an exhausted policy gives up with its RetryReport.
+     * A silent session makes the client rejoin with the RetryPolicy, an exhausted policy gives up with its RetryReport.
+     * With a lobby, a refused ticket, a full room and a closed room send the client to the lobby for a new room.
+     * An input is never for a tick beyond the lead window of the newest snapshot, so a slow room refuses none.
      * Every frame can go to a CSV trace: time, tick, true, received, predicted and rendered positions.
      */
     explicit PlayerClient(Context::Context &context,
@@ -125,7 +131,7 @@ public:
 public:
     /*
      * Open the terminal of an interactive client, the trace and the sockets, then ask the lobby or join the room.
-     * Get false for a terminal, trace file or socket that can not be opened.
+     * Get false for a terminal, trace file or socket that can not be opened, the client is then closed and idle again.
      */
     [[nodiscard]] bool start();
 
@@ -151,7 +157,7 @@ public:
     void leave();
 
     /*
-     * Close the sockets, the trace and the terminal.
+     * Close the sockets, the trace and the terminal; a client that still plays ends as left and stays closed.
      */
     void close();
 
@@ -222,6 +228,11 @@ protected:
 
 private:
     /*
+     * Open the terminal, the trace and the sockets, then ask the lobby or join the room, false on a failure.
+     */
+    [[nodiscard]] bool openClient();
+
+    /*
      * Open the session DEALER with the session id and the snapshot SUB, and send the join.
      */
     [[nodiscard]] bool joinRoom(std::chrono::milliseconds currentTime);
@@ -257,6 +268,78 @@ private:
      */
     void render(std::chrono::milliseconds currentTime);
 
+    /*
+     * Handle the answer of the room to a join: seat, refusal or resume.
+     */
+    void handleJoinResponse(const ArenaMessages::JoinResult &joinResult,
+                            std::chrono::milliseconds currentTime);
+
+    /*
+     * Apply a keyframe or a delta of a channel to the states of the view and keep the snapshot.
+     */
+    void handleSnapshot(ArenaDefinitions::ChannelType channelType,
+                        const Envelope::Envelope &envelope,
+                        std::chrono::milliseconds currentTime);
+
+    /*
+     * Start an attempt of the join or of the match request, ask the lobby after the first rejoin attempt.
+     */
+    void startAttempt(std::chrono::milliseconds currentTime);
+
+    /*
+     * End the attempt without an answer, wait for the delay of the retry policy or give up.
+     */
+    void failAttempt(std::chrono::milliseconds currentTime);
+
+    /*
+     * End the session with the state and the text of the overlay.
+     */
+    void finish(ArenaDefinitions::ClientStateType clientStateType, std::string_view text);
+
+    /*
+     * Send the join request of the current endpoints on the session socket.
+     */
+    [[nodiscard]] bool sendJoin(std::chrono::milliseconds currentTime);
+
+    /*
+     * Send one input with the next sequence and keep it until the room acknowledges it.
+     */
+    [[nodiscard]] bool sendInput(uint64_t tick, uint8_t inputFlags, bool predicted);
+
+    /*
+     * Send a NACK for the channel unless one went out within the keyframe interval.
+     */
+    void sendNack(ArenaDefinitions::ChannelType channelType, std::chrono::milliseconds currentTime);
+
+    /*
+     * Send the envelope of a message to the room on the session socket without waiting.
+     */
+    [[nodiscard]] bool sendEnvelope(uint16_t messageType, const std::vector<uint8_t> &body);
+
+    /*
+     * Set the CURVE options of the session socket from the key of the room.
+     */
+    [[nodiscard]] bool setSecurityOptions(SocketOptions::SocketOptions &socketOptions) const;
+
+    /*
+     * Write a line of the trace, nothing without a trace file.
+     */
+    void writeTrace(std::chrono::milliseconds time,
+                    std::string_view kind,
+                    uint16_t entityId,
+                    uint64_t tick,
+                    const ArenaMessages::EntityState &entityState);
+
+    /*
+     * Get the time of the room in milliseconds that the client clock shows at the time.
+     */
+    [[nodiscard]] int64_t getRoomTime(std::chrono::milliseconds currentTime) const;
+
+    /*
+     * Get the lines of the overlay under the map.
+     */
+    [[nodiscard]] ArenaView::Overlay getOverlay(std::chrono::milliseconds currentTime) const;
+
 private:
     Context::Context &context;                     // reference for context
     const Clock::Clock &clock;                     // reference for clock
@@ -285,26 +368,46 @@ private:
     std::deque<InputQueue::QueuedInput> pendingInputs; // inputs that the room has not acknowledged
     World::Entity predictedEntity;                     // own player as predicted
     uint8_t inputFlags;                                // held input flags
-    std::chrono::milliseconds keyReleaseTime;   // time at which the held keys count as released
-    uint64_t nextSequence;                      // sequence of the next input
-    uint64_t lastInputTick;                     // tick of the latest input sent
-    uint32_t attempt;                           // rejoin attempt, zero while playing
-    std::chrono::milliseconds firstAttemptTime; // time of the first rejoin attempt
-    std::chrono::milliseconds nextAttemptTime;  // time of the next rejoin attempt
-    std::chrono::milliseconds lastReceivedTime; // time of the latest message of the room
-    std::chrono::milliseconds lastSentTime;     // time of the latest message to the room
-    std::chrono::milliseconds lastNackTime;     // time of the latest NACK
-    std::chrono::milliseconds nextRenderTime;   // time of the next frame
-    std::chrono::milliseconds joinTime;         // time of the join answer, the tick estimate base
-    uint64_t lobbyRequestId;                    // request id of the pending match request
-    uint64_t secondByteCount;                   // received bytes of the current second
-    std::chrono::milliseconds secondStartTime;  // start of the current second
-    bool retryReportSet;                        // retry report holds a report
-    RetryReport::RetryReport retryReport;       // latest retry report
-    PlayerStatistics playerStatistics;          // counters and state
-    size_t sessionIndex;                        // reactor index of the DEALER
-    size_t snapshotIndex;                       // reactor index of the SUB
-    size_t lobbyIndex;                          // reactor index of the lobby client
+    uint64_t nextSequence;                             // sequence of the next input
+    uint64_t lastInputTick;                            // tick of the latest input sent
+    uint32_t attempt;                                  // rejoin attempt, zero while playing
+    std::chrono::milliseconds firstAttemptTime;        // time of the first rejoin attempt
+    std::chrono::milliseconds nextAttemptTime;         // time of the next rejoin attempt
+    std::chrono::milliseconds lastReceivedTime;        // time of the latest message of the room
+    std::chrono::milliseconds lastSentTime;            // time of the latest message to the room
+    std::chrono::milliseconds nextRenderTime;          // time of the next frame
+    std::chrono::milliseconds joinTime;        // time of the join answer, the tick estimate base
+    uint64_t lobbyRequestId;                   // request id of the pending match request
+    uint64_t secondByteCount;                  // received bytes of the current second
+    std::chrono::milliseconds secondStartTime; // start of the current second
+    bool retryReportSet;                       // retry report holds a report
+    RetryReport::RetryReport retryReport;      // latest retry report
+    PlayerStatistics playerStatistics;         // counters and state
+    size_t sessionIndex;                       // reactor index of the DEALER
+    size_t snapshotIndex;                      // reactor index of the SUB
+    size_t lobbyIndex;                         // reactor index of the lobby client
+    std::string commandEndpoint;               // command endpoint of the room of the session
+    std::string snapshotEndpoint;              // snapshot endpoint of the room of the session
+    std::string serverKey;                     // Z85 CURVE key of the room, empty for none
+    std::vector<uint8_t> ticket;               // join ticket of the lobby, empty for none
+    CurveKeyPair::CurveKeyPair clientKeyPair;  // CURVE pair of the lobby connection
+    bool awaitingAnswer;                       // attempt waits for its answer until its deadline
+    bool quitRequested;                        // player pressed the key to leave
+    uint64_t joinRequestId;                    // request id of the latest join
+    uint64_t heartbeatCounter;                 // heartbeats sent
+    std::vector<std::string> attemptEndpoints; // endpoints of the attempts for the retry report
+    std::deque<std::chrono::milliseconds> pendingSentTimes; // send times of the pending inputs
+    std::map<uint8_t, std::chrono::milliseconds> nackTimes; // time of the latest NACK per channel
+    std::map<uint8_t, std::chrono::milliseconds> keyExpiryTimes; // time that each held key expires
+    bool roomKeyframeHeld;                 // a keyframe of the room channel arrived
+    bool playerKeyframeHeld;               // a keyframe of the player channel arrived
+    bool joined;                           // join answer gave a seat in this session
+    std::string connectedSnapshotEndpoint; // snapshot endpoint that the SUB is connected to
+    uint32_t subscribedRoomId;             // room of the subscription of the SUB
+    std::string messageText;               // last kick, refusal or give-up text
+    std::string rosterText;                // names and scores of the room
+    bool socketsWatched;                   // sockets are on the reactor, a restart adds none
+    bool lobbyFirst; // next attempt asks the lobby, the room of the session is gone or refused
 };
 
 } // namespace netcom::PlayerClient
