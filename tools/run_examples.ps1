@@ -6,6 +6,8 @@
 # The PowerShell twin of tools/run_examples.sh for Windows, it builds nothing either.
 # Every example ends by itself in its default mode, a long-running one gets the arguments that examples/README.md lists
 # for the runner, so its output stays deterministic. The draft example is skipped with a line when it is not built.
+# Every example must also answer --help with its usage on the standard output and exit code 0, and an unknown option with its
+# usage on the standard error and exit code 64.
 # Exit code 0 of an example is the expected result, 1 is not, 64 is a wrong command line.
 # Every example runs before the exit code is set.
 # It needs PowerShell 7 (pwsh), the Windows PowerShell 5.1 of the system is too old.
@@ -90,6 +92,33 @@ function run_example([string] $program, [string] $logFile, [string] $exampleName
     return $process.ExitCode
 }
 
+# check the usage contract of an example: --help prints the usage on the standard output and ends with 0,
+# an unknown option names its reason and prints the usage on the standard error and ends with 64
+function test_usage([string] $program, [string] $programName) {
+    $helpLog = Join-Path $WORK_DIRECTORY "$programName.help"
+    $misuseLog = Join-Path $WORK_DIRECTORY "$programName.misuse"
+    $helpProcess = Start-Process -FilePath $program -ArgumentList '--help' -PassThru -NoNewWindow -RedirectStandardOutput $helpLog -RedirectStandardError "$helpLog.err"
+    $null = $helpProcess.Handle
+    $helpProcess.WaitForExit()
+    $misuseProcess = Start-Process -FilePath $program -ArgumentList '--unknown-option' -PassThru -NoNewWindow -RedirectStandardOutput $misuseLog -RedirectStandardError "$misuseLog.err"
+    $null = $misuseProcess.Handle
+    $misuseProcess.WaitForExit()
+    $helpText = (Get-Content $helpLog -Raw)
+    $helpErrorText = (Get-Content "$helpLog.err" -Raw)
+    $misuseText = (Get-Content $misuseLog -Raw)
+    $misuseErrorText = (Get-Content "$misuseLog.err" -Raw)
+    $usageLine = "usage: $programName [options]"
+    if ($helpProcess.ExitCode -ne 0 -or $helpErrorText -or -not $helpText -or -not $helpText.StartsWith($usageLine)) {
+        [Console]::Error.WriteLine("usage   ${programName}: --help must print the usage on the standard output and end with 0 (exit code $($helpProcess.ExitCode))")
+        return $false
+    }
+    if ($misuseProcess.ExitCode -ne 64 -or $misuseText -or -not $misuseErrorText -or -not $misuseErrorText.Contains($usageLine)) {
+        [Console]::Error.WriteLine("usage   ${programName}: an unknown option must print the usage on the standard error and end with 64 (exit code $($misuseProcess.ExitCode))")
+        return $false
+    }
+    return $true
+}
+
 # run every example of the examples directory in the order of its number
 $failedExamples = @()
 $skippedExamples = @()
@@ -126,6 +155,10 @@ try {
         if ($exitCode -ne 0) {
             Get-Content $logFile, "$logFile.err" -ErrorAction SilentlyContinue | ForEach-Object { [Console]::Error.WriteLine($_) }
             [Console]::Error.WriteLine("failed   $programName (exit code $exitCode)")
+            $failedExamples += $programName
+            continue
+        }
+        if (-not (test_usage $program $programName)) {
             $failedExamples += $programName
             continue
         }
