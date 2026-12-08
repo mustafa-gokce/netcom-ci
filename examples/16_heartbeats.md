@@ -89,9 +89,9 @@ Run `build/netcom_example_16_heartbeats --help`. It prints the usage on the stan
 
 ```
 usage: netcom_example_16_heartbeats [options] [server | client ENDPOINT]
-  --help             print this usage text and exit
-  --port PORT        port of the server
-  --seconds SECONDS  run time of the server or the client, 10 by default
+  --help       print this usage text and exit
+  --port PORT  port of the server, 0 lets the system pick it (0 to 65535, default 0)
+  --seconds N  run time of the server or the client in seconds (1 to 86400, default 10)
   Without arguments the example runs three experiments on the loopback interface.
 ```
 

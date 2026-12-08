@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -23,15 +24,13 @@
 #include "../transport/include/SocketOptions.h"
 
 /*
- * Parse the command line, warn the user and get false on any error.
+ * Parse the arguments outside the options and get false with the reason on any error.
  * The mode is empty for the self-test, server or client otherwise.
  */
-[[nodiscard]] bool parseCommandLine(int argc,
-                                    char *argv[],
-                                    std::string &mode,
-                                    std::string &endpoint,
-                                    uint16_t &port,
-                                    uint32_t &seconds);
+[[nodiscard]] bool parseArguments(const std::vector<std::string> &arguments,
+                                  std::string &mode,
+                                  std::string &endpoint,
+                                  std::string &reason);
 
 /*
  * Get the options of a socket with the short heartbeats of this example.
@@ -140,13 +139,23 @@ int main(int argc, char *argv[])
     using namespace netcom;
 
     // the command line answers --help and a wrong command line by itself
+    static constexpr uint64_t maximumPort = std::numeric_limits<uint16_t>::max();
+    static constexpr uint64_t defaultSeconds = 10;
+    static constexpr uint64_t maximumSeconds = 86400;
     CommandLine::CommandLine commandLine("netcom_example_16_heartbeats", "");
     commandLine.setArguments("[server | client ENDPOINT]", 0, 2);
-    commandLine.addTextOption("--port", "PORT", "port of the server", "");
-    commandLine.addTextOption("--seconds",
-                              "SECONDS",
-                              "run time of the server or the client, 10 by default",
-                              "");
+    commandLine.addNumberOption("--port",
+                                "PORT",
+                                "port of the server, 0 lets the system pick it",
+                                0,
+                                0,
+                                maximumPort);
+    commandLine.addNumberOption("--seconds",
+                                "N",
+                                "run time of the server or the client in seconds",
+                                defaultSeconds,
+                                1,
+                                maximumSeconds);
     commandLine.addNote(
         "Without arguments the example runs three experiments on the loopback interface.");
     int commandLineExitCode = 0;
@@ -154,19 +163,23 @@ int main(int argc, char *argv[])
         return commandLineExitCode;
     }
 
-    // settings of the example
-    static constexpr int invalidCommandLineExitCode = 64;
-    static constexpr uint32_t defaultSeconds = 10;
-
-    // command line must be valid
+    // the arguments outside the options must be valid
     std::string mode;
     std::string endpoint;
-    uint16_t port = 0;
-    uint32_t seconds = defaultSeconds;
-    if (!parseCommandLine(argc, argv, mode, endpoint, port, seconds)) {
-        Utils::printErrorLine(commandLine.getUsageText());
-        return invalidCommandLineExitCode;
+    std::string reason;
+    if (!parseArguments(commandLine.getArguments(), mode, endpoint, reason)) {
+        return commandLine.refuse(reason);
     }
+
+    // only the server takes a port, and the self-test has a run time of its own
+    if (mode != "server" && commandLine.getGiven("--port")) {
+        return commandLine.refuse("the option --port needs server");
+    }
+    if (mode.empty() && commandLine.getGiven("--seconds")) {
+        return commandLine.refuse("the option --seconds needs server or client");
+    }
+    const uint16_t port = static_cast<uint16_t>(commandLine.getNumber("--port"));
+    const uint32_t seconds = static_cast<uint32_t>(commandLine.getNumber("--seconds"));
 
     // the server mode runs until its time passes or Ctrl-C
     Context::Context context;
@@ -207,72 +220,35 @@ int main(int argc, char *argv[])
     return 0;
 }
 
-bool parseCommandLine(const int argc,
-                      char *argv[],
-                      std::string &mode,
-                      std::string &endpoint,
-                      uint16_t &port,
-                      uint32_t &seconds)
+bool parseArguments(const std::vector<std::string> &arguments,
+                    std::string &mode,
+                    std::string &endpoint,
+                    std::string &reason)
 {
     using namespace netcom;
 
     // no arguments run the self-test
-    const std::vector<std::string> arguments(argv + 1, argv + argc);
     if (arguments.empty()) {
         return true;
     }
 
-    // mode must be server or client
-    mode = arguments.at(0);
-    if (mode != "server" && mode != "client") {
-        Utils::logWarning("Expected no arguments, server or client");
-        return false;
+    // the server takes no endpoint
+    mode = arguments.front();
+    if (mode == "server" && arguments.size() == 1) {
+        return true;
     }
 
-    // client must have the TCP endpoint of the server
-    size_t optionIndex = 1;
-    if (mode == "client" && (arguments.size() < 2 || !Endpoint::isTcpEndpoint(arguments.at(1)))) {
-        Utils::logWarning("The client needs the tcp endpoint of the server");
-        return false;
+    // the client needs the TCP endpoint of the server
+    static constexpr size_t clientArgumentCount = 2;
+    if (mode == "client" && arguments.size() == clientArgumentCount
+        && Endpoint::isTcpEndpoint(arguments.back())) {
+        endpoint = arguments.back();
+        return true;
     }
 
-    // the endpoint of the client comes before the options
-    if (mode == "client") {
-        endpoint = arguments.at(1);
-        optionIndex = 2;
-    }
-
-    // every option has a value after it
-    while (optionIndex < arguments.size()) {
-        // option must have a value
-        if (optionIndex + 1 >= arguments.size()) {
-            // warn the user
-            const std::string warningMessage = "Missing value after " + arguments.at(optionIndex);
-            Utils::logWarning(warningMessage);
-            return false;
-        }
-
-        // run time must be a number
-        const std::string &option = arguments.at(optionIndex);
-        const std::string &value = arguments.at(optionIndex + 1);
-        optionIndex += 2;
-        if (option == "--seconds" && Utils::parseUint32(value, seconds)) {
-            continue;
-        }
-
-        // port of the server must be a number, 0 lets the system pick it
-        if (mode == "server" && option == "--port" && Utils::parseUint16(value, port)) {
-            continue;
-        }
-
-        // warn the user
-        const std::string warningMessage = "Wrong option or value: " + option + " " + value;
-        Utils::logWarning(warningMessage);
-        return false;
-    }
-
-    // command line parsed successfully
-    return true;
+    // everything else is wrong
+    reason = "expected no argument, server or client with the tcp endpoint of the server";
+    return false;
 }
 
 netcom::SocketOptions::SocketOptions getHeartbeatOptions()
