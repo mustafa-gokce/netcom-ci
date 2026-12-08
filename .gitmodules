@@ -16,3 +16,6 @@
 [submodule "dep/sqlite-amalgamation"]
 	path = dep/sqlite-amalgamation
 	url = https://github.com/rhuijben/sqlite-amalgamation.git
+[submodule "dep/zlib"]
+	path = dep/zlib
+	url = https://github.com/madler/zlib.git
