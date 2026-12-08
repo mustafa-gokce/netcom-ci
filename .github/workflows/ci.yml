@@ -113,13 +113,26 @@ jobs:
           report_paths: test_results_junit.xml
           check_name: unit tests (gcc 7)
 
-  linux-gcc:
-    name: linux (gcc)
+  linux:
+    name: linux (${{ matrix.compiler }})
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - compiler: gcc
+            cc: gcc
+            cxx: g++
+            cxx-flags: ''
+          - compiler: clang
+            cc: clang-18
+            cxx: clang++-18
+            cxx-flags: '-Wno-unknown-warning-option'
     env:
-      CC: gcc
-      CXX: g++
+      CC: ${{ matrix.cc }}
+      CXX: ${{ matrix.cxx }}
+      CXXFLAGS: ${{ matrix.cxx-flags }}
       CMAKE_C_COMPILER_LAUNCHER: ccache
       CMAKE_CXX_COMPILER_LAUNCHER: ccache
     steps:
@@ -137,10 +150,10 @@ jobs:
         uses: actions/cache@v6
         with:
           path: .ccache
-          key: ccache-linux-gcc-${{ steps.dependencies.outputs.pins }}
+          key: ccache-linux-${{ matrix.compiler }}-${{ steps.dependencies.outputs.pins }}
       - name: Build Debug
         run: |
-          g++ --version
+          ${{ matrix.cxx }} --version
           cmake -S . -B build-debug -G Ninja -DCMAKE_BUILD_TYPE=Debug
           cmake --build build-debug
       - name: Show the help of every program
@@ -209,7 +222,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: netcom-gcc-build-${{ github.run_number }}
+          name: netcom-${{ matrix.compiler }}-build-${{ github.run_number }}
           path: |
             build-release/netcom_*
             !build-release/netcom_test
@@ -221,118 +234,7 @@ jobs:
         uses: mikepenz/action-junit-report@v6
         with:
           report_paths: test_results_junit.xml
-          check_name: unit tests (gcc)
-
-  linux-clang:
-    name: linux (clang)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env:
-      CC: clang-18
-      CXX: clang++-18
-      CXXFLAGS: -Wno-unknown-warning-option
-      CMAKE_C_COMPILER_LAUNCHER: ccache
-      CMAKE_CXX_COMPILER_LAUNCHER: ccache
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          submodules: recursive
-      - name: Install tools
-        run: sudo apt-get update && sudo apt-get install -y ninja-build gdb ccache
-      - name: Key the compiler cache by the dependency pins
-        id: dependencies
-        run: |
-          echo "CCACHE_DIR=$GITHUB_WORKSPACE/.ccache" >> "$GITHUB_ENV"
-          echo "pins=$(git ls-tree HEAD dep/ | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
-      - name: Restore the compiler cache
-        uses: actions/cache@v6
-        with:
-          path: .ccache
-          key: ccache-linux-clang-${{ steps.dependencies.outputs.pins }}
-      - name: Build Debug
-        run: |
-          clang++-18 --version
-          cmake -S . -B build-debug -G Ninja -DCMAKE_BUILD_TYPE=Debug
-          cmake --build build-debug
-      - name: Show the help of every program
-        run: |
-          count=0
-          for program in build-debug/netcom_*; do
-            case "$(basename "$program")" in
-              netcom_test | netcom_example_* | netcom_fuzz_*) continue ;;
-            esac
-            if [ -f "$program" ] && [ -x "$program" ]; then
-              "$program" --help
-              count=$((count + 1))
-            fi
-          done
-          echo "programs with help: $count"
-      - name: Unit tests under the debugger
-        run: |
-          gdb --batch -ex 'set pagination off' -ex run -ex bt -ex "quit \$_exitcode" \
-            --args ./build-debug/netcom_test --order decl \
-            --reporter "JUnit::out=$PWD/test_results_junit.xml" \
-            --reporter "xml::out=$PWD/test_results.xml" \
-            --reporter console
-      - name: Capabilities of the linked libraries
-        run: build-debug/netcom_test '[Capability]' --order decl --reporter console
-      - name: Run every example
-        run: tools/run_examples.sh build-debug
-      - name: Unit tests with the small message limits
-        run: tools/run_small_limit_test.sh --build-dir build-small-limit
-      - name: Python self tests
-        run: |
-          shopt -s nullglob
-          for script in tools/*.py tools/analysis/*.py tests/e2e/*.py fuzz/*.py; do
-            if python3 "$script" --help | grep -q -- '--self-test'; then
-              echo "== $script"
-              python3 "$script" --self-test
-            fi
-          done
-      - name: End to end smoke of every script
-        run: |
-          shopt -s nullglob
-          scripts=(tests/e2e/*_test.sh)
-          for script in "${scripts[@]}"; do
-            echo "== $script"
-            "$script" build-debug
-          done
-          echo "end to end scripts passed: ${#scripts[@]}"
-      - name: Chaos smoke of the four studies through the hostile relay
-        run: |
-          count=0
-          for name in ledger_faults ledger_day jobq_once fleet_fanout arena_load; do
-            script="tests/e2e/${name}_test.sh"
-            if [ ! -e "$script" ]; then
-              echo "skipped  $name ($script does not exist yet)"
-              continue
-            fi
-            echo "== $script through the relay"
-            "$script" build-debug --relay wan
-            count=$((count + 1))
-          done
-          echo "chaos scripts passed: $count"
-      - name: Build Release
-        run: |
-          cmake -S . -B build-release -G Ninja -DCMAKE_BUILD_TYPE=Release
-          cmake --build build-release
-      - name: Archive executables and test results
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: netcom-clang-build-${{ github.run_number }}
-          path: |
-            build-release/netcom_*
-            !build-release/netcom_test
-            test_results_junit.xml
-            test_results.xml
-          if-no-files-found: ignore
-      - name: Publish test results
-        if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-        uses: mikepenz/action-junit-report@v6
-        with:
-          report_paths: test_results_junit.xml
-          check_name: unit tests (clang)
+          check_name: unit tests (${{ matrix.compiler }})
 
   windows:
     name: windows (mingw 7.3)
