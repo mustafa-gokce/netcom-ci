@@ -2,7 +2,6 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
-#include <deque>
 #include <functional>
 #include <map>
 #include <memory>
@@ -26,6 +25,7 @@
 #include "../security/include/KeyStore.h"
 #include "../security/include/TokenAuthority.h"
 #include "../tests/MockClock.h"
+#include "../tests/MockPlayer.h"
 #include "../tests/TestSupport.h"
 #include "../transport/include/Context.h"
 #include "../transport/include/Socket.h"
@@ -34,377 +34,6 @@ using namespace netcom;
 using namespace std::chrono_literals;
 
 namespace {
-
-class MockPlayer final
-{
-public:
-    /*
-     * Player of the tests: a DEALER whose routing id is its session id, with the messages it received.
-     */
-    explicit MockPlayer(Context::Context &context, const uint8_t number)
-        : sessionId(ArenaSettings::SESSION_ID_SIZE, number)
-        , socket(context, Definitions::SocketType::DEALER, "mock player " + std::to_string(number))
-        , received()
-        , nextRequestId(1)
-        , snapshotTick(0)
-        , acknowledgedSequence(0)
-        , keyframeCount(0)
-        , deltaCount(0)
-        , keyframeStates()
-    {}
-    ~MockPlayer() = default;
-
-    // delete copy constructor and copy assignment operator
-    MockPlayer(const MockPlayer &) = delete;
-    MockPlayer &operator=(const MockPlayer &) = delete;
-
-    // delete move constructor and move assignment operator
-    MockPlayer(MockPlayer &&) = delete;
-    MockPlayer &operator=(MockPlayer &&) = delete;
-
-public:
-    /*
-     * Open the DEALER with the session id as routing id and connect it, CURVE when a server key is given.
-     */
-    [[nodiscard]] bool open(const std::string &endpoint,
-                            const std::string &serverKey = std::string())
-    {
-        // the routing id is the session id
-        SocketOptions::SocketOptions socketOptions;
-        socketOptions.routingId = this->sessionId;
-        if (!serverKey.empty()) {
-            CurveKeyPair::CurveKeyPair curveKeyPair;
-            if (CurveKeys::generate(curveKeyPair) != CurveKeys::KeyStatusType::VALID) {
-                return false;
-            }
-            socketOptions.mechanismType = Definitions::MechanismType::CURVE;
-            socketOptions.curvePublicKey = curveKeyPair.publicKey;
-            socketOptions.curveSecretKey = curveKeyPair.secretKey;
-            socketOptions.curveServerKey = serverKey;
-        }
-
-        // expose whether the player connected
-        return this->socket.open(socketOptions) == Definitions::SocketStatusType::OPENED
-               && this->socket.connect(endpoint) == Definitions::SocketStatusType::CONNECTED;
-    }
-
-    /*
-     * Send an envelope of a message type with the next request id and get the request id.
-     */
-    uint64_t send(const uint16_t messageType, const std::vector<uint8_t> &body)
-    {
-        // build the envelope
-        const uint64_t requestId = this->nextRequestId;
-        ++this->nextRequestId;
-        const Envelope::Envelope envelope(messageType, requestId, 1700000000000ms, body);
-        REQUIRE(envelope.getValid());
-        this->sendBytes(envelope.getBytes());
-        return requestId;
-    }
-
-    /*
-     * Send bytes as the one frame of a message.
-     */
-    void sendBytes(const std::vector<uint8_t> &bytes)
-    {
-        // send without blocking
-        std::vector<zmq::message_t> frames;
-        frames.emplace_back(bytes.data(), bytes.size());
-        REQUIRE(this->socket.send(frames, true) == Definitions::SocketStatusType::SENT);
-    }
-
-    /*
-     * Send a join request and get its request id.
-     */
-    uint64_t sendJoin(const uint8_t version,
-                      const uint32_t roomId,
-                      const std::string &name,
-                      const std::vector<uint8_t> &ticket = std::vector<uint8_t>())
-    {
-        // the body is the join request
-        const ArenaMessages::JoinRequest joinRequest(version, roomId, name, ticket);
-        REQUIRE(joinRequest.getValid());
-        return this->send(ArenaDefinitions::fromArenaMessageType(
-                              ArenaDefinitions::ArenaMessageType::JOIN_REQUEST),
-                          joinRequest.getBytes());
-    }
-
-    /*
-     * Send a join request on a connection whose handshake fails.
-     * A DEALER drops its pipe when the handshake fails, so a request after that finds no pipe and would block.
-     */
-    void sendRefusedJoin(const std::string &name)
-    {
-        // the envelope of the join request
-        const ArenaMessages::JoinRequest joinRequest(ArenaDefinitions::ARENA_PROTOCOL_VERSION,
-                                                     0,
-                                                     name,
-                                                     std::vector<uint8_t>());
-        REQUIRE(joinRequest.getValid());
-        const Envelope::Envelope envelope(ArenaDefinitions::fromArenaMessageType(
-                                              ArenaDefinitions::ArenaMessageType::JOIN_REQUEST),
-                                          this->nextRequestId,
-                                          1700000000000ms,
-                                          joinRequest.getBytes());
-        ++this->nextRequestId;
-        REQUIRE(envelope.getValid());
-
-        // send without blocking, the request waits for the handshake or finds the pipe gone
-        std::vector<zmq::message_t> frames;
-        frames.emplace_back(envelope.getBytes().data(), envelope.getBytes().size());
-        const Definitions::SocketStatusType socketStatus = this->socket.send(frames, true);
-        REQUIRE((socketStatus == Definitions::SocketStatusType::SENT
-                 || socketStatus == Definitions::SocketStatusType::WOULD_BLOCK));
-    }
-
-    /*
-     * Send an input and get its request id.
-     */
-    uint64_t sendInput(const uint64_t sequence, const uint64_t tick, const uint8_t inputFlags)
-    {
-        // the body is the input
-        const ArenaMessages::InputMessage inputMessage(sequence, tick, inputFlags);
-        return this->send(ArenaDefinitions::fromArenaMessageType(
-                              ArenaDefinitions::ArenaMessageType::INPUT),
-                          inputMessage.getBytes());
-    }
-
-    /*
-     * Send a NACK of a channel.
-     */
-    void sendNack(const ArenaDefinitions::ChannelType channelType, const uint64_t lastTick)
-    {
-        // the body is the NACK
-        const ArenaMessages::NackMessage nackMessage(channelType, lastTick);
-        [[maybe_unused]] const uint64_t requestId
-            = this->send(ArenaDefinitions::fromArenaMessageType(
-                             ArenaDefinitions::ArenaMessageType::NACK),
-                         nackMessage.getBytes());
-    }
-
-    /*
-     * Send a leave.
-     */
-    void sendLeave()
-    {
-        // the body is the empty array
-        const ArenaMessages::LeaveMessage leaveMessage;
-        [[maybe_unused]] const uint64_t requestId
-            = this->send(ArenaDefinitions::fromArenaMessageType(
-                             ArenaDefinitions::ArenaMessageType::LEAVE),
-                         leaveMessage.getBytes());
-    }
-
-    /*
-     * Send an application heartbeat.
-     */
-    void sendHeartbeat()
-    {
-        // the body is the heartbeat message
-        const ControlMessages::HeartbeatMessage heartbeatMessage("mock", 1);
-        [[maybe_unused]] const uint64_t requestId
-            = this->send(Definitions::fromMessageType(Definitions::MessageType::HEARTBEAT),
-                         heartbeatMessage.getBytes());
-    }
-
-    /*
-     * Receive every waiting message and keep track of the envelopes and the snapshots.
-     */
-    void receiveAll()
-    {
-        // receive without blocking
-        std::vector<zmq::message_t> frames;
-        while (this->socket.receive(frames, true) == Definitions::SocketStatusType::RECEIVED) {
-            if (frames.size() != 1) {
-                continue;
-            }
-            Envelope::Envelope envelope;
-            if (Envelope::readEnvelope(static_cast<const uint8_t *>(frames.at(0).data()),
-                                       frames.at(0).size(),
-                                       envelope)
-                != Definitions::MessageStatusType::DECODED) {
-                continue;
-            }
-            this->received.push_back(envelope);
-            this->keepSnapshot(envelope);
-        }
-    }
-
-    /*
-     * Take the first envelope of a message type out of the received ones, get false when there is none.
-     */
-    [[nodiscard]] bool take(const ArenaDefinitions::ArenaMessageType arenaMessageType,
-                            Envelope::Envelope &envelope)
-    {
-        // look for the type after the waiting messages
-        this->receiveAll();
-        for (std::deque<Envelope::Envelope>::iterator iterator = this->received.begin();
-             iterator != this->received.end();
-             ++iterator) {
-            if (iterator->getMessageType()
-                == ArenaDefinitions::fromArenaMessageType(arenaMessageType)) {
-                envelope = *iterator;
-                this->received.erase(iterator);
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /*
-     * Take the first error response out of the received envelopes, get false when there is none.
-     */
-    [[nodiscard]] bool takeError(Envelope::Envelope &envelope)
-    {
-        // look for the generic error type after the waiting messages
-        this->receiveAll();
-        for (std::deque<Envelope::Envelope>::iterator iterator = this->received.begin();
-             iterator != this->received.end();
-             ++iterator) {
-            if (iterator->getMessageType()
-                == Definitions::fromMessageType(Definitions::MessageType::ERROR_RESPONSE)) {
-                envelope = *iterator;
-                this->received.erase(iterator);
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /*
-     * Wait for the answer to a join and get its result.
-     */
-    [[nodiscard]] ArenaMessages::JoinResult getJoinResult(uint64_t &requestId)
-    {
-        // wait for the join response
-        Envelope::Envelope envelope;
-        const bool answered = TestSupport::waitFor([this, &envelope]() {
-            return this->take(ArenaDefinitions::ArenaMessageType::JOIN_RESPONSE, envelope);
-        });
-        REQUIRE(answered);
-        const ArenaMessages::JoinResponse joinResponse(envelope.getBody().data(),
-                                                       envelope.getBody().size());
-        REQUIRE(joinResponse.getValid());
-        requestId = envelope.getRequestId();
-        return joinResponse.getJoinResult();
-    }
-
-    /*
-     * Get the number of received envelopes of a message type that are still waiting.
-     */
-    [[nodiscard]] size_t getReceivedCount(const ArenaDefinitions::ArenaMessageType arenaMessageType)
-    {
-        // count the type after the waiting messages
-        this->receiveAll();
-        const uint16_t messageType = ArenaDefinitions::fromArenaMessageType(arenaMessageType);
-        return static_cast<size_t>(std::count_if(this->received.cbegin(),
-                                                 this->received.cend(),
-                                                 [messageType](const Envelope::Envelope &envelope) {
-                                                     // envelope must be of the type
-                                                     return envelope.getMessageType()
-                                                            == messageType;
-                                                 }));
-    }
-
-    /*
-     * Close the socket.
-     */
-    void close()
-    {
-        // close in the thread of the test
-        this->socket.close();
-    }
-
-public:
-    /*
-     * Get the tick of the latest snapshot of the player view.
-     */
-    [[nodiscard]] uint64_t getSnapshotTick() const
-    {
-        // expose the tick
-        return this->snapshotTick;
-    }
-
-    /*
-     * Get the latest input sequence that a snapshot acknowledged.
-     */
-    [[nodiscard]] uint64_t getAcknowledgedSequence() const
-    {
-        // expose the sequence
-        return this->acknowledgedSequence;
-    }
-
-    /*
-     * Get the number of keyframes of the player view that arrived.
-     */
-    [[nodiscard]] uint64_t getKeyframeCount() const
-    {
-        // expose the count
-        return this->keyframeCount;
-    }
-
-    /*
-     * Get the number of deltas of the player view that arrived.
-     */
-    [[nodiscard]] uint64_t getDeltaCount() const
-    {
-        // expose the count
-        return this->deltaCount;
-    }
-
-    /*
-     * Get the entity states of the latest keyframe of the player view.
-     */
-    [[nodiscard]] const std::vector<ArenaMessages::EntityState> &getKeyframeStates() const
-    {
-        // expose the states
-        return this->keyframeStates;
-    }
-
-private:
-    /*
-     * Keep track of a snapshot of the player view.
-     */
-    void keepSnapshot(const Envelope::Envelope &envelope)
-    {
-        // a keyframe replaces the states
-        if (envelope.getMessageType()
-            == ArenaDefinitions::fromArenaMessageType(
-                ArenaDefinitions::ArenaMessageType::PLAYER_KEYFRAME)) {
-            const ArenaMessages::KeyframeMessage keyframeMessage(envelope.getBody().data(),
-                                                                 envelope.getBody().size());
-            REQUIRE(keyframeMessage.getValid());
-            this->snapshotTick = keyframeMessage.getTick();
-            this->acknowledgedSequence = keyframeMessage.getAcknowledgedSequence();
-            this->keyframeStates = keyframeMessage.getEntityStates();
-            ++this->keyframeCount;
-            return;
-        }
-
-        // a delta moves the tick and the acknowledgement
-        if (envelope.getMessageType()
-            == ArenaDefinitions::fromArenaMessageType(
-                ArenaDefinitions::ArenaMessageType::PLAYER_DELTA)) {
-            const ArenaMessages::DeltaMessage deltaMessage(envelope.getBody().data(),
-                                                           envelope.getBody().size());
-            REQUIRE(deltaMessage.getValid());
-            this->snapshotTick = deltaMessage.getTick();
-            this->acknowledgedSequence = deltaMessage.getAcknowledgedSequence();
-            ++this->deltaCount;
-        }
-    }
-
-private:
-    const std::vector<uint8_t> sessionId;    // session id, the routing id of the DEALER
-    Socket::Socket socket;                   // DEALER of the player
-    std::deque<Envelope::Envelope> received; // envelopes that nobody took yet
-    uint64_t nextRequestId;                  // request id of the next message
-    uint64_t snapshotTick;                   // tick of the latest snapshot
-    uint64_t acknowledgedSequence;           // latest acknowledged input sequence
-    uint64_t keyframeCount;                  // keyframes of the player view
-    uint64_t deltaCount;                     // deltas of the player view
-    std::vector<ArenaMessages::EntityState> keyframeStates; // states of the latest keyframe
-};
 
 /*
  * Room topic as a subscriber sees it.
@@ -597,7 +226,7 @@ public:
     /*
      * Join a player to the room of the id and require that it got a seat.
      */
-    [[nodiscard]] ArenaMessages::JoinResult getJoinedPlayer(MockPlayer &player,
+    [[nodiscard]] ArenaMessages::JoinResult getJoinedPlayer(MockPlayer::MockPlayer &player,
                                                             const std::string &name,
                                                             const uint32_t roomId)
     {
@@ -616,7 +245,7 @@ public:
     /*
      * Get the status of the answer to a join.
      */
-    [[nodiscard]] ArenaDefinitions::ArenaStatusType getJoinStatus(MockPlayer &player,
+    [[nodiscard]] ArenaDefinitions::ArenaStatusType getJoinStatus(MockPlayer::MockPlayer &player,
                                                                   const uint8_t version,
                                                                   const uint32_t roomId,
                                                                   const std::string &name)
@@ -652,7 +281,7 @@ TEST_CASE_METHOD(TestRoomServer,
     startServer();
     REQUIRE(roomServer->getCommandEndpoint() == roomNodeConfiguration.commandEndpoint);
     REQUIRE(roomServer->getServerKey().empty());
-    MockPlayer player(context, 1);
+    MockPlayer::MockPlayer player(context, 1);
     REQUIRE(player.open(roomServer->getCommandEndpoint()));
     const uint64_t requestId = player.sendJoin(ArenaDefinitions::ARENA_PROTOCOL_VERSION, 0, "ada");
     uint64_t answeredRequestId = 0;
@@ -700,9 +329,9 @@ TEST_CASE_METHOD(TestRoomServer,
     // two players of a room of two seats and a third one
     roomNodeConfiguration.roomCapacity = 2;
     startServer();
-    MockPlayer first(context, 1);
-    MockPlayer second(context, 2);
-    MockPlayer third(context, 3);
+    MockPlayer::MockPlayer first(context, 1);
+    MockPlayer::MockPlayer second(context, 2);
+    MockPlayer::MockPlayer third(context, 3);
     REQUIRE(first.open(roomServer->getCommandEndpoint()));
     REQUIRE(second.open(roomServer->getCommandEndpoint()));
     REQUIRE(third.open(roomServer->getCommandEndpoint()));
@@ -727,9 +356,9 @@ TEST_CASE_METHOD(TestRoomServer,
     roomNodeConfiguration.roomCapacity = 1;
     roomNodeConfiguration.maximumRoomCount = 1;
     startServer();
-    MockPlayer first(context, 1);
-    MockPlayer second(context, 2);
-    MockPlayer third(context, 3);
+    MockPlayer::MockPlayer first(context, 1);
+    MockPlayer::MockPlayer second(context, 2);
+    MockPlayer::MockPlayer third(context, 3);
     REQUIRE(first.open(roomServer->getCommandEndpoint()));
     REQUIRE(second.open(roomServer->getCommandEndpoint()));
     REQUIRE(third.open(roomServer->getCommandEndpoint()));
@@ -760,7 +389,7 @@ TEST_CASE_METHOD(TestRoomServer,
 {
     // join, run the first tick and wait for the first view while the clock stands
     startServer();
-    MockPlayer player(context, 1);
+    MockPlayer::MockPlayer player(context, 1);
     REQUIRE(player.open(roomServer->getCommandEndpoint()));
     const ArenaMessages::JoinResult joinResult = getJoinedPlayer(player, "ada", 0);
     advanceTicks(1);
@@ -795,7 +424,7 @@ TEST_CASE_METHOD(TestRoomServer,
 {
     // the first connection joins and plays
     startServer();
-    MockPlayer first(context, 1);
+    MockPlayer::MockPlayer first(context, 1);
     REQUIRE(first.open(roomServer->getCommandEndpoint()));
     const ArenaMessages::JoinResult firstResult = getJoinedPlayer(first, "ada", 0);
     REQUIRE(waitForClock(ArenaSettings::TICK_PERIOD_MSEC, [&first]() {
@@ -804,7 +433,7 @@ TEST_CASE_METHOD(TestRoomServer,
     }));
 
     // a second connection with the same session id takes the routing id over and resumes in the seat
-    MockPlayer second(context, 1);
+    MockPlayer::MockPlayer second(context, 1);
     REQUIRE(second.open(roomServer->getCommandEndpoint()));
     const uint64_t requestId = second.sendJoin(ArenaDefinitions::ARENA_PROTOCOL_VERSION, 0, "ada");
     uint64_t answeredRequestId = 0;
@@ -832,7 +461,7 @@ TEST_CASE_METHOD(TestRoomServer,
 {
     // a session joins as ada
     startServer();
-    MockPlayer first(context, 1);
+    MockPlayer::MockPlayer first(context, 1);
     REQUIRE(first.open(roomServer->getCommandEndpoint()));
     REQUIRE_FALSE(getJoinedPlayer(first, "ada", 0).entityId == static_cast<uint16_t>(0));
 
@@ -849,7 +478,7 @@ TEST_CASE_METHOD(TestRoomServer,
 {
     // a player joins and then stays silent
     startServer();
-    MockPlayer player(context, 1);
+    MockPlayer::MockPlayer player(context, 1);
     REQUIRE(player.open(roomServer->getCommandEndpoint()));
     const ArenaMessages::JoinResult joinResult = getJoinedPlayer(player, "ada", 0);
     REQUIRE_FALSE(joinResult.entityId == static_cast<uint16_t>(0));
@@ -885,7 +514,7 @@ TEST_CASE_METHOD(TestRoomServer,
 {
     // a player joins and is lost
     startServer();
-    MockPlayer player(context, 1);
+    MockPlayer::MockPlayer player(context, 1);
     REQUIRE(player.open(roomServer->getCommandEndpoint()));
     REQUIRE_FALSE(getJoinedPlayer(player, "ada", 0).entityId == static_cast<uint16_t>(0));
     REQUIRE(waitForClock(ArenaSettings::TICK_PERIOD_MSEC, [&player]() {
@@ -919,7 +548,7 @@ TEST_CASE_METHOD(TestRoomServer,
 {
     // a player joins, is lost and sends an input again
     startServer();
-    MockPlayer player(context, 1);
+    MockPlayer::MockPlayer player(context, 1);
     REQUIRE(player.open(roomServer->getCommandEndpoint()));
     REQUIRE_FALSE(getJoinedPlayer(player, "ada", 0).entityId == static_cast<uint16_t>(0));
     mockClock.advanceTime(ArenaSettings::SESSION_TIMEOUT_MSEC + 200ms);
@@ -941,7 +570,7 @@ TEST_CASE_METHOD(TestRoomServer,
 {
     // a player joins and leaves
     startServer();
-    MockPlayer player(context, 1);
+    MockPlayer::MockPlayer player(context, 1);
     REQUIRE(player.open(roomServer->getCommandEndpoint()));
     REQUIRE_FALSE(getJoinedPlayer(player, "ada", 0).entityId == static_cast<uint16_t>(0));
     player.sendLeave();
@@ -964,8 +593,8 @@ TEST_CASE_METHOD(TestRoomServer,
     // a PAIR of one command at each end and two seated players
     roomNodeConfiguration.pairQueueSize = 1;
     startServer();
-    MockPlayer first(context, 1);
-    MockPlayer second(context, 2);
+    MockPlayer::MockPlayer first(context, 1);
+    MockPlayer::MockPlayer second(context, 2);
     REQUIRE(first.open(roomServer->getCommandEndpoint()));
     REQUIRE(second.open(roomServer->getCommandEndpoint()));
     REQUIRE_FALSE(getJoinedPlayer(first, "ada", 0).entityId == static_cast<uint16_t>(0));
@@ -1008,7 +637,7 @@ TEST_CASE_METHOD(TestRoomServer,
 {
     // a player joins to be able to send a NACK
     startServer();
-    MockPlayer player(context, 1);
+    MockPlayer::MockPlayer player(context, 1);
     REQUIRE(player.open(roomServer->getCommandEndpoint()));
     const ArenaMessages::JoinResult joinResult = getJoinedPlayer(player, "ada", 0);
 
@@ -1095,7 +724,7 @@ TEST_CASE_METHOD(TestRoomServer,
 {
     // a player past its first keyframe
     startServer();
-    MockPlayer player(context, 1);
+    MockPlayer::MockPlayer player(context, 1);
     REQUIRE(player.open(roomServer->getCommandEndpoint()));
     REQUIRE_FALSE(getJoinedPlayer(player, "ada", 0).entityId == static_cast<uint16_t>(0));
     REQUIRE(waitForClock(ArenaSettings::TICK_PERIOD_MSEC, [&player]() {
@@ -1119,7 +748,7 @@ TEST_CASE_METHOD(TestRoomServer,
 {
     // newer and older versions get an explicit answer with their request id
     startServer();
-    MockPlayer player(context, 1);
+    MockPlayer::MockPlayer player(context, 1);
     REQUIRE(player.open(roomServer->getCommandEndpoint()));
     REQUIRE(getJoinStatus(player, ArenaDefinitions::ARENA_PROTOCOL_VERSION + 1, 0, "ada")
             == ArenaDefinitions::ArenaStatusType::UNSUPPORTED_VERSION);
@@ -1139,7 +768,7 @@ TEST_CASE_METHOD(TestRoomServer,
 {
     // a name with a space is refused
     startServer();
-    MockPlayer player(context, 1);
+    MockPlayer::MockPlayer player(context, 1);
     REQUIRE(player.open(roomServer->getCommandEndpoint()));
     REQUIRE(getJoinStatus(player, ArenaDefinitions::ARENA_PROTOCOL_VERSION, 0, "bad name")
             == ArenaDefinitions::ArenaStatusType::NAME_INVALID);
@@ -1157,7 +786,7 @@ TEST_CASE_METHOD(TestRoomServer,
 {
     // a message type that the room does not implement
     startServer();
-    MockPlayer player(context, 1);
+    MockPlayer::MockPlayer player(context, 1);
     REQUIRE(player.open(roomServer->getCommandEndpoint()));
     const std::vector<uint8_t> body = ControlMessages::HeartbeatMessage("mock", 1).getBytes();
     static constexpr uint16_t unknownType = 0x0477;
@@ -1189,7 +818,7 @@ TEST_CASE_METHOD(TestRoomServer,
 {
     // bytes without an envelope
     startServer();
-    MockPlayer player(context, 1);
+    MockPlayer::MockPlayer player(context, 1);
     REQUIRE(player.open(roomServer->getCommandEndpoint()));
     player.sendBytes(std::vector<uint8_t>{0xC1, 0x00, 0x01});
     Envelope::Envelope envelope;
@@ -1216,7 +845,7 @@ TEST_CASE_METHOD(TestRoomServer,
 {
     // a player that never joined sends an input and a NACK
     startServer();
-    MockPlayer player(context, 1);
+    MockPlayer::MockPlayer player(context, 1);
     REQUIRE(player.open(roomServer->getCommandEndpoint()));
     player.sendInput(1, 5, ArenaDefinitions::INPUT_UP);
     player.sendNack(ArenaDefinitions::ChannelType::ROOM, 0);
@@ -1241,8 +870,8 @@ TEST_CASE_METHOD(TestRoomServer,
 {
     // two players are seated
     startServer();
-    MockPlayer first(context, 1);
-    MockPlayer second(context, 2);
+    MockPlayer::MockPlayer first(context, 1);
+    MockPlayer::MockPlayer second(context, 2);
     REQUIRE(first.open(roomServer->getCommandEndpoint()));
     REQUIRE(second.open(roomServer->getCommandEndpoint()));
     REQUIRE_FALSE(getJoinedPlayer(first, "ada", 0).entityId == static_cast<uint16_t>(0));
@@ -1279,7 +908,7 @@ TEST_CASE_METHOD(TestRoomServer,
     // a player joins and the node stops
     startServer();
     {
-        MockPlayer player(context, 1);
+        MockPlayer::MockPlayer player(context, 1);
         REQUIRE(player.open(roomServer->getCommandEndpoint()));
         REQUIRE_FALSE(getJoinedPlayer(player, "ada", 0).entityId == static_cast<uint16_t>(0));
         roomServer->stop();
@@ -1287,7 +916,7 @@ TEST_CASE_METHOD(TestRoomServer,
 
     // the node starts again, the old seat is gone and the same name joins a new room
     REQUIRE(roomServer->start());
-    MockPlayer player(context, 1);
+    MockPlayer::MockPlayer player(context, 1);
     REQUIRE(player.open(roomServer->getCommandEndpoint()));
     const ArenaMessages::JoinResult joinResult = getJoinedPlayer(player, "ada", 0);
     REQUIRE(joinResult.roomId == static_cast<uint32_t>(1));
@@ -1330,7 +959,7 @@ TEST_CASE_METHOD(TestRoomServer,
 {
     // a player opens room 1
     startServer();
-    MockPlayer player(context, 1);
+    MockPlayer::MockPlayer player(context, 1);
     REQUIRE(player.open(roomServer->getCommandEndpoint()));
     const ArenaMessages::JoinResult joinResult = getJoinedPlayer(player, "ada", 0);
     REQUIRE(getStatistics().simulationStatistics.watchedRoomCount == static_cast<uint64_t>(0));
@@ -1410,7 +1039,7 @@ TEST_CASE_METHOD(TestRoomServer,
     roomNodeConfiguration.recordDirectory = ".";
     roomNodeConfiguration.seed = 9301;
     startServer();
-    MockPlayer player(context, 1);
+    MockPlayer::MockPlayer player(context, 1);
     REQUIRE(player.open(roomServer->getCommandEndpoint()));
     const ArenaMessages::JoinResult joinResult = getJoinedPlayer(player, "ada", 0);
     advanceTicks(5);
@@ -1487,7 +1116,7 @@ TEST_CASE_METHOD(TestRoomServer,
                          std::vector<uint8_t>{'a', 'd', 'a'},
                          ticket)
             == TokenAuthority::TokenStatusType::VALID);
-    MockPlayer player(context, 1);
+    MockPlayer::MockPlayer player(context, 1);
     REQUIRE(player.open(roomServer->getCommandEndpoint()));
     const std::string joinName = "ada";
     player.sendJoin(ArenaDefinitions::ARENA_PROTOCOL_VERSION,
@@ -1525,7 +1154,7 @@ TEST_CASE_METHOD(TestRoomServer,
 {
     // a node without lobby endpoint reports nothing and still serves joins
     startServer();
-    MockPlayer player(context, 1);
+    MockPlayer::MockPlayer player(context, 1);
     REQUIRE(player.open(roomServer->getCommandEndpoint()));
     REQUIRE_FALSE(getJoinedPlayer(player, "ada", 0).entityId == static_cast<uint16_t>(0));
     mockClock.advanceTime(ArenaSettings::NODE_REPORT_PERIOD_MSEC * 3);
@@ -1541,7 +1170,7 @@ TEST_CASE_METHOD(TestRoomServer,
     roomNodeConfiguration.commandEndpoint = TestSupport::getWildcardEndpoint();
     startServer();
     {
-        MockPlayer player(context, 1);
+        MockPlayer::MockPlayer player(context, 1);
         REQUIRE(player.open(roomServer->getCommandEndpoint()));
         REQUIRE_FALSE(getJoinedPlayer(player, "ada", 0).entityId == static_cast<uint16_t>(0));
         player.close();
@@ -1597,15 +1226,15 @@ TEST_CASE_METHOD(TestRoomServer,
     // a player that pins another key and a player without CURVE send their joins first
     CurveKeyPair::CurveKeyPair otherKeyPair;
     REQUIRE(CurveKeys::generate(otherKeyPair) == CurveKeys::KeyStatusType::VALID);
-    MockPlayer impostor(context, 2);
-    MockPlayer plain(context, 3);
+    MockPlayer::MockPlayer impostor(context, 2);
+    MockPlayer::MockPlayer plain(context, 3);
     REQUIRE(impostor.open(roomServer->getCommandEndpoint(), otherKeyPair.publicKey));
     REQUIRE(plain.open(roomServer->getCommandEndpoint()));
     impostor.sendRefusedJoin("eve");
     plain.sendRefusedJoin("bob");
 
     // the player that pins the key of the node joins
-    MockPlayer player(context, 1);
+    MockPlayer::MockPlayer player(context, 1);
     REQUIRE(player.open(roomServer->getCommandEndpoint(), curveKeyPair.publicKey));
     REQUIRE_FALSE(getJoinedPlayer(player, "ada", 0).entityId == static_cast<uint16_t>(0));
 
