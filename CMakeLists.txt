@@ -178,8 +178,8 @@ add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/dep/msgpack-c)
 # create the build include directory that msgpack-c lists, so the missing include directory warning passes
 file(MAKE_DIRECTORY ${PROJECT_BINARY_DIR}/dep/msgpack-c/include)
 
-# create SQLite library of the programs from the amalgamation
-if (NETCOM_BUILD_BINARIES)
+# create SQLite library of the ledger from the amalgamation
+if (NETCOM_BUILD_BINARIES OR NETCOM_BUILD_TESTS)
     add_library(${PROJECT_NAME}_sqlite_lib
         ${CMAKE_CURRENT_SOURCE_DIR}/dep/sqlite-amalgamation/sqlite3.c
     )
@@ -434,6 +434,45 @@ if (NETCOM_BUILD_BINARIES OR NETCOM_BUILD_TESTS)
         ${PROJECT_NAME}_zeromq
         ${PROJECT_NAME}_messagepack
         ${PROJECT_NAME}_sodium
+        Threads::Threads
+    )
+endif()
+
+# create ledger library of the banking ledger case study, the only library with SQLite
+if (NETCOM_BUILD_BINARIES OR NETCOM_BUILD_TESTS)
+    add_library(${PROJECT_NAME}_ledger_lib
+        apps/ledger/include/LedgerSettings.h apps/ledger/src/LedgerSettings.cpp
+        apps/ledger/include/LedgerDefinitions.h apps/ledger/src/LedgerDefinitions.cpp
+        apps/ledger/include/Money.h apps/ledger/src/Money.cpp
+        apps/ledger/include/AccountBook.h apps/ledger/src/AccountBook.cpp
+        apps/ledger/include/LedgerMessages.h apps/ledger/src/LedgerMessages.cpp
+        apps/ledger/include/LedgerDatabase.h apps/ledger/src/LedgerDatabase.cpp
+        apps/ledger/include/IdempotencyTable.h apps/ledger/src/IdempotencyTable.cpp
+        apps/ledger/include/AuditChain.h apps/ledger/src/AuditChain.cpp
+        apps/ledger/include/LedgerAccess.h apps/ledger/src/LedgerAccess.cpp
+        apps/ledger/include/SessionTable.h apps/ledger/src/SessionTable.cpp
+        apps/ledger/include/ResponseCollector.h apps/ledger/src/ResponseCollector.cpp
+        apps/ledger/include/LedgerWorker.h apps/ledger/src/LedgerWorker.cpp
+        apps/ledger/include/AuditPublisher.h apps/ledger/src/AuditPublisher.cpp
+        apps/ledger/include/LedgerServer.h apps/ledger/src/LedgerServer.cpp
+        apps/ledger/include/LedgerClient.h apps/ledger/src/LedgerClient.cpp
+        apps/ledger/include/AuditFollower.h apps/ledger/src/AuditFollower.cpp
+        apps/ledger/include/ClearingSaga.h apps/ledger/src/ClearingSaga.cpp
+        apps/ledger/include/ClearingService.h apps/ledger/src/ClearingService.cpp
+        apps/ledger/include/LedgerAdmin.h apps/ledger/src/LedgerAdmin.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_ledger_lib PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_common_lib
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        ${PROJECT_NAME}_sqlite_lib
         Threads::Threads
     )
 endif()
@@ -1109,6 +1148,132 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_sodium
         Threads::Threads
     )
+
+    # create server executable of a ledger shard
+    add_executable(${PROJECT_NAME}_ledger_server
+        apps/ledger/programs/netcom_ledger_server.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_ledger_server PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_version
+        ${PROJECT_NAME}_ledger_lib
+        ${PROJECT_NAME}_common_lib
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        ${PROJECT_NAME}_sqlite_lib
+        Threads::Threads
+    )
+
+    # create client executable of the ledger
+    add_executable(${PROJECT_NAME}_ledger_client
+        apps/ledger/programs/netcom_ledger_client.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_ledger_client PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_version
+        ${PROJECT_NAME}_ledger_lib
+        ${PROJECT_NAME}_common_lib
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        ${PROJECT_NAME}_sqlite_lib
+        Threads::Threads
+    )
+
+    # create audit follower executable of the ledger
+    add_executable(${PROJECT_NAME}_ledger_audit
+        apps/ledger/programs/netcom_ledger_audit.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_ledger_audit PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_version
+        ${PROJECT_NAME}_ledger_lib
+        ${PROJECT_NAME}_common_lib
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        ${PROJECT_NAME}_sqlite_lib
+        Threads::Threads
+    )
+
+    # create admin executable of the ledger
+    add_executable(${PROJECT_NAME}_ledger_admin
+        apps/ledger/programs/netcom_ledger_admin.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_ledger_admin PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_version
+        ${PROJECT_NAME}_ledger_lib
+        ${PROJECT_NAME}_common_lib
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        ${PROJECT_NAME}_sqlite_lib
+        Threads::Threads
+    )
+
+    # create clearing service executable of the ledger
+    add_executable(${PROJECT_NAME}_ledger_clearing
+        apps/ledger/programs/netcom_ledger_clearing.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_ledger_clearing PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_version
+        ${PROJECT_NAME}_ledger_lib
+        ${PROJECT_NAME}_common_lib
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        ${PROJECT_NAME}_sqlite_lib
+        Threads::Threads
+    )
+
+    # create load driver executable of the ledger
+    add_executable(${PROJECT_NAME}_ledger_load
+        apps/ledger/programs/netcom_ledger_load.cpp
+    )
+    target_link_libraries(${PROJECT_NAME}_ledger_load PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_version
+        ${PROJECT_NAME}_ledger_lib
+        ${PROJECT_NAME}_common_lib
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_transport_lib
+        ${PROJECT_NAME}_security_lib
+        ${PROJECT_NAME}_patterns_lib
+        ${PROJECT_NAME}_zeromq
+        ${PROJECT_NAME}_messagepack
+        ${PROJECT_NAME}_sodium
+        ${PROJECT_NAME}_sqlite_lib
+        Threads::Threads
+    )
 endif()
 
 # create fuzz executables (only in the main project with the fuzzer flags passed from outside)
@@ -1155,6 +1320,23 @@ if (NETCOM_IS_MAIN_PROJECT AND CMAKE_CXX_FLAGS MATCHES "fuzzer-no-link")
     )
     target_link_options(${PROJECT_NAME}_fuzz_message_stream_reader PRIVATE -fsanitize=fuzzer)
     target_link_libraries(${PROJECT_NAME}_fuzz_message_stream_reader PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_message_lib
+        ${PROJECT_NAME}_messagepack
+    )
+
+    # create ledger messages fuzz executable from the protocol sources of the ledger, without SQLite
+    add_executable(${PROJECT_NAME}_fuzz_ledger_messages
+        fuzz/fuzz_LedgerMessages.cpp
+        apps/ledger/src/LedgerSettings.cpp
+        apps/ledger/src/LedgerDefinitions.cpp
+        apps/ledger/src/Money.cpp
+        apps/ledger/src/AccountBook.cpp
+        apps/ledger/src/LedgerMessages.cpp
+    )
+    target_link_options(${PROJECT_NAME}_fuzz_ledger_messages PRIVATE -fsanitize=fuzzer)
+    target_link_libraries(${PROJECT_NAME}_fuzz_ledger_messages PRIVATE
         ${PROJECT_NAME}_settings
         ${PROJECT_NAME}_core_lib
         ${PROJECT_NAME}_message_lib
@@ -1245,6 +1427,27 @@ if (NETCOM_BUILD_TESTS)
         tests/test_Terminal.cpp
         tests/test_ProgramRunner.cpp
         tests/test_CliApplication.cpp
+
+        tests/test_LedgerDefinitions.cpp
+        tests/test_Money.cpp
+        tests/test_AccountBook.cpp
+        tests/test_LedgerMessages.cpp
+        tests/test_LedgerDatabase.cpp
+        tests/test_IdempotencyTable.cpp
+        tests/test_AuditChain.cpp
+        tests/test_LedgerAccess.cpp
+        tests/test_SessionTable.cpp
+        tests/test_LedgerWorker.cpp
+        tests/test_LedgerAuthorisation.cpp
+        tests/test_LedgerServer.cpp
+        tests/test_LedgerHostile.cpp
+        tests/test_ResponseCollector.cpp
+        tests/test_LedgerClient.cpp
+        tests/test_AuditPublisher.cpp
+        tests/test_AuditFollower.cpp
+        tests/test_ClearingSaga.cpp
+        tests/test_ClearingService.cpp
+        tests/test_LedgerAdmin.cpp
     )
     target_compile_definitions(${PROJECT_NAME}_test PRIVATE
         NETCOM_TEST_EXPECTED_DRAFT=$<BOOL:${LET_USE_DRAFT_API}>
@@ -1252,6 +1455,7 @@ if (NETCOM_BUILD_TESTS)
     )
     target_link_libraries(${PROJECT_NAME}_test PRIVATE
         ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_ledger_lib
         ${PROJECT_NAME}_common_lib
         ${PROJECT_NAME}_core_lib
         ${PROJECT_NAME}_message_lib
@@ -1261,6 +1465,7 @@ if (NETCOM_BUILD_TESTS)
         ${PROJECT_NAME}_zeromq
         ${PROJECT_NAME}_messagepack
         ${PROJECT_NAME}_sodium
+        ${PROJECT_NAME}_sqlite_lib
         Threads::Threads
         Catch2::Catch2
     )
