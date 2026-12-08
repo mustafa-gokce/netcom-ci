@@ -579,7 +579,7 @@ bool Lobby::getRoomWithSeat(uint32_t &roomId)
                        [this](const std::pair<const uint32_t, RoomEntry> &roomPair) {
                            return this->nodeEntries.find(roomPair.second.nodeId)
                                       != this->nodeEntries.end()
-                                  && this->getUsedSeatCount(roomPair.second)
+                                  && getUsedSeatCount(roomPair.second)
                                          < this->lobbyConfiguration.roomPlayerCount;
                        });
     if (openRoomIterator != this->roomEntries.cend()) {
@@ -790,7 +790,7 @@ bool Lobby::placeRoom(uint32_t &roomId, const std::chrono::milliseconds currentT
     return true;
 }
 
-size_t Lobby::getUsedSeatCount(const RoomEntry &roomEntry) const
+size_t Lobby::getUsedSeatCount(const RoomEntry &roomEntry)
 {
     // a seat that waits for a player that the node reports already counts once
     const size_t waitingCount = static_cast<size_t>(

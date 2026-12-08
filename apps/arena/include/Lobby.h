@@ -248,7 +248,7 @@ private:
     /*
      * Get the seats of a room that are taken, the seated players and the tickets that wait.
      */
-    [[nodiscard]] size_t getUsedSeatCount(const RoomEntry &roomEntry) const;
+    [[nodiscard]] static size_t getUsedSeatCount(const RoomEntry &roomEntry);
 
     /*
      * Get the room of a name that the lobby seated or gave a ticket, false for none.
