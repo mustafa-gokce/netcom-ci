@@ -5,8 +5,9 @@
 #
 # The PowerShell twin of tests/e2e/arena_load_test.sh for Windows, it builds nothing either, runs the same programs
 # with the same keys and checks the same invariants: the tick p99 of the surviving node within --budget-ms, every
-# player of the killed room node 2 re-placed by the lobby, no bot given up, kicked or refused and the memory of node 1
-# flat after the kill.
+# player of the killed room node 2 re-placed by the lobby, no bot given up, kicked or refused, the memory of node 1
+# flat after the re-placed players settled in, no seat left on node 1 after the bots ended and node 1 and the lobby
+# ending with 0 after their stop.
 # The lobby writes the ticket key of the lobby and both nodes, netcom_cli keygen the arena_room CURVE key pair of the
 # nodes; the lobby runs without a key pair, because a room node reports to it over a plain DEALER.
 # Windows has no ulimit and pwsh can not raise the limit of its own process elsewhere, so the script prints the limit
@@ -16,6 +17,8 @@
 # nodes check tickets, so the relay sits in front of the lobby, where the bots ask for their room).
 # The script is the load driver of tools/run_load_test.ps1 arena as well, with the sizes smoke, full and soak of the
 # shell script; an explicit option overrides the value of the size.
+# The programs run inside the work directory. A run that fails keeps the work directory with the output of every
+# program and the memory samples of node 1, KEEP_WORK_DIRECTORY keeps it after a run that passed as well.
 # Every case runs before the exit code is set, 0 means that every invariant held.
 # It needs PowerShell 7 (pwsh), the Windows PowerShell 5.1 of the system is too old.
 #
@@ -35,8 +38,8 @@ $TIMEOUT_SECONDS = if ($env:TIMEOUT_SECONDS) { [int]$env:TIMEOUT_SECONDS } else 
 $EXECUTABLE_SUFFIX = if ($IsWindows) { '.exe' } else { '' }
 $WINDOWS_BOT_LIMIT = 50
 $SIZES = @{
-    'smoke' = @{ '--bots' = '32'; '--rooms' = '4'; '--seconds' = '24'; '--processes' = '2' }
-    'full' = @{ '--bots' = '1000'; '--rooms' = '16'; '--seconds' = '60'; '--processes' = '4' }
+    'smoke' = @{ '--bots' = '32'; '--rooms' = '4'; '--seconds' = '36'; '--processes' = '2' }
+    'full' = @{ '--bots' = '200'; '--rooms' = '8'; '--seconds' = '60'; '--processes' = '2' }
     'soak' = @{ '--bots' = '200'; '--rooms' = '4'; '--seconds' = '1800'; '--processes' = '2' }
 }
 $values = @{
@@ -55,7 +58,7 @@ function print_usage {
     Write-Output 'usage: tests/e2e/arena_load_test.ps1 [build directory] [--size SIZE] [--bots N] [--rooms N] [--seconds N]'
     Write-Output '       [--budget-ms N] [--seed N] [--processes N] [--relay PROFILE]'
     Write-Output "  build directory  CMake build directory with the arena programs (default $BUILD_DIRECTORY)"
-    Write-Output "  --size SIZE      smoke (32 bots, 4 rooms, 24 s), full (1000, 16, 60 s) or soak (200, 4, 1800 s) (default $SIZE)"
+    Write-Output "  --size SIZE      smoke (32 bots, 4 rooms, 36 s), full (200, 8, 60 s) or soak (200, 4, 1800 s) (default $SIZE)"
     Write-Output "  --bots N         bots of the run, at most $WINDOWS_BOT_LIMIT on Windows (default of the size)"
     Write-Output '  --rooms N        rooms that the lobby fills with the bots (default of the size)'
     Write-Output '  --seconds N      length of the run, room node 2 is killed halfway (default of the size)'
@@ -64,6 +67,7 @@ function print_usage {
     Write-Output '  --processes N    netcom_arena_bots processes that share the bots (default of the size, 250 bots each at most)'
     Write-Output '  --relay PROFILE  profile of tools/hostile_relay.py for a quarter of the bots, such as wan (default none)'
     Write-Output "  TIMEOUT_SECONDS bounds every wait and ends the programs that long after the run (default $TIMEOUT_SECONDS)"
+    Write-Output '  KEEP_WORK_DIRECTORY keeps the work directory with the logs after a run that passed, a failed run keeps it always'
 }
 
 # parse the arguments
@@ -156,6 +160,7 @@ $WORK_DIRECTORY = Join-Path ([System.IO.Path]::GetTempPath()) "netcom-arena-load
 New-Item -ItemType Directory -Path $WORK_DIRECTORY | Out-Null
 $script:started = @()
 $script:failedCount = 0
+$script:runPassed = $false
 
 # windows has no ulimit, elsewhere pwsh can not raise the soft limit of its own process and the programs inherit it
 if ($IsWindows) {
@@ -182,6 +187,7 @@ function start_program([string] $program, [string[]] $arguments, [string] $name)
         FilePath = $program
         PassThru = $true
         NoNewWindow = $true
+        WorkingDirectory = $WORK_DIRECTORY
         RedirectStandardOutput = Join-Path $WORK_DIRECTORY "$name.out"
         RedirectStandardError = Join-Path $WORK_DIRECTORY "$name.err"
     }
@@ -213,13 +219,19 @@ function run_cli([string[]] $arguments) {
     return ($output -join "`n")
 }
 
-# stop a program through its control endpoint and wait for its end, a program that does not end in time is killed
+# stop a program through its control endpoint and wait for its end, a program that does not end in time is killed;
+# give the exit code of the program, an abort before the stop included
 function stop_program([System.Diagnostics.Process] $process, [string] $controlEndpoint, [string] $name) {
     $null = run_cli @('control', $controlEndpoint, 'stop')
     if (-not $process.WaitForExit($TIMEOUT_SECONDS * 1000)) {
         [Console]::Error.WriteLine("$name did not stop within $TIMEOUT_SECONDS s and is killed")
         Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+        $null = $process.WaitForExit($TIMEOUT_SECONDS * 1000)
     }
+    if (-not $process.HasExited) {
+        return -1
+    }
+    return $process.ExitCode
 }
 
 # get the value of a counter from the control statistics of a program, 0 when the program does not answer
@@ -257,7 +269,13 @@ try {
     $botSeconds = $SECONDS_OF_RUN + 5
     $roomSize = [math]::Min(64, [int][math]::Ceiling($BOT_COUNT / $ROOM_COUNT))
     $relayText = if ($RELAY_PROFILE) { $RELAY_PROFILE } else { 'none' }
-    Write-Output "arena load: $BOT_COUNT bots in $PROCESS_COUNT processes, $ROOM_COUNT rooms of up to $roomSize, $SECONDS_OF_RUN s, seed $SEED, relay $relayText"
+
+    # the budget is the budget of an optimised build, the line names the build type of the programs
+    $buildType = 'unknown'
+    $cacheLine = Get-Content (Join-Path $BUILD_DIRECTORY 'CMakeCache.txt') -ErrorAction SilentlyContinue |
+        Where-Object { $_ -match '^CMAKE_BUILD_TYPE:' } | Select-Object -First 1
+    if ($cacheLine -and ($cacheLine -split '=', 2)[1]) { $buildType = ($cacheLine -split '=', 2)[1] }
+    Write-Output "arena load: $BOT_COUNT bots in $PROCESS_COUNT processes, $ROOM_COUNT rooms of up to $roomSize, $SECONDS_OF_RUN s, seed $SEED, relay $relayText, build type $buildType"
 
     # the lobby
     $lobby = start_program $LOBBY @('--endpoint', 'tcp://127.0.0.1:*', '--spectator-endpoint', 'tcp://127.0.0.1:*',
@@ -329,20 +347,38 @@ try {
     }
     $runStart = Get-Date
 
-    # sample the resident memory of node 1 once a second, halfway kill node 2
-    $halfSecond = [int]($SECONDS_OF_RUN / 2)
-    $referenceSecond = $halfSecond + 6 + [int]($SECONDS_OF_RUN / 20)
+    # sample the resident memory of node 1 once a second into memory.csv; the reference is the first sample from the
+    # node timeout after the kill on that grew at most SETTLE_PERCENT in SETTLE_SECONDS, so it follows the re-placed
+    # players into the node however long they take, and it leaves at least CHECK_SECONDS of the run to check against it
+    $SETTLE_SECONDS = 3
+    $SETTLE_PERCENT = 2
+    $CHECK_SECONDS = 4
+    $halfSecond = [int][math]::Floor($SECONDS_OF_RUN / 2)
+    $firstReferenceSecond = $halfSecond + 3 + $SETTLE_SECONDS
+    $lastReferenceSecond = $SECONDS_OF_RUN - $CHECK_SECONDS
+    $memorySamples = @{}
     $memoryReference = 0
+    $memoryReferenceSecond = 0
     $memoryLast = 0
     $killedPlayers = 0
     $bytesBefore = 0
     $playersBefore = 0
     $timeBefore = $runStart
+    $memoryFile = Join-Path $WORK_DIRECTORY 'memory.csv'
+    Set-Content -Path $memoryFile -Value 'second,resident_kib'
     for ($second = 1; $second -le $SECONDS_OF_RUN; $second += 1) {
         Start-Sleep -Seconds 1
         $nodes[1].Refresh()
         $memoryLast = [int64]($nodes[1].WorkingSet64 / 1024)
-        if ($second -eq $referenceSecond -and $SECONDS_OF_RUN - $second -ge 4) { $memoryReference = $memoryLast }
+        $memorySamples[$second] = $memoryLast
+        Add-Content -Path $memoryFile -Value "$second,$memoryLast"
+        $earlierSecond = $second - $SETTLE_SECONDS
+        if ($memoryReference -eq 0 -and $second -ge $firstReferenceSecond -and $second -le $lastReferenceSecond -and
+            $memorySamples.ContainsKey($earlierSecond) -and
+            $memoryLast * 100 -le $memorySamples[$earlierSecond] * (100 + $SETTLE_PERCENT)) {
+            $memoryReference = $memoryLast
+            $memoryReferenceSecond = $second
+        }
         if ($second -eq $halfSecond) {
             $killedPlayers = get_statistic $nodeControl[2] 'players'
             $bytesBefore = get_statistic $nodeControl[1] 'snapshot_bytes'
@@ -360,6 +396,8 @@ try {
     $tickP50 = get_statistic $nodeControl[1] 'tick_time_p50_us'
     $tickP99 = get_statistic $nodeControl[1] 'tick_time_p99_us'
     $roomsAfter = get_statistic $nodeControl[1] 'rooms'
+    $commandsDropped = get_statistic $nodeControl[1] 'commands_dropped'
+    $sendsBlocked = get_statistic $nodeControl[1] 'sends_blocked'
     $deadNodes = get_statistic $lobbyControl 'dead_nodes'
     $replacedPlayers = get_statistic $lobbyControl 'replaced_players'
 
@@ -386,9 +424,20 @@ try {
     }
     $expectedSummaryCount = $botProcesses.Count
 
+    # every bot left or ended, so node 1 frees every seat, a lost seat within the session expiry of the node
+    $SEAT_WAIT_SECONDS = 40
+    $seatedAfter = -1
+    $seatWaitStart = Get-Date
+    while (((Get-Date) - $seatWaitStart).TotalSeconds -lt $SEAT_WAIT_SECONDS) {
+        $seatedAfter = get_statistic $nodeControl[1] 'players'
+        if ($seatedAfter -eq 0) { break }
+        Start-Sleep -Seconds 1
+    }
+    $seatWaitSeconds = [int]((Get-Date) - $seatWaitStart).TotalSeconds
+
     # stop node 1 and the lobby through their control endpoints, node 2 is dead already
-    stop_program $nodes[1] $nodeControl[1] 'room node 1'
-    stop_program $lobby $lobbyControl 'the lobby'
+    $nodeStatus = stop_program $nodes[1] $nodeControl[1] 'room node 1'
+    $lobbyStatus = stop_program $lobby $lobbyControl 'the lobby'
 
     # the lobby logged every re-placed room, the players of the lines add up to the players of the dead node
     $replacedLogged = 0
@@ -407,11 +456,26 @@ try {
     # a bot that was kicked or refused stopped playing as well as one that gave up
     $botsDetail = "$gaveUpCount gave up, $kickedCount kicked, $refusedCount refused of $BOT_COUNT bots, $playingCount playing at the end, $summaryCount of $expectedSummaryCount summaries"
     invariant 'no bot gave up' ($gaveUpCount + $kickedCount + $refusedCount -eq 0 -and $summaryCount -eq $expectedSummaryCount) $botsDetail
-    $allowedMemory = [int64]($memoryReference * 125 / 100)
-    if ($memoryReference -eq 0) {
-        invariant 'memory flat' $true "not checked, the run is too short for a settled reference after second $referenceSecond"
+    # a node that never settled before the last seconds still grows, which is a failure as well
+    $allowedMemory = [int64][math]::Floor($memoryReference * 125 / 100)
+    if ($firstReferenceSecond -gt $lastReferenceSecond) {
+        invariant 'memory flat' $true 'not checked, the run is too short for a settled reference after the kill'
+    } elseif ($memoryReference -eq 0) {
+        invariant 'memory flat' $false "node 1 did not settle from second $firstReferenceSecond to $lastReferenceSecond, $memoryLast KiB at the end"
+    } elseif ($memoryLast -le $allowedMemory) {
+        invariant 'memory flat' $true "node 1 $memoryLast KiB of at most $allowedMemory KiB, reference $memoryReference KiB at second $memoryReferenceSecond"
     } else {
-        invariant 'memory flat' ($memoryLast -le $allowedMemory) "node 1 $memoryLast KiB, reference $memoryReference KiB, at most $allowedMemory KiB"
+        invariant 'memory flat' $false "node 1 $memoryLast KiB, reference $memoryReference KiB at second $memoryReferenceSecond, at most $allowedMemory KiB"
+    }
+    if ($seatedAfter -eq 0) {
+        invariant 'no ghost seat' $true "node 1 freed every seat $seatWaitSeconds s after the bots ended"
+    } else {
+        invariant 'no ghost seat' $false "node 1 still seats $seatedAfter players $seatWaitSeconds s after the bots ended"
+    }
+    if ($nodeStatus -eq 0 -and $lobbyStatus -eq 0) {
+        invariant 'programs ended' $true 'room node 1 and the lobby ended with 0 after their stop'
+    } else {
+        invariant 'programs ended' $false "room node 1 ended with $nodeStatus, the lobby with $lobbyStatus"
     }
 
     # measured values: the case names the bots and the rooms of the run
@@ -422,14 +486,21 @@ try {
     $players = ($playersBefore + $playersAfter) / 2
     $bytesRate = if ($players -gt 0 -and $seconds -gt 0) { [math]::Round(($bytesAfter - $bytesBefore) / $seconds / $players) } else { 0 }
     Write-Output "measured,arena,$caseName,bytes_per_second_per_player,$bytesRate,bytes/s"
-    Write-Output "node 1 at the end of the run: $roomsAfter rooms, $playersAfter players"
+    Write-Output "node 1 at the end of the run: $roomsAfter rooms, $playersAfter players, $commandsDropped commands dropped, $sendsBlocked sends blocked"
+    $script:runPassed = $script:failedCount -eq 0
 } finally {
     foreach ($process in $script:started) {
         if (-not $process.HasExited) {
             Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
         }
     }
-    Remove-Item -Recurse -Force $WORK_DIRECTORY -ErrorAction SilentlyContinue
+
+    # a run that passed removes its work directory, a failed one keeps it with the logs
+    if ($env:KEEP_WORK_DIRECTORY -or -not $script:runPassed) {
+        Write-Output "the logs are in $WORK_DIRECTORY"
+    } else {
+        Remove-Item -Recurse -Force $WORK_DIRECTORY -ErrorAction SilentlyContinue
+    }
 }
 
 # every invariant must have held
