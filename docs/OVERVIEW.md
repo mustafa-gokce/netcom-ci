@@ -279,8 +279,9 @@ connects to in the column "Connects to".
 | netcom_ledger_server | 5570 `ROUTER`, 5572 audit `PUB` | 5600 | none | `--shard N` (0 or 1) adds N to every port, so shard 1 is 5571, 5573 and 5601 |
 | netcom_ledger_clearing | 5575 `ROUTER` | 5605 | 5570 and 5571 | none |
 | netcom_ledger_audit | none | 5606 | 5572 and 5573 | none |
-| netcom_ledger_client | none | none | 5570 | none |
+| netcom_ledger_client | none | none | 5570, with `--shards` also 5571, cross-shard transfers 5575 | none |
 | netcom_ledger_admin | none | none | the database file, no network | none |
+| netcom_ledger_load | none | none | the servers that it starts on `tcp://127.0.0.1:*` | none |
 | netcom_arena_lobby | 5580 `ROUTER` | 5610 | none | none |
 | netcom_arena_room | 5581 `ROUTER`, 5586 spectator `XPUB` | 5611 | 5580 | `--node N` (1 to 4) adds N - 1 to every port, so node 2 is 5582, 5587 and 5612 |
 | netcom_arena_player | none | none | 5580 | none |
