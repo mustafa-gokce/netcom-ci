@@ -249,15 +249,20 @@ read before any of it counts, so a reload that fails keeps the policy that was l
   takes the name over, which is how a restarted worker comes back, and the jobs of the old connection run again.
 - A client may submit to the services of its key. `mmi.service` is open to every client, `mmi.deadletters` only to an
   operator, because the listing names the clients of other keys.
-- The identity of a client is its routing id: the text of a routing id of printable ASCII, or `#` and two hex digits
-  per byte for any other one, such as the binary routing id that ZeroMQ generates. The identity names the client in the
-  job table, the journal, the dead letters and the logs, and must fit the 32 bytes of a peer name; a longer one is
-  dropped and counted as malformed.
-- A result goes only to the client identity that submitted the job. The broker binds a routing id to the ZAP user id
-  of its first message and refuses a message that arrives with the same routing id and another user id, so
-  `ROUTER_HANDOVER` lets a client take back its own routing id after a reconnect but never another one. While another
-  key holds the routing id, nothing is sent to that connection: a result that waits counts as unroutable, stays with
-  its job in the table, and goes to the owner at the next message of the owner (`docs/PROTOCOL.md` section 11.1).
+- The identity of a client is the client name of its `SUBMIT` and `HEARTBEAT`, as `JobClient` sends it: printable
+  ASCII that does not start with `#`. A client that sends no name is named by its routing id: the text of a routing id
+  of printable ASCII, or `#` and two hex digits per byte for any other one, such as the binary routing id that ZeroMQ
+  generates. Every other message of a connection speaks for the client that the latest named message of the connection
+  named. The identity names the client in the job table, the journal, the dead letters and the logs, and must fit the
+  32 bytes of a peer name; a longer one, and a claimed name that is not its own identity, is dropped and counted as
+  malformed.
+- A result goes only to the client identity that submitted the job, over the latest connection of that identity. The
+  broker binds an identity to the ZAP user id of its first message and drops a message that claims the identity with
+  another user id (counted as rejected), so a client takes its own name to its new connection after a reconnect but
+  never the name of another key, and the connection of the owner keeps its results. A result that can not be sent
+  stays with its job in the table and goes to the owner at the next message of the owner (`docs/PROTOCOL.md` section
+  11.1). The broker keeps the routing ids of libzmq and never sets `ROUTER_HANDOVER`, which has the handover fault of
+  libzmq 4.3.5 ([ARENA.md](ARENA.md) section 2.5).
 - A payload above `MaximumPayloadSize` does not decode and is answered with an error; the quota check names the same
   limit as a second line of defence.
 - Quotas count per user id, so every connection of a key shares them: a token bucket of `CLIENT_BURST_COUNT`
@@ -266,7 +271,7 @@ read before any of it counts, so a reload that fails keeps the policy that was l
   and the broker keeps at most 65,536 clients and 65,536 quotas, so their number stays bounded.
 - The tap of `--tap` is a `Proxy` without CURVE, so the broker refuses `--tap` together with `--keys` (exit code 64).
 - Without `--keys` every peer is allowed and only the quotas and the limits apply: a broker without keys belongs on
-  a trusted network, and a quota keyed by the routing id does not stop a client that changes its routing id.
+  a trusted network, and a quota keyed by the client identity does not stop a client that changes its name.
 - Revoking a key: remove its line and its `.key` file and restart the broker. ZAP decides at the handshake, so only a
   restart ends the open connections of the revoked key.
 
@@ -346,14 +351,14 @@ chapter holds the parts that belong to keys, tickets and sessions.
   announced the key in its authenticated report, so the chain is: configured lobby key, lobby answer, node key. A
   `serverKey` that is not Z85 text is refused when the message is read. A room node that is not in the lobby's list is
   not reachable with a pinned key at all.
-- **The session id is a secret.** The 16 random bytes of the session id are the routing id of the player on the room
-  ROUTER, and a reconnect with the same routing id takes the session over (`router_handover`). Whoever learns the id can
-  send inputs as that player and push it out of its session. The id is never published, never put in a snapshot, a
-  roster or a log, and the room never sends it to anybody. Under CURVE it travels inside the encrypted handshake.
-  The handover has a fault in libzmq 4.3.5: a client that stops reading its session until the queue of the node to it
-  is full, connects a second time with the same id and then reads on the first connection again can abort the room
-  node ([ARENA.md](ARENA.md) section 2.5). The counter `sends_blocked` of the node shows a session queue that filled
-  up.
+- **The session id is a secret.** The 16 random bytes of the session id travel in every `JOIN_REQUEST` of the
+  player, and a join with the same session id and name over another connection moves the session there. Whoever learns
+  the id can join as that player and push it out of its session. The id is never published, never put in a snapshot, a
+  roster or a log, and the room never sends it to anybody. Under CURVE it travels encrypted inside the join.
+  The room ROUTER keeps the routing ids of libzmq and never sets `router_handover`, because of the handover fault of
+  libzmq 4.3.5: with the handover, a client that stops reading its session until the queue of the node to it is full,
+  connects a second time with the same routing id and then reads on the first connection again aborts the room node
+  ([ARENA.md](ARENA.md) section 2.5). The counter `sends_blocked` of the node shows a session queue that filled up.
   **Under NULL it is visible to every machine on the path**: a NULL arena is for a loopback test or a trusted network
   only.
 - **Bans.** A name that is kicked for cheating or flooding, and its session, is banned for `BAN_PERIOD_MSEC` (10 min).
