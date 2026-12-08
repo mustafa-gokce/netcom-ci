@@ -74,7 +74,7 @@ enum class OptionType : uint8_t {
     TRACE = 22,       // trace id of a submitted job, or the one that the monitor follows
     TIMEOUT = 23,     // wait of the client for a job without a deadline
     OUTPUT = 24,      // file of the result of submit
-    SEED = 25,        // seed of the job ids, the routing id and the retries
+    SEED = 25,        // seed of the job ids, the routing name and the retries
     COUNT = 26,       // statistics after which the monitor ends
     SECONDS = 27,     // run time after which the monitor ends
 };

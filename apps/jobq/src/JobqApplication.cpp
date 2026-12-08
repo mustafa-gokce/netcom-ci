@@ -428,7 +428,7 @@ void addClientOptions(CommandLine::CommandLine &commandLine)
                        brokerEndpoints);
     commandLine.addTextOption(fromOptionType(OptionType::NAME),
                               "NAME",
-                              "name of the client, the start of its routing id",
+                              "name of the client, the start of its routing name",
                               "client");
 
     // header of the submitted jobs
@@ -471,13 +471,13 @@ void addClientOptions(CommandLine::CommandLine &commandLine)
                        "key pair NAME of the directory DIR and DIR/broker.key, turns CURVE on",
                        "");
     static constexpr uint64_t maximumSeed = 0xFFFFFFFF;
-    commandLine
-        .addNumberOption(fromOptionType(OptionType::SEED),
-                         "N",
-                         "seed of the job ids, the routing id and the retries, 0 for a random one",
-                         0,
-                         0,
-                         maximumSeed);
+    commandLine.addNumberOption(
+        fromOptionType(OptionType::SEED),
+        "N",
+        "seed of the job ids, the routing name and the retries, 0 for a random one",
+        0,
+        0,
+        maximumSeed);
 
     // the commands
     commandLine.addNote("commands:");
