@@ -24,7 +24,6 @@ readonly C_COMPILER="${CC:-clang}"
 readonly COMPILER="${CXX:-clang++}"
 readonly SANITIZER_FLAGS="-fsanitize=thread -fno-omit-frame-pointer"
 readonly SUPPRESSIONS_FILE="${SOURCE_DIRECTORY}/tools/analysis/tsan-suppressions.txt"
-
 readonly JOBS="${JOBS:-${CMAKE_BUILD_PARALLEL_LEVEL:-$(nproc)}}"
 
 # print the usage text
