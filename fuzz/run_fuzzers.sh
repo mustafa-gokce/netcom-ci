@@ -23,7 +23,6 @@ FUZZ_SECONDS="${FUZZ_SECONDS:-60}"
 readonly C_COMPILER="${CC:-clang}"
 readonly COMPILER="${CXX:-clang++}"
 readonly FUZZER_FLAGS="-fsanitize=fuzzer-no-link,address,undefined"
-
 readonly JOBS="${JOBS:-${CMAKE_BUILD_PARALLEL_LEVEL:-$(nproc)}}"
 
 # print the usage text
