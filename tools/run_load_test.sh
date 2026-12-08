@@ -154,7 +154,8 @@ while [[ "${DRIVER_SCRIPT}" == "false" ]] && kill -0 "${DRIVER_PROCESS_ID}" 2>/d
     if [[ "$(readlink -f "/proc/${DRIVER_PROCESS_ID}/exe" 2>/dev/null || true)" == "${DRIVER_PATH}" ]]; then
         memory="$(get_memory_value "${DRIVER_PROCESS_ID}" VmRSS)"
         peak="$(get_memory_value "${DRIVER_PROCESS_ID}" VmHWM)"
-        if [[ -n "${memory}" ]]; then
+        # a driver that ends between the two reads leaves one of them empty, that sample is dropped
+        if [[ -n "${memory}" && -n "${peak}" ]]; then
             first_memory="${first_memory:-${memory}}"
             if [[ $(( SECONDS - START_SECONDS )) -ge "${SOAK_WARM_UP_SECONDS}" ]]; then
                 warm_memory="${warm_memory:-${memory}}"
