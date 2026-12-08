@@ -111,6 +111,15 @@ void printLine(const std::string &line)
     std::cout << line << '\n' << std::flush;
 }
 
+void printErrorLine(const std::string &line)
+{
+    // lock the output to write
+    const std::lock_guard<std::mutex> locker(outputLock);
+
+    // print the line at once
+    std::cerr << line << '\n' << std::flush;
+}
+
 void logDebug(const std::string &debugMessage)
 {
     // get the debug line with its timestamp

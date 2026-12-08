@@ -80,6 +80,18 @@ TEST_CASE_METHOD(TestUtils, "Result line goes to the standard output", "[Utils][
 }
 
 TEST_CASE_METHOD(TestUtils,
+                 "Error line goes to the standard error as it is",
+                 "[Utils][printErrorLine]")
+{
+    // print the first line of a usage text
+    Utils::printErrorLine("usage: netcom_cli [options] COMMAND");
+
+    // check the standard error and the standard output
+    REQUIRE(error.str() == "usage: netcom_cli [options] COMMAND\n");
+    REQUIRE(output.str().empty());
+}
+
+TEST_CASE_METHOD(TestUtils,
                  "Debug message goes to the standard error with a timestamp",
                  "[Utils][logDebug]")
 {

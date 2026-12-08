@@ -14,6 +14,11 @@ namespace netcom::Utils {
 void printLine(const std::string &line);
 
 /*
+ * Print a line to standard error without a timestamp, such as the usage text of a wrong command line.
+ */
+void printErrorLine(const std::string &line);
+
+/*
  * Print a debug message with a timestamp to standard error.
  */
 void logDebug(const std::string &debugMessage);
