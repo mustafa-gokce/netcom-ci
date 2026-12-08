@@ -4,6 +4,7 @@
 #include <cctype>
 #include <cstdint>
 #include <fstream>
+#include <numeric>
 #include <string>
 #include <thread>
 #include <utility>
@@ -21,6 +22,7 @@
 #include "../../../patterns/include/ControlClient.h"
 #include "../../../patterns/include/Publisher.h"
 #include "../../../patterns/include/Subscriber.h"
+#include "../../../security/include/Crypto.h"
 #include "../../../security/include/CurveKeyPair.h"
 #include "../../../security/include/CurveKeys.h"
 #include "../../../security/include/KeyStore.h"
@@ -123,7 +125,46 @@ namespace {
 }
 
 /*
- * Print the reason of a refused command line on the standard error.
+ * Get the socket type that a text of the command line names, the text may be in lower case.
+ */
+[[nodiscard]] Definitions::SocketType getSocketTypeWithText(const std::string &typeText)
+{
+    // compare with the names of the socket types
+    return Definitions::toSocketType(getUpperCaseText(typeText));
+}
+
+/*
+ * Get the usage text of the arguments that follow a command.
+ */
+[[nodiscard]] std::string getArgumentsText(const CommandType commandType)
+{
+    switch (commandType) {
+    case CommandType::PING: {
+        return {"ENDPOINT"};
+    }
+    case CommandType::CONTROL: {
+        return {"ENDPOINT COMMAND"};
+    }
+    case CommandType::SEND: {
+        return {"TYPE ENDPOINT TEXT"};
+    }
+    case CommandType::LISTEN: {
+        return {"TYPE ENDPOINT [PREFIX]"};
+    }
+    case CommandType::DUMP: {
+        return {"FILE"};
+    }
+    case CommandType::CAPABILITIES:
+    case CommandType::KEYGEN:
+    case CommandType::UNKNOWN:
+    default: {
+        return {"no argument"};
+    }
+    }
+}
+
+/*
+ * Print the reason of a refused command on the standard error.
  */
 void printMisuse(const std::string &reason)
 {
@@ -131,7 +172,162 @@ void printMisuse(const std::string &reason)
     Utils::printErrorLine("netcom_cli: " + reason);
 }
 
+/*
+ * Get the second of a run at which a steady time lies.
+ */
+[[nodiscard]] uint64_t getRunSecond(const std::chrono::milliseconds startTime,
+                                    const std::chrono::milliseconds currentTime)
+{
+    // whole seconds since the start
+    return static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::seconds>(currentTime - startTime).count());
+}
+
 } // namespace
+
+std::string_view fromCommandType(const CommandType commandType)
+{
+    switch (commandType) {
+    case CommandType::CAPABILITIES: {
+        return {"capabilities"};
+    }
+    case CommandType::KEYGEN: {
+        return {"keygen"};
+    }
+    case CommandType::PING: {
+        return {"ping"};
+    }
+    case CommandType::CONTROL: {
+        return {"control"};
+    }
+    case CommandType::SEND: {
+        return {"send"};
+    }
+    case CommandType::LISTEN: {
+        return {"listen"};
+    }
+    case CommandType::DUMP: {
+        return {"dump"};
+    }
+    case CommandType::UNKNOWN:
+    default: {
+        return {"unknown"};
+    }
+    }
+}
+
+CommandType toCommandType(const std::string_view commandType)
+{
+    if (commandType == std::string_view("capabilities")) {
+        return CommandType::CAPABILITIES;
+    }
+    if (commandType == std::string_view("keygen")) {
+        return CommandType::KEYGEN;
+    }
+    if (commandType == std::string_view("ping")) {
+        return CommandType::PING;
+    }
+    if (commandType == std::string_view("control")) {
+        return CommandType::CONTROL;
+    }
+    if (commandType == std::string_view("send")) {
+        return CommandType::SEND;
+    }
+    if (commandType == std::string_view("listen")) {
+        return CommandType::LISTEN;
+    }
+    if (commandType == std::string_view("dump")) {
+        return CommandType::DUMP;
+    }
+    return CommandType::UNKNOWN;
+}
+
+std::string_view fromOptionType(const OptionType optionType)
+{
+    switch (optionType) {
+    case OptionType::DIRECTORY: {
+        return {"--directory"};
+    }
+    case OptionType::NAME: {
+        return {"--name"};
+    }
+    case OptionType::TOPIC: {
+        return {"--topic"};
+    }
+    case OptionType::COUNT: {
+        return {"--count"};
+    }
+    case OptionType::WAIT: {
+        return {"--wait"};
+    }
+    case OptionType::ATTEMPTS: {
+        return {"--attempts"};
+    }
+    case OptionType::TIMEOUT: {
+        return {"--timeout"};
+    }
+    case OptionType::LIMIT: {
+        return {"--limit"};
+    }
+    case OptionType::SECONDS: {
+        return {"--seconds"};
+    }
+    case OptionType::DELAY: {
+        return {"--delay"};
+    }
+    case OptionType::CSV: {
+        return {"--csv"};
+    }
+    case OptionType::ENVELOPE: {
+        return {"--envelope"};
+    }
+    case OptionType::UNKNOWN:
+    default: {
+        return {"--unknown"};
+    }
+    }
+}
+
+OptionType toOptionType(const std::string_view optionType)
+{
+    if (optionType == std::string_view("--directory")) {
+        return OptionType::DIRECTORY;
+    }
+    if (optionType == std::string_view("--name")) {
+        return OptionType::NAME;
+    }
+    if (optionType == std::string_view("--topic")) {
+        return OptionType::TOPIC;
+    }
+    if (optionType == std::string_view("--count")) {
+        return OptionType::COUNT;
+    }
+    if (optionType == std::string_view("--wait")) {
+        return OptionType::WAIT;
+    }
+    if (optionType == std::string_view("--attempts")) {
+        return OptionType::ATTEMPTS;
+    }
+    if (optionType == std::string_view("--timeout")) {
+        return OptionType::TIMEOUT;
+    }
+    if (optionType == std::string_view("--limit")) {
+        return OptionType::LIMIT;
+    }
+    if (optionType == std::string_view("--seconds")) {
+        return OptionType::SECONDS;
+    }
+    if (optionType == std::string_view("--delay")) {
+        return OptionType::DELAY;
+    }
+    if (optionType == std::string_view("--csv")) {
+        return OptionType::CSV;
+    }
+    if (optionType == std::string_view("--envelope")) {
+        return OptionType::ENVELOPE;
+    }
+    return OptionType::UNKNOWN;
+}
 
 void addOptions(CommandLine::CommandLine &commandLine)
 {
@@ -141,38 +337,56 @@ void addOptions(CommandLine::CommandLine &commandLine)
     commandLine.setArguments("COMMAND [ARGUMENT...]", minimumArgumentCount, maximumArgumentCount);
 
     // options of keygen
-    commandLine.addTextOption("--directory",
+    commandLine.addTextOption(fromOptionType(OptionType::DIRECTORY),
                               "DIR",
                               "directory of the key files that keygen writes, it must exist",
                               ".");
     commandLine
-        .addTextOption("--name",
+        .addTextOption(fromOptionType(OptionType::NAME),
                        "NAME",
                        "name of the key pair that keygen writes, NAME.key and NAME.key_secret",
                        "netcom");
 
     // options of send
+    static constexpr uint64_t defaultCount = 1;
+    static constexpr uint64_t minimumCount = 1;
     static constexpr uint64_t maximumCount = 100000;
     static constexpr uint64_t maximumWait = 60000;
-    commandLine.addTextOption("--topic", "TOPIC", "topic of the publications of send pub", "cli");
-    commandLine.addNumberOption("--count", "N", "messages that send sends", 1, 1, maximumCount);
-    commandLine.addNumberOption("--wait",
+    commandLine.addTextOption(fromOptionType(OptionType::TOPIC),
+                              "TOPIC",
+                              "topic of the publications of send pub",
+                              "cli");
+    commandLine.addNumberOption(fromOptionType(OptionType::COUNT),
+                                "N",
+                                "messages that send sends",
+                                defaultCount,
+                                minimumCount,
+                                maximumCount);
+    commandLine.addNumberOption(fromOptionType(OptionType::WAIT),
                                 "MSEC",
                                 "time that send pub waits for the first subscription",
-                                static_cast<uint64_t>(Settings::REQUEST_TIMEOUT_MSEC.count()),
+                                static_cast<uint64_t>(
+                                    CommonSettings::DEFAULT_SEND_WAIT_MSEC.count()),
                                 0,
                                 maximumWait);
 
     // options of ping and control
+    static constexpr uint64_t defaultAttemptCount = 3;
+    static constexpr uint64_t minimumAttemptCount = 1;
     static constexpr uint64_t maximumAttemptCount = 100;
-    commandLine
-        .addNumberOption("--attempts", "N", "requests that ping sends", 3, 1, maximumAttemptCount);
-    commandLine.addNumberOption("--timeout",
+    static constexpr uint64_t minimumTimeout = 1;
+    commandLine.addNumberOption(fromOptionType(OptionType::ATTEMPTS),
+                                "N",
+                                "requests that ping sends",
+                                defaultAttemptCount,
+                                minimumAttemptCount,
+                                maximumAttemptCount);
+    commandLine.addNumberOption(fromOptionType(OptionType::TIMEOUT),
                                 "MSEC",
                                 "time that ping and control wait for each answer",
                                 static_cast<uint64_t>(
                                     CommonSettings::DEFAULT_CONTROL_TIMEOUT_MSEC.count()),
-                                1,
+                                minimumTimeout,
                                 maximumWait);
 
     // options of listen
@@ -180,31 +394,32 @@ void addOptions(CommandLine::CommandLine &commandLine)
     static constexpr uint64_t maximumSeconds = 86400;
     static constexpr uint64_t maximumDelay = 10000;
     commandLine
-        .addNumberOption("--limit",
+        .addNumberOption(fromOptionType(OptionType::LIMIT),
                          "N",
                          "publications after which listen ends, 0 listens until it is stopped",
                          0,
                          0,
                          maximumLimitCount);
-    commandLine.addNumberOption("--seconds",
+    commandLine.addNumberOption(fromOptionType(OptionType::SECONDS),
                                 "N",
                                 "seconds after which listen ends, 0 listens until it is stopped",
                                 0,
                                 0,
                                 maximumSeconds);
-    commandLine.addNumberOption("--delay",
+    commandLine.addNumberOption(fromOptionType(OptionType::DELAY),
                                 "MSEC",
                                 "pause of listen after every publication, a slow consumer",
                                 0,
                                 0,
                                 maximumDelay);
-    commandLine.addTextOption("--csv",
+    commandLine.addTextOption(fromOptionType(OptionType::CSV),
                               "FILE",
                               "file that listen writes with the counts of every second",
                               "");
 
     // option of dump
-    commandLine.addFlag("--envelope", "read the file of dump as an envelope and print its fields");
+    commandLine.addFlag(fromOptionType(OptionType::ENVELOPE),
+                        "read the file of dump as an envelope and print its fields");
 
     // the commands
     commandLine.addNote("commands:");
@@ -217,7 +432,7 @@ void addOptions(CommandLine::CommandLine &commandLine)
     commandLine.addNote(
         "  send TYPE ENDPOINT TEXT          send heartbeat messages, TYPE is pub or push");
     commandLine.addNote(
-        "  listen TYPE ENDPOINT [PREFIX]    print publications, TYPE is sub or pull");
+        "  listen TYPE ENDPOINT [PREFIX]    print publications or messages, TYPE is sub or pull");
     commandLine.addNote("  dump FILE                        print a MessagePack file as text");
 }
 
@@ -241,91 +456,105 @@ int CliApplication::run(const CommandLine::CommandLine &commandLine)
     // the first argument is the command, the rest are its arguments
     const std::vector<std::string> &arguments = commandLine.getArguments();
     if (arguments.empty()) {
-        printMisuse("a command is needed");
-        return CommonSettings::INVALID_COMMAND_LINE_EXIT_CODE;
+        return commandLine.refuse("a command is needed");
     }
-    const std::string &command = arguments.front();
-    const size_t argumentCount = arguments.size() - 1;
+    const CommandType commandType = toCommandType(arguments.front());
+    if (commandType == CommandType::UNKNOWN) {
+        return commandLine.refuse("unknown command " + arguments.front());
+    }
 
-    // capabilities takes no argument
-    if (command == "capabilities" && argumentCount == 0) {
+    // the command must have its count of arguments
+    static constexpr size_t firstArgumentIndex = 1;
+    static constexpr size_t secondArgumentIndex = 2;
+    static constexpr size_t thirdArgumentIndex = 3;
+    const size_t argumentCount = arguments.size() - 1;
+    const bool countFits
+        = ((commandType == CommandType::CAPABILITIES || commandType == CommandType::KEYGEN)
+           && argumentCount == 0)
+          || ((commandType == CommandType::PING || commandType == CommandType::DUMP)
+              && argumentCount == 1)
+          || (commandType == CommandType::CONTROL && argumentCount == 2)
+          || (commandType == CommandType::SEND && argumentCount == 3)
+          || (commandType == CommandType::LISTEN && (argumentCount == 2 || argumentCount == 3));
+    if (!countFits) {
+        return commandLine.refuse("the command " + arguments.front() + " takes "
+                                  + getArgumentsText(commandType));
+    }
+
+    // run the command with its arguments and options
+    switch (commandType) {
+    case CommandType::CAPABILITIES: {
         return this->runCapabilities();
     }
-
-    // keygen takes no argument
-    if (command == "keygen" && argumentCount == 0) {
-        return this->runKeygen(commandLine.getText("--directory"), commandLine.getText("--name"));
+    case CommandType::KEYGEN: {
+        return this->runKeygen(commandLine.getText(fromOptionType(OptionType::DIRECTORY)),
+                               commandLine.getText(fromOptionType(OptionType::NAME)));
     }
-
-    // ping takes the control endpoint
-    if (command == "ping" && argumentCount == 1) {
-        return this->runPing(arguments.at(1),
-                             commandLine.getNumber("--attempts"),
-                             std::chrono::milliseconds(commandLine.getNumber("--timeout")));
+    case CommandType::PING: {
+        return this->runPing(arguments.at(firstArgumentIndex),
+                             commandLine.getNumber(fromOptionType(OptionType::ATTEMPTS)),
+                             std::chrono::milliseconds(
+                                 commandLine.getNumber(fromOptionType(OptionType::TIMEOUT))));
     }
-
-    // control takes the control endpoint and the command
-    if (command == "control" && argumentCount == 2) {
-        return this->runControl(arguments.at(1),
-                                arguments.at(2),
-                                std::chrono::milliseconds(commandLine.getNumber("--timeout")));
+    case CommandType::CONTROL: {
+        // the control command must be one of the three
+        const ControlMessages::ControlCommandType controlCommandType = getControlCommandTypeWithText(
+            arguments.at(secondArgumentIndex));
+        if (controlCommandType == ControlMessages::ControlCommandType::UNKNOWN) {
+            return commandLine.refuse("the control command " + arguments.at(secondArgumentIndex)
+                                      + " is unknown, use status, statistics or stop");
+        }
+        return this->runControl(arguments.at(firstArgumentIndex),
+                                controlCommandType,
+                                std::chrono::milliseconds(
+                                    commandLine.getNumber(fromOptionType(OptionType::TIMEOUT))));
     }
-
-    // send takes the type, the endpoint and the text
-    if (command == "send" && argumentCount == 3) {
+    case CommandType::SEND: {
+        // the type must be pub or push
         SendOptions sendOptions;
-        sendOptions.typeText = arguments.at(1);
-        sendOptions.endpoint = arguments.at(2);
-        sendOptions.text = arguments.at(3);
-        sendOptions.topic = commandLine.getText("--topic");
-        sendOptions.count = commandLine.getNumber("--count");
-        sendOptions.wait = std::chrono::milliseconds(commandLine.getNumber("--wait"));
+        sendOptions.socketType = getSocketTypeWithText(arguments.at(firstArgumentIndex));
+        if (sendOptions.socketType != Definitions::SocketType::PUB
+            && sendOptions.socketType != Definitions::SocketType::PUSH) {
+            return commandLine.refuse("the send type " + arguments.at(firstArgumentIndex)
+                                      + " is unknown, use pub or push");
+        }
+        sendOptions.endpoint = arguments.at(secondArgumentIndex);
+        sendOptions.text = arguments.at(thirdArgumentIndex);
+        sendOptions.topic = commandLine.getText(fromOptionType(OptionType::TOPIC));
+        sendOptions.count = commandLine.getNumber(fromOptionType(OptionType::COUNT));
+        sendOptions.wait = std::chrono::milliseconds(
+            commandLine.getNumber(fromOptionType(OptionType::WAIT)));
         return this->runSend(sendOptions);
     }
-
-    // listen takes the type, the endpoint and an optional prefix
-    if (command == "listen" && (argumentCount == 2 || argumentCount == 3)) {
+    case CommandType::LISTEN: {
+        // the type must be sub or pull
         ListenOptions listenOptions;
-        listenOptions.typeText = arguments.at(1);
-        listenOptions.endpoint = arguments.at(2);
-        listenOptions.prefix = argumentCount == 3 ? arguments.at(3) : std::string();
-        listenOptions.limitCount = commandLine.getNumber("--limit");
-        listenOptions.seconds = commandLine.getNumber("--seconds");
-        listenOptions.delay = std::chrono::milliseconds(commandLine.getNumber("--delay"));
-        listenOptions.csvPath = commandLine.getText("--csv");
+        listenOptions.socketType = getSocketTypeWithText(arguments.at(firstArgumentIndex));
+        if (listenOptions.socketType != Definitions::SocketType::SUB
+            && listenOptions.socketType != Definitions::SocketType::PULL) {
+            return commandLine.refuse("the listen type " + arguments.at(firstArgumentIndex)
+                                      + " is unknown, use sub or pull");
+        }
+        listenOptions.endpoint = arguments.at(secondArgumentIndex);
+        listenOptions.prefix = arguments.size() > thirdArgumentIndex
+                                   ? arguments.at(thirdArgumentIndex)
+                                   : std::string();
+        listenOptions.limitCount = commandLine.getNumber(fromOptionType(OptionType::LIMIT));
+        listenOptions.seconds = commandLine.getNumber(fromOptionType(OptionType::SECONDS));
+        listenOptions.delay = std::chrono::milliseconds(
+            commandLine.getNumber(fromOptionType(OptionType::DELAY)));
+        listenOptions.csvPath = commandLine.getText(fromOptionType(OptionType::CSV));
         return this->runListen(listenOptions);
     }
-
-    // dump takes the file
-    if (command == "dump" && argumentCount == 1) {
-        return this->runDump(arguments.at(1), commandLine.getFlag("--envelope"));
+    case CommandType::DUMP: {
+        return this->runDump(arguments.at(firstArgumentIndex),
+                             commandLine.getFlag(fromOptionType(OptionType::ENVELOPE)));
     }
-
-    // any other command or argument count is a wrong command line
-    static const std::vector<std::pair<std::string, std::string>> commandUsages
-        = {{"capabilities", ""},
-           {"keygen", ""},
-           {"ping", "ENDPOINT"},
-           {"control", "ENDPOINT COMMAND"},
-           {"send", "TYPE ENDPOINT TEXT"},
-           {"listen", "TYPE ENDPOINT [PREFIX]"},
-           {"dump", "FILE"}};
-    const std::vector<std::pair<std::string, std::string>>::const_iterator commandUsage
-        = std::find_if(commandUsages.cbegin(),
-                       commandUsages.cend(),
-                       [&command](const std::pair<std::string, std::string> &usage) {
-                           // compare with the name of the command
-                           return usage.first == command;
-                       });
-    if (commandUsage == commandUsages.cend()) {
-        printMisuse("unknown command " + command);
-    } else {
-        printMisuse(
-            "the command " + command + " takes "
-            + (commandUsage->second.empty() ? std::string("no argument") : commandUsage->second));
+    case CommandType::UNKNOWN:
+    default: {
+        return commandLine.refuse("unknown command " + arguments.front());
     }
-    Utils::printErrorLine(commandLine.getUsageText());
-    return CommonSettings::INVALID_COMMAND_LINE_EXIT_CODE;
+    }
 }
 
 int CliApplication::runCapabilities()
@@ -418,15 +647,12 @@ int CliApplication::runPing(const std::string &endpoint,
 }
 
 int CliApplication::runControl(const std::string &endpoint,
-                               const std::string &commandText,
+                               const ControlMessages::ControlCommandType controlCommandType,
                                const std::chrono::milliseconds timeout)
 {
     // the command must be one of the three
-    const ControlMessages::ControlCommandType controlCommandType = getControlCommandTypeWithText(
-        commandText);
     if (controlCommandType == ControlMessages::ControlCommandType::UNKNOWN) {
-        printMisuse("the control command " + commandText
-                    + " is unknown, use status, statistics or stop");
+        printMisuse("the control command is unknown, use status, statistics or stop");
         return CommonSettings::INVALID_COMMAND_LINE_EXIT_CODE;
     }
 
@@ -438,8 +664,18 @@ int CliApplication::runControl(const std::string &endpoint,
         return CommonSettings::FAILED_EXIT_CODE;
     }
 
+    // the delays of the retries get their seed from the system generator, so two programs differ
+    const std::vector<uint8_t> seedBytes = Crypto::getRandomBytes(sizeof(uint32_t));
+    const uint32_t seed = std::accumulate(seedBytes.cbegin(),
+                                          seedBytes.cend(),
+                                          static_cast<uint32_t>(0),
+                                          [](const uint32_t value, const uint8_t seedByte) {
+                                              // shift the byte in
+                                              return (value << 8) | seedByte;
+                                          });
+
     // send the request with bounded retries and an exponential backoff, the first attempt is attempt 0
-    RetryPolicy::RetryPolicy retryPolicy(static_cast<uint32_t>(this->clock.getTime().count()));
+    RetryPolicy::RetryPolicy retryPolicy(seed);
     RetryReport::RetryReport retryReport;
     retryReport.firstAttemptTime = this->clock.getTime();
     retryReport.endpoints.push_back(endpoint);
@@ -505,9 +741,11 @@ int CliApplication::runControl(const std::string &endpoint,
 int CliApplication::runSend(const SendOptions &sendOptions)
 {
     // the type must be pub or push
-    const bool publishing = sendOptions.typeText == "pub";
-    if (!publishing && sendOptions.typeText != "push") {
-        printMisuse("the send type " + sendOptions.typeText + " is unknown, use pub or push");
+    const bool publishing = sendOptions.socketType == Definitions::SocketType::PUB;
+    if (!publishing && sendOptions.socketType != Definitions::SocketType::PUSH) {
+        printMisuse("the send type "
+                    + std::string(Definitions::fromSocketType(sendOptions.socketType))
+                    + " is unknown, use pub or push");
         return CommonSettings::INVALID_COMMAND_LINE_EXIT_CODE;
     }
 
@@ -556,7 +794,8 @@ int CliApplication::runSend(const SendOptions &sendOptions)
         Utils::logWarning(warningMessage);
         return CommonSettings::FAILED_EXIT_CODE;
     }
-    this->addOutputLine("Started Publisher on " + publisher.getEndpoint());
+    this->addOutputLine(std::string(CommonSettings::STARTED_PREFIX) + "Publisher on "
+                        + publisher.getEndpoint());
 
     // wait for the first subscription, a message to nobody is lost
     Poller::Poller poller;
@@ -608,9 +847,11 @@ int CliApplication::runSend(const SendOptions &sendOptions)
 int CliApplication::runListen(const ListenOptions &listenOptions)
 {
     // the type must be sub or pull
-    const bool subscribing = listenOptions.typeText == "sub";
-    if (!subscribing && listenOptions.typeText != "pull") {
-        printMisuse("the listen type " + listenOptions.typeText + " is unknown, use sub or pull");
+    const bool subscribing = listenOptions.socketType == Definitions::SocketType::SUB;
+    if (!subscribing && listenOptions.socketType != Definitions::SocketType::PULL) {
+        printMisuse("the listen type "
+                    + std::string(Definitions::fromSocketType(listenOptions.socketType))
+                    + " is unknown, use sub or pull");
         return CommonSettings::INVALID_COMMAND_LINE_EXIT_CODE;
     }
 
@@ -639,7 +880,8 @@ int CliApplication::runListen(const ListenOptions &listenOptions)
             return CommonSettings::FAILED_EXIT_CODE;
         }
         socket = &subscriber.getSocket();
-        this->addOutputLine("Started Subscriber on " + listenOptions.endpoint);
+        this->addOutputLine(std::string(CommonSettings::STARTED_PREFIX) + "Subscriber on "
+                            + listenOptions.endpoint);
     } else {
         if (pullSocket.open() != Definitions::SocketStatusType::OPENED
             || pullSocket.bind(listenOptions.endpoint) != Definitions::SocketStatusType::BOUND) {
@@ -648,7 +890,8 @@ int CliApplication::runListen(const ListenOptions &listenOptions)
             Utils::logWarning(warningMessage);
             return CommonSettings::FAILED_EXIT_CODE;
         }
-        this->addOutputLine("Started Puller on " + pullSocket.getLastEndpoint());
+        this->addOutputLine(std::string(CommonSettings::STARTED_PREFIX) + "Puller on "
+                            + pullSocket.getLastEndpoint());
     }
 
     // receive until the limit, the time or a stop
@@ -758,11 +1001,6 @@ void CliApplication::onReceivedPublication(const std::string &topic,
 {
     // count and print the publication
     this->addReceived(topic, envelope);
-
-    // a slow consumer pauses after every publication
-    if (this->delay > std::chrono::milliseconds::zero()) {
-        std::this_thread::sleep_for(this->delay);
-    }
 }
 
 void CliApplication::onReceivedGap(const std::string &topic,
@@ -770,8 +1008,7 @@ void CliApplication::onReceivedGap(const std::string &topic,
                                    const uint64_t lastMissing)
 {
     // count the missing publications at the second of the run
-    const uint64_t second = static_cast<uint64_t>(
-        (this->clock.getTime() - this->listenStartTime).count() / 1000);
+    const uint64_t second = getRunSecond(this->listenStartTime, this->clock.getTime());
     const uint64_t missingCount = lastMissing - firstMissing + 1;
     this->missedCount += missingCount;
     this->missedPerSecond[second] += missingCount;
@@ -837,13 +1074,17 @@ void CliApplication::addEnvelopeLines(const std::string &prefix, const Envelope:
 void CliApplication::addReceived(const std::string &topic, const Envelope::Envelope &envelope)
 {
     // count the publication at the second of the run
-    const uint64_t second = static_cast<uint64_t>(
-        (this->clock.getTime() - this->listenStartTime).count() / 1000);
+    const uint64_t second = getRunSecond(this->listenStartTime, this->clock.getTime());
     ++this->receivedCount;
     ++this->receivedPerSecond[second];
 
     // print the publication with its topic
     this->addEnvelopeLines(topic.empty() ? std::string() : "topic=" + topic + " ", envelope);
+
+    // a slow consumer pauses after every publication or message
+    if (this->delay > std::chrono::milliseconds::zero()) {
+        std::this_thread::sleep_for(this->delay);
+    }
 }
 
 bool CliApplication::writeCsv(const std::string &path) const
@@ -867,8 +1108,13 @@ bool CliApplication::writeCsv(const std::string &path) const
     }
     const bool counted = !this->receivedPerSecond.empty() || !this->missedPerSecond.empty();
     for (uint64_t second = 0; counted && second <= lastSecond; ++second) {
-        stream << second << "," << getCountWithSecond(this->receivedPerSecond, second) << ","
-               << getCountWithSecond(this->missedPerSecond, second) << "\n";
+        const std::string line = std::to_string(second) + ","
+                                 + std::to_string(
+                                     getCountWithSecond(this->receivedPerSecond, second))
+                                 + ","
+                                 + std::to_string(getCountWithSecond(this->missedPerSecond, second))
+                                 + "\n";
+        stream << line;
     }
 
     // every buffered byte must reach the file

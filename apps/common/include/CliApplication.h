@@ -10,12 +10,67 @@
 #include <vector>
 
 #include "../../../core/include/Clock.h"
+#include "../../../core/include/Definitions.h"
+#include "../../../message/include/ControlMessages.h"
 #include "../../../message/include/Envelope.h"
 #include "../../../patterns/include/SubscriberHandler.h"
 #include "../../../transport/include/Context.h"
 #include "../include/CommandLine.h"
 
 namespace netcom::CliApplication {
+
+/*
+ * Command type.
+ */
+enum class CommandType : uint8_t {
+    UNKNOWN = 0,      // unknown command
+    CAPABILITIES = 1, // print what the linked libzmq supports
+    KEYGEN = 2,       // write a CURVE key pair
+    PING = 3,         // ask a control endpoint for its status
+    CONTROL = 4,      // send a control command to a control endpoint
+    SEND = 5,         // send heartbeat messages
+    LISTEN = 6,       // print received publications or messages
+    DUMP = 7,         // print a MessagePack file as text
+};
+
+/*
+ * Command type to string.
+ */
+std::string_view fromCommandType(CommandType commandType);
+
+/*
+ * String to command type.
+ */
+CommandType toCommandType(std::string_view commandType);
+
+/*
+ * Option type.
+ */
+enum class OptionType : uint8_t {
+    UNKNOWN = 0,   // unknown option
+    DIRECTORY = 1, // directory of the key files of keygen
+    NAME = 2,      // name of the key pair of keygen
+    TOPIC = 3,     // topic of the publications of send
+    COUNT = 4,     // messages that send sends
+    WAIT = 5,      // wait of send for the first subscription
+    ATTEMPTS = 6,  // requests that ping sends
+    TIMEOUT = 7,   // wait of ping and control for each answer
+    LIMIT = 8,     // publications after which listen ends
+    SECONDS = 9,   // run time after which listen ends
+    DELAY = 10,    // pause of listen after every publication
+    CSV = 11,      // file of the counts of listen
+    ENVELOPE = 12, // file of dump is an envelope
+};
+
+/*
+ * Option type to string.
+ */
+std::string_view fromOptionType(OptionType optionType);
+
+/*
+ * String to option type.
+ */
+OptionType toOptionType(std::string_view optionType);
 
 /*
  * Add the options of netcom_cli and the list of its commands to the option table.
@@ -27,7 +82,7 @@ void addOptions(CommandLine::CommandLine &commandLine);
  */
 struct ListenOptions
 {
-    std::string typeText;    // socket type text, sub or pull
+    Definitions::SocketType socketType = Definitions::SocketType::UNKNOWN; // SUB or PULL
     std::string endpoint;    // endpoint that the listener connects to or binds
     std::string prefix;      // topic prefix of a subscriber, empty for every topic
     uint64_t limitCount = 0; // publications after which the listener ends, zero for no limit
@@ -42,7 +97,7 @@ struct ListenOptions
  */
 struct SendOptions
 {
-    std::string typeText; // socket type text, pub or push
+    Definitions::SocketType socketType = Definitions::SocketType::UNKNOWN; // PUB or PUSH
     std::string endpoint; // endpoint that the sender binds or connects to
     std::string text;     // name that the heartbeat messages carry
     std::string topic;    // topic of the publications
@@ -96,7 +151,7 @@ public:
      * Send a control command to the control endpoint with bounded retries and print the answer.
      */
     [[nodiscard]] int runControl(const std::string &endpoint,
-                                 const std::string &commandText,
+                                 ControlMessages::ControlCommandType controlCommandType,
                                  std::chrono::milliseconds timeout);
 
     /*
