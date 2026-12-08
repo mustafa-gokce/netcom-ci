@@ -34,14 +34,15 @@ public:
                                 "failed disconnect chunk "
                                 "credit statistics trace "
                                 "peer_state dead_letters "))
-        , validGoldenNames(getNames("submit submit_minimal submit_limits "
-                                    "submit_v1 submit_extra_key submit_unread_values job "
-                                    "job_v1 accepted rejected "
-                                    "ready result_inline result_chunked "
-                                    "failed disconnect chunk "
-                                    "credit statistics trace "
-                                    "trace_finished peer_state dead_letters "
-                                    "dead_letters_empty "))
+        , validGoldenNames(
+              getNames("submit submit_minimal submit_limits submit_named submit_named_limit "
+                       "submit_v1 submit_extra_key submit_unread_values job "
+                       "job_v1 accepted rejected "
+                       "ready result_inline result_chunked "
+                       "failed disconnect chunk "
+                       "credit statistics trace "
+                       "trace_finished peer_state dead_letters "
+                       "dead_letters_empty "))
         , invalidGoldenNames(getNames(
               "invalid_submit_missing_service invalid_submit_empty_header "
               "invalid_submit_duplicate_key "
@@ -54,7 +55,8 @@ public:
               "invalid_submit_deadline_integer "
               "invalid_submit_deadline_nanoseconds invalid_submit_trace_text "
               "invalid_submit_header_array "
-              "invalid_submit_header_key_integer invalid_job_attempt_text "
+              "invalid_submit_header_key_integer invalid_submit_client_name_long "
+              "invalid_submit_client_name_binary invalid_job_attempt_text "
               "invalid_job_attempt_large "
               "invalid_ready_credit_zero invalid_ready_credit_65 invalid_ready_worker_name_long "
               "invalid_ready_service_empty invalid_ready_version_text invalid_rejected_status_zero "
@@ -350,7 +352,10 @@ public:
             {getStringBytes("count"), getUintBytes(9)});
 
         // the fields of the named message, a dead letter list for any other name
-        if (message == "submit" || message == "job") {
+        if (message == "submit") {
+            return {getUintBytes(7), header, getBinaryBytes({1, 2}), getStringBytes("client")};
+        }
+        if (message == "job") {
             return {getUintBytes(7), header, getBinaryBytes({1, 2})};
         }
         if (message == "accepted") {
@@ -556,13 +561,14 @@ TEST_CASE_METHOD(TestJobqMessages,
                  "Submit request can be built and received",
                  "[JobqMessages][SubmitRequest]")
 {
-    // build a submission with every header key and a payload
+    // build a submission with every header key, a payload and a client name
     const std::vector<uint8_t> payload = {0, 1, 2, 255};
-    const JobqMessages::SubmitRequest request(42, getFullHeader(), payload);
+    const JobqMessages::SubmitRequest request(42, getFullHeader(), payload, "client-1");
     REQUIRE(request.getValid());
     REQUIRE(request.getMessageStatusType() == Definitions::MessageStatusType::DECODED);
     REQUIRE(request.getJobId() == static_cast<uint64_t>(42));
     REQUIRE(getBytesEqual(request.getPayload(), payload));
+    REQUIRE(request.getClientName() == "client-1");
 
     // decode the bytes of the message
     const JobqMessages::SubmitRequest received(request.getBytes().data(), request.getBytes().size());
@@ -574,9 +580,60 @@ TEST_CASE_METHOD(TestJobqMessages,
     REQUIRE(received.getJobHeader().priorityType == JobqDefinitions::PriorityType::HIGH);
     REQUIRE(received.getJobHeader().deadline == std::chrono::milliseconds(1767225600123));
     REQUIRE(received.getJobHeader().traceId == static_cast<uint64_t>(7));
+    REQUIRE(received.getClientName() == "client-1");
 
     // the attempt belongs to the broker, a submission never carries it and a reader does not trust it
     REQUIRE(received.getJobHeader().attempt == static_cast<uint64_t>(1));
+}
+
+TEST_CASE_METHOD(TestJobqMessages,
+                 "Submit request appends the client name to the older layout",
+                 "[JobqMessages][SubmitRequest][testClientName]")
+{
+    // a name is the fourth field, a submission without one writes the older layout of three fields
+    const JobqMessages::SubmitRequest named(1, getServiceHeader("a"), std::vector<uint8_t>(), "c");
+    REQUIRE(named.getBytes().at(0) == 0x90 + JobqDefinitions::SUBMIT_FIELD_COUNT);
+    REQUIRE(named.getBytes().back() == 'c');
+    REQUIRE(named.getBytes().at(named.getBytes().size() - 2) == static_cast<uint8_t>(0xA1));
+    const JobqMessages::SubmitRequest unnamed(1, getServiceHeader("a"), std::vector<uint8_t>(), "");
+    REQUIRE(unnamed.getBytes().at(0) == 0x90 + JobqDefinitions::UNNAMED_SUBMIT_FIELD_COUNT);
+    REQUIRE(unnamed.getBytes().size() + 2 == named.getBytes().size());
+
+    // the older layout names no client, an empty name of the fourth field names none either
+    const JobqMessages::SubmitRequest receivedUnnamed(unnamed.getBytes().data(),
+                                                      unnamed.getBytes().size());
+    REQUIRE(receivedUnnamed.getValid());
+    REQUIRE(receivedUnnamed.getClientName().empty());
+    const std::vector<uint8_t> emptyName = getArrayBytes({getUintBytes(1),
+                                                          getHeaderBytes({getServicePair()}),
+                                                          getBinaryBytes(std::vector<uint8_t>()),
+                                                          getStringBytes("")});
+    const JobqMessages::SubmitRequest receivedEmpty(emptyName.data(), emptyName.size());
+    REQUIRE(receivedEmpty.getValid());
+    REQUIRE(receivedEmpty.getClientName().empty());
+
+    // a name of 32 bytes is read, one of 33 bytes and a binary one are refused
+    const std::string longest(JobqSettings::MAXIMUM_PEER_NAME_SIZE, 'c');
+    const JobqMessages::SubmitRequest longestName(1,
+                                                  getServiceHeader("a"),
+                                                  std::vector<uint8_t>(),
+                                                  longest);
+    const JobqMessages::SubmitRequest receivedLongest(longestName.getBytes().data(),
+                                                      longestName.getBytes().size());
+    REQUIRE(receivedLongest.getValid());
+    REQUIRE(receivedLongest.getClientName() == longest);
+    const JobqMessages::SubmitRequest tooLong(1,
+                                              getServiceHeader("a"),
+                                              std::vector<uint8_t>(),
+                                              longest + "c");
+    REQUIRE(getStatusType("submit", tooLong.getBytes())
+            == Definitions::MessageStatusType::MALFORMED_PAYLOAD);
+    const std::vector<uint8_t> binaryName = getArrayBytes({getUintBytes(1),
+                                                           getHeaderBytes({getServicePair()}),
+                                                           getBinaryBytes(std::vector<uint8_t>()),
+                                                           getBinaryBytes({'c'})});
+    REQUIRE(getStatusType("submit", binaryName)
+            == Definitions::MessageStatusType::MALFORMED_PAYLOAD);
 }
 
 TEST_CASE_METHOD(TestJobqMessages,
@@ -584,7 +641,7 @@ TEST_CASE_METHOD(TestJobqMessages,
                  "[JobqMessages][SubmitRequest]")
 {
     // the smallest submission: job id 1, service a, normal priority, empty payload
-    const JobqMessages::SubmitRequest request(1, getServiceHeader("a"), std::vector<uint8_t>());
+    const JobqMessages::SubmitRequest request(1, getServiceHeader("a"), std::vector<uint8_t>(), "");
     const std::vector<uint8_t> expected = {0x93, 0x01, 0x82, 0xA7, 's',  'e',  'r', 'v', 'i',
                                            'c',  'e',  0xA1, 'a',  0xA8, 'p',  'r', 'i', 'o',
                                            'r',  'i',  't',  'y',  0x02, 0xC4, 0x00};
@@ -594,7 +651,7 @@ TEST_CASE_METHOD(TestJobqMessages,
     JobqMessages::JobHeader jobHeader = getServiceHeader("a");
     jobHeader.deadline = 1000ms;
     jobHeader.traceId = 300;
-    const JobqMessages::SubmitRequest traced(1, jobHeader, std::vector<uint8_t>());
+    const JobqMessages::SubmitRequest traced(1, jobHeader, std::vector<uint8_t>(), "");
     const std::vector<uint8_t> expectedTail = {0xA8, 'd',  'e',  'a',  'd',  'l',  'i',  'n', 'e',
                                                0xD6, 0xFF, 0x00, 0x00, 0x00, 0x01, 0xA5, 't', 'r',
                                                'a',  'c',  'e',  0xCD, 0x01, 0x2C, 0xC4, 0x00};
@@ -667,7 +724,7 @@ TEST_CASE_METHOD(TestJobqMessages,
     // building a submission never writes the attempt, whatever the header holds
     JobqMessages::JobHeader jobHeader = getServiceHeader("render");
     jobHeader.attempt = 5;
-    const JobqMessages::SubmitRequest built(1, jobHeader, std::vector<uint8_t>());
+    const JobqMessages::SubmitRequest built(1, jobHeader, std::vector<uint8_t>(), "");
     const std::string text(built.getBytes().cbegin(), built.getBytes().cend());
     REQUIRE(text.find("attempt") == std::string::npos);
 }
@@ -729,7 +786,8 @@ TEST_CASE_METHOD(TestJobqMessages,
     for (size_t index = 0; index < jobIds.size(); ++index) {
         const JobqMessages::SubmitRequest request(jobIds.at(index),
                                                   getServiceHeader("a"),
-                                                  std::vector<uint8_t>());
+                                                  std::vector<uint8_t>(),
+                                                  "");
         const JobqMessages::SubmitRequest receivedRequest(request.getBytes().data(),
                                                           request.getBytes().size());
         REQUIRE(receivedRequest.getValid());
@@ -770,7 +828,8 @@ TEST_CASE_METHOD(TestJobqMessages,
     for (size_t index = 0; index < services.size(); ++index) {
         const JobqMessages::SubmitRequest request(1,
                                                   getServiceHeader(services.at(index)),
-                                                  std::vector<uint8_t>());
+                                                  std::vector<uint8_t>(),
+                                                  "");
         const JobqMessages::SubmitRequest received(request.getBytes().data(),
                                                    request.getBytes().size());
         REQUIRE(received.getValid());
@@ -782,13 +841,17 @@ TEST_CASE_METHOD(TestJobqMessages,
     for (size_t index = 0; index < 16; ++index) {
         accents += "\xC3\xA9";
     }
-    const JobqMessages::SubmitRequest accepted(1, getServiceHeader(accents), std::vector<uint8_t>());
+    const JobqMessages::SubmitRequest accepted(1,
+                                               getServiceHeader(accents),
+                                               std::vector<uint8_t>(),
+                                               "");
     const JobqMessages::SubmitRequest receivedAccepted(accepted.getBytes().data(),
                                                        accepted.getBytes().size());
     REQUIRE(receivedAccepted.getValid());
     const JobqMessages::SubmitRequest tooLong(1,
                                               getServiceHeader(accents + "\xC3\xA9"),
-                                              std::vector<uint8_t>());
+                                              std::vector<uint8_t>(),
+                                              "");
     const JobqMessages::SubmitRequest receivedLong(tooLong.getBytes().data(),
                                                    tooLong.getBytes().size());
     REQUIRE(receivedLong.getMessageStatusType()
@@ -913,7 +976,7 @@ TEST_CASE_METHOD(TestJobqMessages,
     for (size_t index = 0; index < priorities.size(); ++index) {
         JobqMessages::JobHeader jobHeader = getServiceHeader("a");
         jobHeader.priorityType = priorities.at(index);
-        const JobqMessages::SubmitRequest request(1, jobHeader, std::vector<uint8_t>());
+        const JobqMessages::SubmitRequest request(1, jobHeader, std::vector<uint8_t>(), "");
         const JobqMessages::SubmitRequest received(request.getBytes().data(),
                                                    request.getBytes().size());
         REQUIRE(received.getValid());
@@ -923,7 +986,7 @@ TEST_CASE_METHOD(TestJobqMessages,
     // a writer that builds the unknown lane writes what a reader refuses
     JobqMessages::JobHeader unknown = getServiceHeader("a");
     unknown.priorityType = JobqDefinitions::PriorityType::UNKNOWN;
-    const JobqMessages::SubmitRequest request(1, unknown, std::vector<uint8_t>());
+    const JobqMessages::SubmitRequest request(1, unknown, std::vector<uint8_t>(), "");
     REQUIRE(request.getValid());
     REQUIRE(getStatusType("submit", request.getBytes())
             == Definitions::MessageStatusType::MALFORMED_PAYLOAD);
@@ -934,7 +997,7 @@ TEST_CASE_METHOD(TestJobqMessages,
                  "[JobqMessages][SubmitRequest][JobHeader]")
 {
     // a deadline of zero is no deadline and is not written
-    const JobqMessages::SubmitRequest none(1, getServiceHeader("a"), std::vector<uint8_t>());
+    const JobqMessages::SubmitRequest none(1, getServiceHeader("a"), std::vector<uint8_t>(), "");
     const std::string noneText(none.getBytes().cbegin(), none.getBytes().cend());
     REQUIRE(noneText.find("deadline") == std::string::npos);
 
@@ -957,7 +1020,7 @@ TEST_CASE_METHOD(TestJobqMessages,
     for (size_t index = 0; index < deadlines.size(); ++index) {
         JobqMessages::JobHeader jobHeader = getServiceHeader("a");
         jobHeader.deadline = std::chrono::milliseconds(deadlines.at(index));
-        const JobqMessages::SubmitRequest request(1, jobHeader, std::vector<uint8_t>());
+        const JobqMessages::SubmitRequest request(1, jobHeader, std::vector<uint8_t>(), "");
         REQUIRE(request.getValid());
         const JobqMessages::SubmitRequest received(request.getBytes().data(),
                                                    request.getBytes().size());
@@ -970,14 +1033,14 @@ TEST_CASE_METHOD(TestJobqMessages,
     JobqMessages::JobHeader whole = getServiceHeader("a");
     whole.deadline = 5000ms;
     const std::vector<uint8_t> wholeBytes
-        = JobqMessages::SubmitRequest(1, whole, std::vector<uint8_t>()).getBytes();
+        = JobqMessages::SubmitRequest(1, whole, std::vector<uint8_t>(), "").getBytes();
     const std::vector<uint8_t> thirtyTwo = {0xD6, 0xFF, 0x00, 0x00, 0x00, 0x05};
     REQUIRE(std::search(wholeBytes.cbegin(), wholeBytes.cend(), thirtyTwo.cbegin(), thirtyTwo.cend())
             != wholeBytes.cend());
     JobqMessages::JobHeader fraction = getServiceHeader("a");
     fraction.deadline = 5001ms;
     const std::vector<uint8_t> fractionBytes
-        = JobqMessages::SubmitRequest(1, fraction, std::vector<uint8_t>()).getBytes();
+        = JobqMessages::SubmitRequest(1, fraction, std::vector<uint8_t>(), "").getBytes();
     const std::vector<uint8_t> sixtyFour = {0xD7, 0xFF};
     REQUIRE(std::search(fractionBytes.cbegin(),
                         fractionBytes.cend(),
@@ -1061,7 +1124,7 @@ TEST_CASE_METHOD(TestJobqMessages,
     for (size_t index = 0; index < traceIds.size(); ++index) {
         JobqMessages::JobHeader jobHeader = getServiceHeader("a");
         jobHeader.traceId = traceIds.at(index);
-        const JobqMessages::SubmitRequest request(1, jobHeader, std::vector<uint8_t>());
+        const JobqMessages::SubmitRequest request(1, jobHeader, std::vector<uint8_t>(), "");
         const std::string text(request.getBytes().cbegin(), request.getBytes().cend());
         const bool written = text.find("trace") != std::string::npos;
         const bool traced = traceIds.at(index) != 0;
@@ -1082,7 +1145,7 @@ TEST_CASE_METHOD(TestJobqMessages,
     for (size_t index = 0; index < payload.size(); ++index) {
         payload.at(index) = static_cast<uint8_t>(index % 251);
     }
-    const JobqMessages::SubmitRequest request(1, getServiceHeader("a"), payload);
+    const JobqMessages::SubmitRequest request(1, getServiceHeader("a"), payload, "");
     REQUIRE(request.getValid());
     const JobqMessages::SubmitRequest received(request.getBytes().data(), request.getBytes().size());
     REQUIRE(received.getValid());
@@ -1093,7 +1156,7 @@ TEST_CASE_METHOD(TestJobqMessages,
 
     // one byte more is built but refused by every reader
     payload.push_back(0);
-    const JobqMessages::SubmitRequest large(1, getServiceHeader("a"), payload);
+    const JobqMessages::SubmitRequest large(1, getServiceHeader("a"), payload, "");
     REQUIRE(large.getValid());
     REQUIRE(getStatusType("submit", large.getBytes())
             == Definitions::MessageStatusType::MALFORMED_PAYLOAD);
@@ -1113,7 +1176,7 @@ TEST_CASE_METHOD(TestJobqMessages,
 {
     // the writer refuses a binary above the limit of the library and clears the fields
     const std::vector<uint8_t> payload(Settings::MaximumBinarySize + 1, 0x55);
-    const JobqMessages::SubmitRequest request(42, getFullHeader(), payload);
+    const JobqMessages::SubmitRequest request(42, getFullHeader(), payload, "");
     REQUIRE_FALSE(request.getValid());
     REQUIRE(request.getMessageStatusType() == Definitions::MessageStatusType::LIMIT_EXCEEDED);
     REQUIRE(request.getBytes().empty());
@@ -1922,9 +1985,10 @@ TEST_CASE_METHOD(TestJobqMessages,
     }
 
     // the built messages write the same count in their array header
-    REQUIRE(
-        JobqMessages::SubmitRequest(1, getServiceHeader("a"), std::vector<uint8_t>()).getBytes().at(0)
-        == 0x90 + JobqDefinitions::SUBMIT_FIELD_COUNT);
+    REQUIRE(JobqMessages::SubmitRequest(1, getServiceHeader("a"), std::vector<uint8_t>(), "c")
+                .getBytes()
+                .at(0)
+            == 0x90 + JobqDefinitions::SUBMIT_FIELD_COUNT);
     REQUIRE(JobqMessages::AcceptedResponse(1, 1).getBytes().at(0)
             == 0x90 + JobqDefinitions::ACCEPTED_FIELD_COUNT);
     REQUIRE(JobqMessages::RejectedResponse(1, JobqDefinitions::JobqStatusType::QUEUE_FULL, 1)
@@ -1987,8 +2051,11 @@ TEST_CASE_METHOD(TestJobqMessages,
         const std::vector<std::vector<uint8_t>> good = getFieldBytes(message);
         INFO(message);
 
-        // an array with fewer fields, down to none
-        for (size_t count = 0; count < good.size(); ++count) {
+        // an array with fewer fields, down to none, a submission of the older layout without its client name decodes
+        const size_t requiredCount = message == "submit"
+                                         ? JobqDefinitions::UNNAMED_SUBMIT_FIELD_COUNT
+                                         : good.size();
+        for (size_t count = 0; count < requiredCount; ++count) {
             const std::vector<std::vector<uint8_t>> fewer(good.cbegin(),
                                                           good.cbegin()
                                                               + static_cast<std::ptrdiff_t>(count));
@@ -2178,7 +2245,7 @@ TEST_CASE_METHOD(TestJobqMessages,
                  "[JobqMessages][decode]")
 {
     // decode, then overwrite the buffer
-    JobqMessages::SubmitRequest built(42, getFullHeader(), {1, 2, 3});
+    JobqMessages::SubmitRequest built(42, getFullHeader(), {1, 2, 3}, "");
     std::vector<uint8_t> buffer = built.getBytes();
     const JobqMessages::SubmitRequest received(buffer.data(), buffer.size());
     std::fill(buffer.begin(), buffer.end(), 0xFF);
@@ -2189,7 +2256,7 @@ TEST_CASE_METHOD(TestJobqMessages,
 
     // a copy and an assignment carry the fields and the bytes
     const JobqMessages::SubmitRequest copy(received);
-    JobqMessages::SubmitRequest assigned(1, getServiceHeader("other"), std::vector<uint8_t>());
+    JobqMessages::SubmitRequest assigned(1, getServiceHeader("other"), std::vector<uint8_t>(), "");
     assigned = received;
     REQUIRE(getBytesEqual(copy.getBytes(), received.getBytes()));
     REQUIRE(assigned.getJobId() == static_cast<uint64_t>(42));
@@ -2245,15 +2312,15 @@ TEST_CASE_METHOD(TestJobqMessages,
     // the full submission, the smallest one and the one at every limit
     const std::vector<uint8_t> full = getGoldenBytesWithName("submit");
     REQUIRE_FALSE(full.empty());
-    REQUIRE(getBytesEqual(JobqMessages::SubmitRequest(42, getFullHeader(), {'h', 'e', 'l', 'l', 'o'})
-                              .getBytes(),
-                          full));
+    REQUIRE(
+        getBytesEqual(JobqMessages::SubmitRequest(42, getFullHeader(), {'h', 'e', 'l', 'l', 'o'}, "")
+                          .getBytes(),
+                      full));
     const std::vector<uint8_t> minimal = getGoldenBytesWithName("submit_minimal");
     REQUIRE_FALSE(minimal.empty());
-    REQUIRE(
-        getBytesEqual(JobqMessages::SubmitRequest(1, getServiceHeader("a"), std::vector<uint8_t>())
-                          .getBytes(),
-                      minimal));
+    REQUIRE(getBytesEqual(
+        JobqMessages::SubmitRequest(1, getServiceHeader("a"), std::vector<uint8_t>(), "").getBytes(),
+        minimal));
     JobqMessages::JobHeader limits;
     limits.service = std::string(32, 's');
     limits.priorityType = JobqDefinitions::PriorityType::LOW;
@@ -2270,7 +2337,8 @@ TEST_CASE_METHOD(TestJobqMessages,
     REQUIRE_FALSE(limitBytes.empty());
     const JobqMessages::SubmitRequest limitRequest(std::numeric_limits<uint64_t>::max(),
                                                    limits,
-                                                   payload);
+                                                   payload,
+                                                   "");
     REQUIRE(getBytesEqual(limitRequest.getBytes(), limitBytes));
     const JobqMessages::SubmitRequest receivedLimits(limitBytes.data(), limitBytes.size());
     REQUIRE(receivedLimits.getValid());
@@ -2278,6 +2346,29 @@ TEST_CASE_METHOD(TestJobqMessages,
     REQUIRE(getBytesEqual(receivedLimits.getPayload(), payload));
     REQUIRE(receivedLimits.getJobHeader().deadline == limits.deadline);
     REQUIRE(receivedLimits.getJobHeader().traceId == limits.traceId);
+    REQUIRE(receivedLimits.getClientName().empty());
+
+    // the client name is appended to the older layout, the files of that layout keep their bytes
+    const std::vector<uint8_t> named = getGoldenBytesWithName("submit_named");
+    REQUIRE_FALSE(named.empty());
+    REQUIRE(getBytesEqual(JobqMessages::SubmitRequest(43,
+                                                      getServiceHeader("render"),
+                                                      {'n', 'a', 'm', 'e', 'd'},
+                                                      "client-0000002a")
+                              .getBytes(),
+                          named));
+    const std::vector<uint8_t> namedLimit = getGoldenBytesWithName("submit_named_limit");
+    REQUIRE_FALSE(namedLimit.empty());
+    const std::string longestName(JobqSettings::MAXIMUM_PEER_NAME_SIZE, 'c');
+    REQUIRE(getBytesEqual(JobqMessages::SubmitRequest(44,
+                                                      getServiceHeader("render"),
+                                                      std::vector<uint8_t>(),
+                                                      longestName)
+                              .getBytes(),
+                          namedLimit));
+    const JobqMessages::SubmitRequest receivedNamed(namedLimit.data(), namedLimit.size());
+    REQUIRE(receivedNamed.getValid());
+    REQUIRE(receivedNamed.getClientName() == longestName);
 
     // the version 1 header and the header with keys of the future decode to the defaults
     const std::vector<uint8_t> version1 = getGoldenBytesWithName("submit_v1");
@@ -2296,11 +2387,12 @@ TEST_CASE_METHOD(TestJobqMessages,
     REQUIRE(
         getBytesEqual(receivedExtra.getPayload(), std::vector<uint8_t>({'e', 'x', 't', 'r', 'a'})));
 
-    // values that are never read: an unknown key holds no UTF-8 and a bad timestamp, a fourth field no UTF-8
+    // values that are never read: an unknown key holds no UTF-8 and a bad timestamp, a fifth field no UTF-8
     const std::vector<uint8_t> unread = getGoldenBytesWithName("submit_unread_values");
     const JobqMessages::SubmitRequest receivedUnread(unread.data(), unread.size());
     REQUIRE(receivedUnread.getValid());
     REQUIRE(receivedUnread.getJobId() == static_cast<uint64_t>(8));
+    REQUIRE(receivedUnread.getClientName() == "client-8");
     REQUIRE(receivedUnread.getJobHeader().service == "render");
     REQUIRE(receivedUnread.getJobHeader().deadline == std::chrono::milliseconds::zero());
     REQUIRE(getBytesEqual(receivedUnread.getPayload(),
