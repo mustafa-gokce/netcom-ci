@@ -7,7 +7,9 @@
 #
 # The driver is the program netcom_<study>_load of the build directory; it takes --size smoke|full|soak and --seed N
 # and prints the invariant and measured lines that tools/load_report.py reads.
-# This script adds the machine lines and, once a second, the resident memory of the driver from /proc/<pid>/status.
+# This script adds the machine lines and samples the resident memory of the driver from /proc/<pid>/status every
+# SAMPLE_PERIOD_SECONDS, from the first sample after the driver started, so a smoke run of less than a second is
+# measured too.
 # The soak size also checks that the resident memory stays within SOAK_BAND_PERCENT of its sample after
 # SOAK_WARM_UP_SECONDS, because a driver builds its tables and fills its queues first.
 # A study that runs several programs has the script tests/e2e/<study>_load_test.sh as its driver instead: it gets the
@@ -30,6 +32,7 @@ SIZE=""
 SEED="${SEED:-1}"
 readonly SOAK_BAND_PERCENT="${SOAK_BAND_PERCENT:-25}"
 readonly SOAK_WARM_UP_SECONDS="${SOAK_WARM_UP_SECONDS:-60}"
+readonly SAMPLE_PERIOD_SECONDS="${SAMPLE_PERIOD_SECONDS:-0.2}"
 
 # print the usage text
 print_usage() {
@@ -41,6 +44,7 @@ print_usage() {
     echo "  driver options   further --name VALUE pairs for a script driver, such as --strategy all for jobq"
     echo "  SOAK_BAND_PERCENT is the allowed growth of the resident memory in a soak run (default ${SOAK_BAND_PERCENT})"
     echo "  SOAK_WARM_UP_SECONDS is the time before the base sample of the band (default ${SOAK_WARM_UP_SECONDS})"
+    echo "  SAMPLE_PERIOD_SECONDS is the time between two memory samples (default ${SAMPLE_PERIOD_SECONDS})"
 }
 
 # parse the arguments, the options that this script does not know go to a script driver
@@ -131,31 +135,35 @@ get_memory_value() {
     echo "machine,build type,$(grep -E '^CMAKE_BUILD_TYPE:' "${BUILD_DIRECTORY}/CMakeCache.txt" | cut -d= -f2)"
 } > "${REPORT_FILE}"
 
-# run the driver and sample the resident memory of a program driver once a second
+# run the driver and sample the resident memory of a program driver, the samples start when the process is the driver
+# and no longer the shell that starts it
 if [[ "${DRIVER_SCRIPT}" == "true" ]]; then
     "${DRIVER}" "${BUILD_DIRECTORY}" --size "${SIZE}" --seed "${SEED}" "${DRIVER_OPTIONS[@]}" >> "${REPORT_FILE}" 2>&1 &
 else
     "${DRIVER}" --size "${SIZE}" --seed "${SEED}" >> "${REPORT_FILE}" 2>&1 &
 fi
 readonly DRIVER_PROCESS_ID=$!
+DRIVER_PATH="$(readlink -f "${DRIVER}")"
+readonly DRIVER_PATH
+readonly START_SECONDS="${SECONDS}"
 first_memory=""
 warm_memory=""
 last_memory=""
 peak_memory=""
-sample_count=0
 while [[ "${DRIVER_SCRIPT}" == "false" ]] && kill -0 "${DRIVER_PROCESS_ID}" 2>/dev/null; do
-    memory="$(get_memory_value "${DRIVER_PROCESS_ID}" VmRSS)"
-    peak="$(get_memory_value "${DRIVER_PROCESS_ID}" VmHWM)"
-    if [[ -n "${memory}" ]]; then
-        first_memory="${first_memory:-${memory}}"
-        sample_count=$(( sample_count + 1 ))
-        if [[ "${sample_count}" -gt "${SOAK_WARM_UP_SECONDS}" ]]; then
-            warm_memory="${warm_memory:-${memory}}"
+    if [[ "$(readlink -f "/proc/${DRIVER_PROCESS_ID}/exe" 2>/dev/null || true)" == "${DRIVER_PATH}" ]]; then
+        memory="$(get_memory_value "${DRIVER_PROCESS_ID}" VmRSS)"
+        peak="$(get_memory_value "${DRIVER_PROCESS_ID}" VmHWM)"
+        if [[ -n "${memory}" ]]; then
+            first_memory="${first_memory:-${memory}}"
+            if [[ $(( SECONDS - START_SECONDS )) -ge "${SOAK_WARM_UP_SECONDS}" ]]; then
+                warm_memory="${warm_memory:-${memory}}"
+            fi
+            last_memory="${memory}"
+            peak_memory="${peak}"
         fi
-        last_memory="${memory}"
-        peak_memory="${peak}"
     fi
-    sleep 1
+    sleep "${SAMPLE_PERIOD_SECONDS}"
 done
 driver_status=0
 wait "${DRIVER_PROCESS_ID}" || driver_status=$?
