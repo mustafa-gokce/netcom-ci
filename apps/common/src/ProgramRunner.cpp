@@ -5,6 +5,7 @@
 
 #include "../../../core/include/Utils.h"
 #include "../../../transport/include/Poller.h"
+#include "../include/CommonSettings.h"
 
 namespace netcom::ProgramRunner {
 
@@ -13,7 +14,7 @@ void addControlOption(CommandLine::CommandLine &commandLine,
 {
     // add the option, an empty text switches the control server off
     commandLine.addTextOption(
-        "--control",
+        CommonSettings::CONTROL_OPTION,
         "ENDPOINT",
         "endpoint of the control server, an empty text has none, tcp://127.0.0.1:* picks a port",
         defaultControlEndpoint);
@@ -65,7 +66,8 @@ bool ProgramRunner::start(const std::string &controlEndpoint)
 void ProgramRunner::printStarted(const std::string_view className, const std::string &endpoint) const
 {
     // print the line that scripts parse
-    Utils::printLine("Started " + std::string(className) + " on " + endpoint);
+    Utils::printLine(std::string(CommonSettings::STARTED_PREFIX) + std::string(className) + " on "
+                     + endpoint);
 }
 
 bool ProgramRunner::serve(const std::chrono::milliseconds timeout)
