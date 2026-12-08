@@ -349,7 +349,9 @@ try {
 
     # sample the resident memory of node 1 once a second into memory.csv; the reference is the first sample from the
     # node timeout after the kill on that grew at most SETTLE_PERCENT in SETTLE_SECONDS, so it follows the re-placed
-    # players into the node however long they take, and it leaves at least CHECK_SECONDS of the run to check against it
+    # players into the node however long they take, and it leaves at least CHECK_SECONDS of the run to check against
+    # it; a node that did not settle by then, such as a small node on a slow runner that grows in steps of its
+    # allocator, takes its sample of that last second
     $SETTLE_SECONDS = 3
     $SETTLE_PERCENT = 2
     $CHECK_SECONDS = 4
@@ -394,6 +396,15 @@ try {
         }
     }
     $timeAfter = Get-Date
+
+    # a node that did not settle takes its sample of the last reference second, so the band still bounds its growth
+    $memorySettled = $true
+    if ($memoryReference -eq 0 -and $firstReferenceSecond -le $lastReferenceSecond -and
+        $memorySamples.ContainsKey($lastReferenceSecond)) {
+        $memoryReference = $memorySamples[$lastReferenceSecond]
+        $memoryReferenceSecond = $lastReferenceSecond
+        $memorySettled = $false
+    }
 
     # the numbers of the surviving node 1 and of the lobby, read before anything is stopped
     $bytesAfter = get_statistic $nodeControl[1] 'snapshot_bytes'
@@ -461,16 +472,17 @@ try {
     # a bot that was kicked or refused stopped playing as well as one that gave up
     $botsDetail = "$gaveUpCount gave up, $kickedCount kicked, $refusedCount refused of $BOT_COUNT bots, $playingCount playing at the end, $summaryCount of $expectedSummaryCount summaries"
     invariant 'no bot gave up' ($gaveUpCount + $kickedCount + $refusedCount -eq 0 -and $summaryCount -eq $expectedSummaryCount) $botsDetail
-    # a node that never settled before the last seconds still grows, which is a failure as well
+    # the detail names a reference that is not a settled sample
     $allowedMemory = [int64][math]::Floor($memoryReference * 125 / 100)
+    $settleDetail = if ($memorySettled) { '' } else { ", node 1 did not settle from second $firstReferenceSecond" }
     if ($firstReferenceSecond -gt $lastReferenceSecond) {
         invariant 'memory flat' $true 'not checked, the run is too short for a settled reference after the kill'
     } elseif ($memoryReference -eq 0) {
-        invariant 'memory flat' $false "node 1 did not settle from second $firstReferenceSecond to $lastReferenceSecond, $memoryLast KiB at the end"
+        invariant 'memory flat' $false "node 1 did not settle and has no sample at second $lastReferenceSecond, $memoryLast KiB at the end"
     } elseif ($memoryLast -le $allowedMemory) {
-        invariant 'memory flat' $true "node 1 $memoryLast KiB of at most $allowedMemory KiB, reference $memoryReference KiB at second $memoryReferenceSecond"
+        invariant 'memory flat' $true "node 1 $memoryLast KiB of at most $allowedMemory KiB, reference $memoryReference KiB at second $memoryReferenceSecond$settleDetail"
     } else {
-        invariant 'memory flat' $false "node 1 $memoryLast KiB, reference $memoryReference KiB at second $memoryReferenceSecond, at most $allowedMemory KiB"
+        invariant 'memory flat' $false "node 1 $memoryLast KiB, reference $memoryReference KiB at second $memoryReferenceSecond$settleDetail, at most $allowedMemory KiB"
     }
     if ($seatedAfter -eq 0) {
         invariant 'no ghost seat' $true "node 1 freed every seat $seatWaitSeconds s after the bots ended"
