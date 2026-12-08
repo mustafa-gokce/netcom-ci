@@ -611,6 +611,9 @@ jobs:
       - name: Unit tests and examples with AddressSanitizer and UndefinedBehaviorSanitizer
         run: tools/run_sanitizer_test.sh --build-dir build-sanitizers
       - name: End to end smoke of every script with AddressSanitizer and UndefinedBehaviorSanitizer
+        env:
+          # the quarantine of AddressSanitizer holds freed memory, so the memory grows past the band of a plain build
+          MEMORY_BAND_PERCENT: 100
         run: |
           shopt -s nullglob
           scripts=(tests/e2e/*_test.sh)
