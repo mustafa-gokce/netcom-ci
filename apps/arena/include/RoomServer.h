@@ -7,8 +7,10 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <zmq.hpp>
@@ -78,9 +80,11 @@ struct RoomServerStatistics
     uint64_t bannedJoinCount = 0;     // joins refused by the ban list
     uint64_t unsupportedCount
         = 0; // messages of an unknown type, answered with UNSUPPORTED_MESSAGE_TYPE
-    uint64_t malformedCount = 0;  // messages that were not a valid envelope or body
-    uint64_t unroutableCount = 0; // messages to a session whose connection is gone
-    uint64_t nodeReportCount = 0; // node reports sent to the lobby
+    uint64_t malformedCount = 0;      // messages that were not a valid envelope or body
+    uint64_t unroutableCount = 0;     // messages to a session whose connection is gone
+    uint64_t blockedSendCount = 0;    // messages to a session whose queue was full, dropped
+    uint64_t nodeReportCount = 0;     // node reports sent to the lobby
+    uint64_t droppedCommandCount = 0; // commands that found the PAIR to the simulation full
     RoomSimulation::SimulationStatistics simulationStatistics; // counters of the simulation thread
 };
 
@@ -230,6 +234,17 @@ private:
                                    const std::vector<uint8_t> &body);
 
     /*
+     * Send the LEAVE of a seat to the simulation, a LEAVE that finds the PAIR full is kept for the next pass.
+     * A lost LEAVE would leave the player standing in its room, the simulation keeps the seat until it hears.
+     */
+    void sendLeave(uint32_t roomId, uint16_t entityId);
+
+    /*
+     * Send the kept LEAVEs again in the order of their seats, until the PAIR is full again.
+     */
+    void sendUnsentLeaves();
+
+    /*
      * Forget a session with its heartbeat, rate limit and seat.
      */
     void removeSession(const std::string &sessionId);
@@ -319,10 +334,11 @@ private:
     std::string serverPublicKey;                  // Z85 CURVE public key, empty for NULL
     std::string serverSecretKey;                  // Z85 CURVE secret key, never logged
     std::map<uint64_t, PendingJoin> pendingJoins; // joins that wait for the simulation by token
-    uint64_t nextJoinToken;                       // token of the next join
-    std::chrono::milliseconds nextPurgeTime;      // time of the next purge of nonces and bans
-    ArenaMessages::NodeStatus reportedStatus;     // latest load and rooms of the simulation
-    bool statusReported;                          // simulation reported at least once
+    std::set<std::pair<uint32_t, uint16_t>> unsentLeaves; // seats whose LEAVE found the PAIR full
+    uint64_t nextJoinToken;                               // token of the next join
+    std::chrono::milliseconds nextPurgeTime;  // time of the next purge of nonces and bans
+    ArenaMessages::NodeStatus reportedStatus; // latest load and rooms of the simulation
+    bool statusReported;                      // simulation reported at least once
     bool reportFailing; // latest node report could not be sent, warned about once
     std::chrono::milliseconds nextReportTime;  // time of the next node report
     size_t commandIndex;                       // reactor index of the ROUTER

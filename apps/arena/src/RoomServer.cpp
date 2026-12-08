@@ -158,8 +158,9 @@ RoomServerStatistics RoomServer::getRoomServerStatistics() const
 
 bool RoomServer::openSockets(Reactor::Reactor &reactor)
 {
-    // a new run waits for the first report of its simulation
+    // a new run waits for the first report of its simulation, the seats of the last run are gone with it
     this->pendingJoins.clear();
+    this->unsentLeaves.clear();
     this->statusReported = false;
     this->reportFailing = false;
     this->nextReportTime = std::chrono::milliseconds::zero();
@@ -292,7 +293,8 @@ bool RoomServer::openSockets(Reactor::Reactor &reactor)
     }
 
     // the PAIR must be bound before the simulation connects to it
-    if (this->pairSocket.open(RoomSimulation::getPairOptions())
+    if (this->pairSocket.open(
+            RoomSimulation::getPairOptions(this->roomNodeConfiguration.pairQueueSize))
             != Definitions::SocketStatusType::OPENED
         || this->pairSocket.bind(this->pairEndpoint) != Definitions::SocketStatusType::BOUND) {
         // warn the user
@@ -419,6 +421,9 @@ void RoomServer::onReceivedMessage(const size_t socketIndex, std::vector<zmq::me
 
 void RoomServer::maintain(const std::chrono::milliseconds currentTime)
 {
+    // the LEAVEs that found the PAIR full go before anything new
+    this->sendUnsentLeaves();
+
     // sessions that fell silent are lost, their players stand still
     const std::vector<std::string> silentSessionIds = this->heartbeatTracker.getExpiredPeers(
         currentTime);
@@ -553,10 +558,7 @@ void RoomServer::handlePlayerMessage(const std::string &sessionId,
         // the seat is free at once
         if (known) {
             if (sessionIterator->second.entityId != 0) {
-                [[maybe_unused]] const bool sent = this->sendCommand(
-                    ArenaDefinitions::SimulationCommandType::LEAVE,
-                    RoomSimulation::getSeatCommandBytes(sessionIterator->second.roomId,
-                                                        sessionIterator->second.entityId));
+                this->sendLeave(sessionIterator->second.roomId, sessionIterator->second.entityId);
             }
             this->removeSession(sessionId);
         }
@@ -721,9 +723,10 @@ ArenaDefinitions::ArenaStatusType RoomServer::getTicketStatus(const std::vector<
     }
 
     // a full table refuses the join, forgetting a nonce would let its ticket in a second time
-    if (this->usedTicketNonces.size() >= ArenaSettings::MAXIMUM_USED_TICKET_COUNT) {
+    const size_t maximumUsedTicketCount = this->roomNodeConfiguration.maximumUsedTicketCount;
+    if (this->usedTicketNonces.size() >= maximumUsedTicketCount) {
         this->removeExpiredNonces(this->getClock().getWallTime());
-        if (this->usedTicketNonces.size() >= ArenaSettings::MAXIMUM_USED_TICKET_COUNT) {
+        if (this->usedTicketNonces.size() >= maximumUsedTicketCount) {
             return ArenaDefinitions::ArenaStatusType::NODE_FULL;
         }
     }
@@ -828,6 +831,11 @@ void RoomServer::sendToSession(const std::string &sessionId,
     if (socketStatusType == Definitions::SocketStatusType::UNROUTABLE) {
         this->addCount(&RoomServerStatistics::unroutableCount);
     }
+
+    // a full queue of a session that does not read is counted, the message is dropped
+    if (socketStatusType == Definitions::SocketStatusType::WOULD_BLOCK) {
+        this->addCount(&RoomServerStatistics::blockedSendCount);
+    }
 }
 
 void RoomServer::kickSession(const std::string &sessionId,
@@ -849,10 +857,7 @@ void RoomServer::kickSession(const std::string &sessionId,
 
     // the seat is free, a seat that the simulation freed itself has no entity here any more
     if (session.entityId != 0) {
-        [[maybe_unused]] const bool sent
-            = this->sendCommand(ArenaDefinitions::SimulationCommandType::LEAVE,
-                                RoomSimulation::getSeatCommandBytes(session.roomId,
-                                                                    session.entityId));
+        this->sendLeave(session.roomId, session.entityId);
     }
     this->removeSession(sessionId);
     if (kickReasonType != ArenaDefinitions::KickReasonType::ROOM_CLOSED
@@ -1004,6 +1009,7 @@ bool RoomServer::sendCommand(const ArenaDefinitions::SimulationCommandType simul
 
     // warn the user, the simulation is gone or does not keep up
     if (socketStatusType != Definitions::SocketStatusType::TERMINATED) {
+        this->addCount(&RoomServerStatistics::droppedCommandCount);
         const std::string warningMessage = "RoomServer " + this->getName()
                                            + " dropped a command for the simulation: "
                                            + std::string(
@@ -1011,6 +1017,29 @@ bool RoomServer::sendCommand(const ArenaDefinitions::SimulationCommandType simul
         Utils::logWarning(warningMessage);
     }
     return false;
+}
+
+void RoomServer::sendLeave(const uint32_t roomId, const uint16_t entityId)
+{
+    // a LEAVE that does not fit waits for the next pass
+    if (!this->sendCommand(ArenaDefinitions::SimulationCommandType::LEAVE,
+                           RoomSimulation::getSeatCommandBytes(roomId, entityId))) {
+        this->unsentLeaves.insert(std::make_pair(roomId, entityId));
+    }
+}
+
+void RoomServer::sendUnsentLeaves()
+{
+    // the seats go in order, the first LEAVE that does not fit ends the pass
+    const std::set<std::pair<uint32_t, uint16_t>>::iterator unsentIterator = std::find_if(
+        this->unsentLeaves.cbegin(),
+        this->unsentLeaves.cend(),
+        [this](const std::pair<uint32_t, uint16_t> &seat) {
+            // the PAIR must take the LEAVE
+            return !this->sendCommand(ArenaDefinitions::SimulationCommandType::LEAVE,
+                                      RoomSimulation::getSeatCommandBytes(seat.first, seat.second));
+        });
+    this->unsentLeaves.erase(this->unsentLeaves.cbegin(), unsentIterator);
 }
 
 void RoomServer::removeSession(const std::string &sessionId)
@@ -1137,9 +1166,7 @@ void RoomServer::handleJoined(const zmq::message_t &frame)
         || sessionIterator->second.joinToken != joinToken) {
         if (joinResult.arenaStatusType == ArenaDefinitions::ArenaStatusType::ACCEPTED
             && this->seatSessions.find(getSeatKey(roomId, entityId)) == this->seatSessions.end()) {
-            [[maybe_unused]] const bool sent
-                = this->sendCommand(ArenaDefinitions::SimulationCommandType::LEAVE,
-                                    RoomSimulation::getSeatCommandBytes(roomId, entityId));
+            this->sendLeave(roomId, entityId);
         }
         return;
     }
@@ -1203,6 +1230,9 @@ void RoomServer::handleKick(const zmq::message_t &frame)
         || !MessageReader::readUint8(elements.at(2), reason)) {
         return;
     }
+
+    // the simulation freed the seat itself, a kept LEAVE would hit the next player of the seat
+    this->unsentLeaves.erase(std::make_pair(roomId, entityId));
 
     // seat must belong to a session
     const std::map<uint64_t, std::string>::iterator seatIterator = this->seatSessions.find(
