@@ -59,7 +59,6 @@ public:
     {
         // bind
         SocketOptions::SocketOptions socketOptions;
-        socketOptions.routerHandover = true;
         return this->socket.open(socketOptions) == Definitions::SocketStatusType::OPENED
                && this->socket.bind(this->endpoint) == Definitions::SocketStatusType::BOUND;
     }
@@ -393,6 +392,21 @@ public:
     }
 
     /*
+     * Get the session id of the latest join that the room received.
+     */
+    [[nodiscard]] std::vector<uint8_t> getJoinedSessionId()
+    {
+        // the latest join request
+        const std::vector<Envelope::Envelope> joins = router.getEnvelopes(
+            ArenaDefinitions::ArenaMessageType::JOIN_REQUEST);
+        REQUIRE_FALSE(joins.empty());
+        const ArenaMessages::JoinRequest joinRequest(joins.back().getBody().data(),
+                                                     joins.back().getBody().size());
+        REQUIRE(joinRequest.getValid());
+        return joinRequest.getSessionId();
+    }
+
+    /*
      * Send a keyframe of the player channel to the client.
      */
     void sendKeyframe(const uint64_t tick,
@@ -496,19 +510,21 @@ TEST_CASE_METHOD(TestPlayerClient,
                  "Player client sends its join with a session id and plays after the seat",
                  "[PlayerClient][testJoin]")
 {
-    // the join arrives under a random routing id of sixteen bytes
+    // the join carries a random session id of sixteen bytes
     createClient();
     REQUIRE(playerClient->start());
     REQUIRE(playerClient->getClientStateType() == ArenaDefinitions::ClientStateType::JOINING);
     REQUIRE(TestSupport::waitFor([this]() {
         return router.getCount(ArenaDefinitions::ArenaMessageType::JOIN_REQUEST) == 1;
     }));
-    REQUIRE(router.getIdentity().size() == ArenaSettings::SESSION_ID_SIZE);
     const std::vector<Envelope::Envelope> joins = router.getEnvelopes(
         ArenaDefinitions::ArenaMessageType::JOIN_REQUEST);
     const ArenaMessages::JoinRequest joinRequest(joins.at(0).getBody().data(),
                                                  joins.at(0).getBody().size());
     REQUIRE(joinRequest.getValid());
+    REQUIRE(joinRequest.getSessionId().size() == ArenaSettings::SESSION_ID_SIZE);
+    REQUIRE_FALSE(joinRequest.getSessionId()
+                  == std::vector<uint8_t>(ArenaSettings::SESSION_ID_SIZE, 0));
     REQUIRE(joinRequest.getName() == "ada");
     REQUIRE(joinRequest.getVersion() == ArenaDefinitions::ARENA_PROTOCOL_VERSION);
 
@@ -616,6 +632,32 @@ TEST_CASE_METHOD(TestPlayerClient,
     REQUIRE(playerClient->getPlayerStatistics().kickReasonType
             == ArenaDefinitions::KickReasonType::CHEATING);
     REQUIRE_FALSE(playerClient->getActive());
+}
+
+TEST_CASE_METHOD(
+    TestPlayerClient,
+    "Player client joins again with its session id when the room forgot its connection",
+    "[PlayerClient][testKickExpired]")
+{
+    // the room does not know the connection of the player any more
+    getPlaying();
+    const std::vector<uint8_t> firstSessionId = getJoinedSessionId();
+    router.clear();
+    const ArenaMessages::KickMessage kickMessage(ArenaDefinitions::KickReasonType::EXPIRED,
+                                                 "the session is unknown, join again");
+    router.reply(ArenaDefinitions::fromArenaMessageType(ArenaDefinitions::ArenaMessageType::KICK),
+                 0,
+                 kickMessage.getBytes());
+
+    // the client rejoins with the same session id and gets its seat back
+    REQUIRE(runUntil([this]() {
+        return router.getCount(ArenaDefinitions::ArenaMessageType::JOIN_REQUEST) >= 1;
+    }));
+    REQUIRE(playerClient->getClientStateType() == ArenaDefinitions::ClientStateType::REJOINING);
+    REQUIRE(getJoinedSessionId() == firstSessionId);
+    answerJoin(ArenaDefinitions::ArenaStatusType::RESUMED, 130, true);
+    REQUIRE(runUntilState(ArenaDefinitions::ClientStateType::PLAYING));
+    REQUIRE(playerClient->getPlayerStatistics().rejoinCount == static_cast<uint64_t>(1));
 }
 
 TEST_CASE_METHOD(TestPlayerClient,
@@ -976,16 +1018,18 @@ TEST_CASE_METHOD(TestPlayerClient,
     // the room falls silent for the session timeout
     getPlaying(100);
     const std::string firstIdentity = router.getIdentity();
+    const std::vector<uint8_t> firstSessionId = getJoinedSessionId();
     router.clear();
     mockClock.advanceTime(ArenaSettings::SESSION_TIMEOUT_MSEC);
     REQUIRE_FALSE(playerClient->runOnce(0ms) == Poller::PollStatusType::FAILED);
     REQUIRE(playerClient->getClientStateType() == ArenaDefinitions::ClientStateType::REJOINING);
 
-    // the first attempt is a join under the same routing id
+    // the first attempt is a join on a new connection with the same session id
     REQUIRE(TestSupport::waitFor([this]() {
         return router.getCount(ArenaDefinitions::ArenaMessageType::JOIN_REQUEST) >= 1;
     }));
-    REQUIRE(router.getIdentity() == firstIdentity);
+    REQUIRE_FALSE(router.getIdentity() == firstIdentity);
+    REQUIRE(getJoinedSessionId() == firstSessionId);
 
     // the room hands the seat back
     answerJoin(ArenaDefinitions::ArenaStatusType::RESUMED, 130, true);
