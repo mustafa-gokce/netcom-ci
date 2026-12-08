@@ -15,9 +15,10 @@ public:
      * A wake-up that finds more ticks due than the catch-up limit runs the limit and drops the rest of the periods.
      * Dropped periods are counted and the next tick is due one period after the wake-up, the tick numbers stay consecutive.
      * A time that goes back gives no tick, the clock never runs a tick twice.
+     * A catch-up limit of zero counts as one, so a late clock still runs a tick.
      */
     explicit TickClock(std::chrono::milliseconds tickPeriod, uint32_t maximumCatchUpTicks);
-    ~TickClock() = default;
+    ~TickClock();
 
     // delete copy constructor and copy assignment operator
     TickClock(const TickClock &) = delete;
