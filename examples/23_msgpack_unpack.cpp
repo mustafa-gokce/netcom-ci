@@ -6,6 +6,7 @@
 
 #include <msgpack.hpp>
 
+#include "../apps/common/include/CommandLine.h"
 #include "../core/include/Utils.h"
 
 // NOTE: GCC names the address and the thread sanitizer in macros, Clang answers through __has_feature
@@ -52,9 +53,16 @@ void printObject(const std::string &label, const msgpack::object &object);
  */
 int main(int argc, char *argv[]);
 
-int main([[maybe_unused]] int argc, [[maybe_unused]] char *argv[])
+int main(int argc, char *argv[])
 {
     using namespace netcom;
+
+    // the command line answers --help and a wrong command line by itself
+    CommandLine::CommandLine commandLine("netcom_example_23_msgpack_unpack", "");
+    int commandLineExitCode = 0;
+    if (!commandLine.parse(argc, argv, commandLineExitCode)) {
+        return commandLineExitCode;
+    }
 
     // an object_handle owns the zone, the object points into it and the bytes of the input may go away
     size_t mismatchCount = 0;

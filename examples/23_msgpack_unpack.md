@@ -95,6 +95,17 @@ Then run `echo $?` to see the exit code. It prints `0`.
 - `netcom catches these exceptions only in MessageReader and returns a status` is the reason for the exception of this example.
 - The last line says that every input ended as described.
 
+## Step 8: Ask for the usage
+
+Run `build/netcom_example_23_msgpack_unpack --help`. It prints the usage on the standard output and ends with the exit code `0`:
+
+```
+usage: netcom_example_23_msgpack_unpack [options]
+  --help  print this usage text and exit
+```
+
+An unknown option or argument, such as `build/netcom_example_23_msgpack_unpack --unknown-option`, prints its reason and the same usage on the standard error and ends with the exit code `64`.
+
 ## Try it yourself
 
 1. Make the limit bigger. Change the array limit in `smallLimit` from `2` to `3` in the construction `msgpack::unpack_limit smallLimit(2, 2, 4, 4, 4, 3)`. The line of `93 01 02 03` then reports `none`, a warning follows on standard error and the exit code is `1`.
