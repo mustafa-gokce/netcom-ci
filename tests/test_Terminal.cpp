@@ -228,10 +228,11 @@ TEST_CASE_METHOD(TestTerminal,
     terminal.close();
     REQUIRE_FALSE(terminal.getOpened());
 
-    // the size is the classic one or the one of a real window
+    // a closed terminal takes no drawing and has the classic size
+    REQUIRE_FALSE(terminal.write("text"));
     size_t rowCount = 0;
     size_t columnCount = 0;
-    [[maybe_unused]] const bool sizeKnown = terminal.getSize(rowCount, columnCount);
-    REQUIRE(rowCount > static_cast<size_t>(0));
-    REQUIRE(columnCount > static_cast<size_t>(0));
+    REQUIRE_FALSE(terminal.getSize(rowCount, columnCount));
+    REQUIRE(rowCount == static_cast<size_t>(24));
+    REQUIRE(columnCount == static_cast<size_t>(80));
 }
