@@ -211,3 +211,50 @@ The threat model of the banking ledger is section 3 of `docs/LEDGER.md`; this ch
 - Logins cost time: the hash of a login runs outside any transaction but on a worker thread, so a flood of logins from
   allowed keys occupies the workers. The per-peer `RateLimiter` bounds a single key; more workers (`--workers`, up to
   sixteen) or fewer allowed keys bound the rest.
+
+## 7. jobq, the job broker
+
+The job broker of `apps/jobq` (`docs/JOBQ.md`, lecture L080) secures its sockets with one key pair per role and one ZAP
+domain per socket. `netcom_jobq_broker --keys DIR` turns CURVE on for every socket of the broker; the other programs
+take `--keys DIR/NAME`, which loads their own pair `NAME` and the public key `DIR/broker.key`.
+
+| Socket | Port | ZAP domain | Roles that the policy lets in |
+|--------|-----:|------------|-------------------------------|
+| client `ROUTER` | 5520 | `jobq-clients` | `client`, `operator` |
+| worker `ROUTER` | 5521 | `jobq-workers` | `worker` |
+| statistics `PUB` | 5522 | `jobq-monitors` | `monitor`, `operator` |
+| peer state `PUB` | 5523 | `jobq-peers` | the other broker, whose key is `broker` as well |
+
+The key directory of a broker holds `broker.key`, `broker.key_secret`, the public key `<name>.key` of every peer and the
+policy file `jobq-policy.txt`. Every line of the policy names a key, its role and, for clients and workers, the services
+that it may use, comma-separated, `*` for every service; `#` starts a comment:
+
+```
+# name         role      services
+client-a       client    checksum,burn
+worker-echo    worker    echo
+worker-all     worker    *
+monitor        monitor
+ops            operator  *
+```
+
+A line that the broker does not understand, a role it does not know or a name without its `.key` file makes the broker
+refuse to start, so a typo never opens the broker wider than intended.
+
+- A worker registers for one service. The broker checks the service of `READY` against the services of the ZAP user id
+  of the worker and refuses with `DISCONNECT NOT_AUTHORISED`; the key set `worker-echo` of the demo may only serve
+  `echo`.
+- A client may submit to the services of its key. `mmi.service` is open to every client, `mmi.deadletters` only to an
+  operator, because the listing names the clients of other keys.
+- A result goes only to the client identity that submitted the job. The broker binds a routing id to the ZAP user id
+  of its first message and refuses a message that arrives with the same routing id and another user id, so
+  `ROUTER_HANDOVER` lets a client take back its own routing id after a reconnect but never another one.
+- Quotas count per user id: a token bucket of `CLIENT_BURST_COUNT` submissions refilled every
+  `CLIENT_REFILL_PERIOD_MSEC`, and at most `MAXIMUM_CLIENT_QUEUED_JOB_COUNT` unfinished jobs. A refusal is `REJECTED`
+  with the limit, so a well-behaved client backs off. The quotas of idle clients are forgotten, so their number stays
+  bounded.
+- The tap of `--tap` is a `Proxy` without CURVE, so the broker refuses `--tap` together with `--keys` (exit code 64).
+- Without `--keys` every peer is allowed and only the quotas and the limits apply: a broker without keys belongs on
+  a trusted network, and a quota keyed by the routing id does not stop a client that changes its routing id.
+- Revoking a key: remove its line and its `.key` file and restart the broker. ZAP decides at the handshake, so only a
+  restart ends the open connections of the revoked key.
