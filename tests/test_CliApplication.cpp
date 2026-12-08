@@ -53,7 +53,10 @@ void serveProgramRunner(Context::Context &context,
     endpointPromise.set_value(programRunner.getControlEndpoint());
 
     // serve until a STOP request arrives
-    while (programRunner.serve(Settings::POLL_PERIOD_MSEC)) {
+    bool running = true;
+    while (running) {
+        // answer the requests of one poll period
+        running = programRunner.serve(Settings::POLL_PERIOD_MSEC);
     }
 }
 
@@ -484,7 +487,7 @@ TEST_CASE_METHOD(TestCliApplication,
     const std::string endpoint = getFreeEndpoint();
     CliApplication::CliApplication listener(*context, hostClock);
     CliApplication::ListenOptions listenOptions;
-    listenOptions.typeText = "sub";
+    listenOptions.socketType = Definitions::SocketType::SUB;
     listenOptions.endpoint = endpoint;
     listenOptions.limitCount = 3;
     listenOptions.seconds = 20;
@@ -529,7 +532,7 @@ TEST_CASE_METHOD(TestCliApplication,
     const std::string endpoint = getFreeEndpoint();
     CliApplication::CliApplication listener(*context, hostClock);
     CliApplication::ListenOptions listenOptions;
-    listenOptions.typeText = "sub";
+    listenOptions.socketType = Definitions::SocketType::SUB;
     listenOptions.endpoint = endpoint;
     listenOptions.prefix = "site1.";
     listenOptions.limitCount = 1;
@@ -570,7 +573,7 @@ TEST_CASE_METHOD(TestCliApplication,
     const std::string endpoint = getFreeEndpoint();
     CliApplication::CliApplication listener(*context, hostClock);
     CliApplication::ListenOptions listenOptions;
-    listenOptions.typeText = "pull";
+    listenOptions.socketType = Definitions::SocketType::PULL;
     listenOptions.endpoint = endpoint;
     listenOptions.limitCount = 3;
     listenOptions.seconds = 20;
@@ -604,7 +607,7 @@ TEST_CASE_METHOD(
     const std::string csvPath = getUniquePath(".csv");
     CliApplication::CliApplication listener(*context, hostClock);
     CliApplication::ListenOptions listenOptions;
-    listenOptions.typeText = "sub";
+    listenOptions.socketType = Definitions::SocketType::SUB;
     listenOptions.endpoint = endpoint;
     listenOptions.limitCount = 2;
     listenOptions.seconds = 20;
@@ -718,4 +721,155 @@ TEST_CASE_METHOD(TestCliApplication,
     REQUIRE(runCommand(
                 {"listen", "sub", "tcp://127.0.0.1:1", "--csv", "netcom-no-such-directory/x.csv"})
             == CommonSettings::FAILED_EXIT_CODE);
+}
+
+TEST_CASE_METHOD(TestCliApplication,
+                 "Run functions refuse a type or a command that netcom_cli does not use",
+                 "[CliApplication][testRefusedTypes]")
+{
+    // send takes a publisher or a pusher only
+    CliApplication::SendOptions sendOptions;
+    sendOptions.socketType = Definitions::SocketType::REQ;
+    sendOptions.endpoint = "tcp://127.0.0.1:1";
+    sendOptions.text = "text";
+    REQUIRE(cliApplication->runSend(sendOptions) == CommonSettings::INVALID_COMMAND_LINE_EXIT_CODE);
+
+    // listen takes a subscriber or a puller only
+    CliApplication::ListenOptions listenOptions;
+    listenOptions.socketType = Definitions::SocketType::PUB;
+    listenOptions.endpoint = "tcp://127.0.0.1:1";
+    REQUIRE(cliApplication->runListen(listenOptions)
+            == CommonSettings::INVALID_COMMAND_LINE_EXIT_CODE);
+
+    // control takes one of the three control commands
+    REQUIRE(cliApplication->runControl("tcp://127.0.0.1:1",
+                                       ControlMessages::ControlCommandType::UNKNOWN,
+                                       Settings::POLL_PERIOD_MSEC)
+            == CommonSettings::INVALID_COMMAND_LINE_EXIT_CODE);
+    REQUIRE(cliApplication->getOutputLines().empty());
+}
+
+TEST_CASE_METHOD(TestCliApplication,
+                 "Socket type words of the command line take any case",
+                 "[CliApplication][testTypeCase]")
+{
+    // an upper case type names the same socket type, a type of another kind is refused
+    REQUIRE(runCommand({"send", "PUSH", "bogus", "text"}) == CommonSettings::FAILED_EXIT_CODE);
+    REQUIRE(runCommand({"listen", "Sub", "bogus"}) == CommonSettings::FAILED_EXIT_CODE);
+    REQUIRE(runCommand({"send", "xpub", "tcp://127.0.0.1:1", "text"})
+            == CommonSettings::INVALID_COMMAND_LINE_EXIT_CODE);
+    REQUIRE(runCommand({"listen", "xsub", "tcp://127.0.0.1:1"})
+            == CommonSettings::INVALID_COMMAND_LINE_EXIT_CODE);
+}
+
+TEST_CASE_METHOD(TestCliApplication,
+                 "Command types convert to the words of the command line",
+                 "[CliApplication][fromCommandType]")
+{
+    // convert every command type in order
+    REQUIRE(CliApplication::fromCommandType(CliApplication::CommandType::UNKNOWN) == "unknown");
+    REQUIRE(CliApplication::fromCommandType(CliApplication::CommandType::CAPABILITIES)
+            == "capabilities");
+    REQUIRE(CliApplication::fromCommandType(CliApplication::CommandType::KEYGEN) == "keygen");
+    REQUIRE(CliApplication::fromCommandType(CliApplication::CommandType::PING) == "ping");
+    REQUIRE(CliApplication::fromCommandType(CliApplication::CommandType::CONTROL) == "control");
+    REQUIRE(CliApplication::fromCommandType(CliApplication::CommandType::SEND) == "send");
+    REQUIRE(CliApplication::fromCommandType(CliApplication::CommandType::LISTEN) == "listen");
+    REQUIRE(CliApplication::fromCommandType(CliApplication::CommandType::DUMP) == "dump");
+}
+
+TEST_CASE_METHOD(TestCliApplication,
+                 "Words of the command line convert to command types",
+                 "[CliApplication][toCommandType]")
+{
+    // convert every word in order
+    REQUIRE(CliApplication::toCommandType("capabilities")
+            == CliApplication::CommandType::CAPABILITIES);
+    REQUIRE(CliApplication::toCommandType("keygen") == CliApplication::CommandType::KEYGEN);
+    REQUIRE(CliApplication::toCommandType("ping") == CliApplication::CommandType::PING);
+    REQUIRE(CliApplication::toCommandType("control") == CliApplication::CommandType::CONTROL);
+    REQUIRE(CliApplication::toCommandType("send") == CliApplication::CommandType::SEND);
+    REQUIRE(CliApplication::toCommandType("listen") == CliApplication::CommandType::LISTEN);
+    REQUIRE(CliApplication::toCommandType("dump") == CliApplication::CommandType::DUMP);
+
+    // junk and other cases give the unknown command
+    REQUIRE(CliApplication::toCommandType("unknown") == CliApplication::CommandType::UNKNOWN);
+    REQUIRE(CliApplication::toCommandType("PING") == CliApplication::CommandType::UNKNOWN);
+    REQUIRE(CliApplication::toCommandType("") == CliApplication::CommandType::UNKNOWN);
+}
+
+TEST_CASE_METHOD(TestCliApplication,
+                 "Option types convert to the option names",
+                 "[CliApplication][fromOptionType]")
+{
+    // convert every option type in order
+    REQUIRE(CliApplication::fromOptionType(CliApplication::OptionType::UNKNOWN) == "--unknown");
+    REQUIRE(CliApplication::fromOptionType(CliApplication::OptionType::DIRECTORY) == "--directory");
+    REQUIRE(CliApplication::fromOptionType(CliApplication::OptionType::NAME) == "--name");
+    REQUIRE(CliApplication::fromOptionType(CliApplication::OptionType::TOPIC) == "--topic");
+    REQUIRE(CliApplication::fromOptionType(CliApplication::OptionType::COUNT) == "--count");
+    REQUIRE(CliApplication::fromOptionType(CliApplication::OptionType::WAIT) == "--wait");
+    REQUIRE(CliApplication::fromOptionType(CliApplication::OptionType::ATTEMPTS) == "--attempts");
+    REQUIRE(CliApplication::fromOptionType(CliApplication::OptionType::TIMEOUT) == "--timeout");
+    REQUIRE(CliApplication::fromOptionType(CliApplication::OptionType::LIMIT) == "--limit");
+    REQUIRE(CliApplication::fromOptionType(CliApplication::OptionType::SECONDS) == "--seconds");
+    REQUIRE(CliApplication::fromOptionType(CliApplication::OptionType::DELAY) == "--delay");
+    REQUIRE(CliApplication::fromOptionType(CliApplication::OptionType::CSV) == "--csv");
+    REQUIRE(CliApplication::fromOptionType(CliApplication::OptionType::ENVELOPE) == "--envelope");
+}
+
+TEST_CASE_METHOD(TestCliApplication,
+                 "Option names convert to option types",
+                 "[CliApplication][toOptionType]")
+{
+    // convert every option name in order
+    REQUIRE(CliApplication::toOptionType("--directory") == CliApplication::OptionType::DIRECTORY);
+    REQUIRE(CliApplication::toOptionType("--name") == CliApplication::OptionType::NAME);
+    REQUIRE(CliApplication::toOptionType("--topic") == CliApplication::OptionType::TOPIC);
+    REQUIRE(CliApplication::toOptionType("--count") == CliApplication::OptionType::COUNT);
+    REQUIRE(CliApplication::toOptionType("--wait") == CliApplication::OptionType::WAIT);
+    REQUIRE(CliApplication::toOptionType("--attempts") == CliApplication::OptionType::ATTEMPTS);
+    REQUIRE(CliApplication::toOptionType("--timeout") == CliApplication::OptionType::TIMEOUT);
+    REQUIRE(CliApplication::toOptionType("--limit") == CliApplication::OptionType::LIMIT);
+    REQUIRE(CliApplication::toOptionType("--seconds") == CliApplication::OptionType::SECONDS);
+    REQUIRE(CliApplication::toOptionType("--delay") == CliApplication::OptionType::DELAY);
+    REQUIRE(CliApplication::toOptionType("--csv") == CliApplication::OptionType::CSV);
+    REQUIRE(CliApplication::toOptionType("--envelope") == CliApplication::OptionType::ENVELOPE);
+
+    // junk and names without the dashes give the unknown option
+    REQUIRE(CliApplication::toOptionType("--unknown") == CliApplication::OptionType::UNKNOWN);
+    REQUIRE(CliApplication::toOptionType("directory") == CliApplication::OptionType::UNKNOWN);
+    REQUIRE(CliApplication::toOptionType("") == CliApplication::OptionType::UNKNOWN);
+}
+
+TEST_CASE_METHOD(TestCliApplication,
+                 "Every option of the table has its option type",
+                 "[CliApplication][testOptionTable]")
+{
+    // every option of netcom_cli reads back through its type
+    static const std::vector<CliApplication::OptionType> optionTypes
+        = {CliApplication::OptionType::DIRECTORY,
+           CliApplication::OptionType::NAME,
+           CliApplication::OptionType::TOPIC,
+           CliApplication::OptionType::COUNT,
+           CliApplication::OptionType::WAIT,
+           CliApplication::OptionType::ATTEMPTS,
+           CliApplication::OptionType::TIMEOUT,
+           CliApplication::OptionType::LIMIT,
+           CliApplication::OptionType::SECONDS,
+           CliApplication::OptionType::DELAY,
+           CliApplication::OptionType::CSV,
+           CliApplication::OptionType::ENVELOPE};
+    const std::string usageText = commandLine.getUsageText();
+    std::for_each(optionTypes.cbegin(),
+                  optionTypes.cend(),
+                  [&usageText](const CliApplication::OptionType optionType) {
+                      // the usage text has a line for the option
+                      const std::string optionLine = "\n  "
+                                                     + std::string(
+                                                         CliApplication::fromOptionType(optionType))
+                                                     + " ";
+                      CAPTURE(optionLine);
+                      REQUIRE_FALSE(usageText.find(optionLine) == std::string::npos);
+                  });
 }
