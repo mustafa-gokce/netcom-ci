@@ -1547,11 +1547,12 @@ TEST_CASE_METHOD(TestLedgerDatabase,
 
     // the backup runs through the writes, the writer stops and joins before any check can fail
     const bool writerStarted = TestSupport::waitFor(
-        [&writtenCount]() { return writtenCount >= 20; });
+        [&writtenCount]() noexcept { return writtenCount >= 20; });
     const LedgerDatabase::DatabaseStatusType backupStatus = database.backup(backupPath);
     const uint64_t writtenAtBackup = writtenCount;
-    const bool writerContinued = TestSupport::waitFor(
-        [&writtenCount, writtenAtBackup]() { return writtenCount >= writtenAtBackup + 10; });
+    const bool writerContinued = TestSupport::waitFor([&writtenCount, writtenAtBackup]() noexcept {
+        return writtenCount >= writtenAtBackup + 10;
+    });
     stopWriter = true;
     writer.join();
     REQUIRE(writerStarted);
