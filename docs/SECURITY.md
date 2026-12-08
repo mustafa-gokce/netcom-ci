@@ -1,8 +1,8 @@
 # Security
 
 This document describes what the security of netcom protects, how the keys are handled and how the ZAP handler decides
-who may connect. It is the source of the lectures L052 to L054 and L092. The chapters of the case studies are added with
-their lectures.
+who may connect. It is the source of the lectures L052 to L054, L064, L065, L080, L092, L105 and L108. Sections 7 to 10
+are the chapters of the four case studies, section 11 is the key rotation schedule of all of them.
 
 ## 1. Threat model
 
@@ -146,7 +146,7 @@ version, the request id, a status code, a status text, the user id and the metad
 7. Read the denial log after every deployment.
 8. Reload the policy to revoke a key, and close the connections of the revoked key.
 
-## 7. The ledger
+## 7. ledger, the banking ledger
 
 The threat model of the banking ledger is section 3 of `docs/LEDGER.md`; this chapter lists the keys and the rules.
 
@@ -212,7 +212,7 @@ The threat model of the banking ledger is section 3 of `docs/LEDGER.md`; this ch
   allowed keys occupies the workers. The per-peer `RateLimiter` bounds a single key; more workers (`--workers`, up to
   sixteen) or fewer allowed keys bound the rest.
 
-## 7. jobq, the job broker
+## 8. jobq, the job broker
 
 The job broker of `apps/jobq` (`docs/JOBQ.md`, lecture L080) secures its sockets with one key pair per role and one ZAP
 domain per socket. `netcom_jobq_broker --keys DIR` turns CURVE on for every socket of the broker; the other programs
@@ -257,7 +257,7 @@ read before any of it counts, so a reload that fails keeps the policy that was l
   of its first message and refuses a message that arrives with the same routing id and another user id, so
   `ROUTER_HANDOVER` lets a client take back its own routing id after a reconnect but never another one. While another
   key holds the routing id, nothing is sent to that connection: a result that waits counts as unroutable, stays with
-  its job in the table, and goes to the owner at the next message of the owner (`docs/PROTOCOL.md` section 10.1).
+  its job in the table, and goes to the owner at the next message of the owner (`docs/PROTOCOL.md` section 11.1).
 - A payload above `MaximumPayloadSize` does not decode and is answered with an error; the quota check names the same
   limit as a second line of defence.
 - Quotas count per user id, so every connection of a key shares them: a token bucket of `CLIENT_BURST_COUNT`
@@ -270,7 +270,7 @@ read before any of it counts, so a reload that fails keeps the policy that was l
 - Revoking a key: remove its line and its `.key` file and restart the broker. ZAP decides at the handshake, so only a
   restart ends the open connections of the revoked key.
 
-## 7. The fleet case study
+## 9. fleetscope, the telemetry fan-out
 
 The fleet of lecture L092 runs every device under its own CURVE key. `FleetSecurity` turns one allow-list file into the
 `AccessPolicy` of the `ZapHandler` and the `TopicAccessTable` of the proxy, and `netcom_fleet_admin` enrols, rotates
@@ -316,7 +316,7 @@ and revokes the keys. The grammar of the file is in `docs/FLEETSCOPE.md` section
   frame and buffer size and a connection count, see `docs/FLEETSCOPE.md` section 5. Its samples carry `CLOCK_UNSYNCED`
   and the gateway line limits the topics that it may publish.
 
-## 7. Arena
+## 10. arena, the multiplayer game server
 
 The arena is a real-time system: players on the Internet send inputs to a room node, the room publishes what everybody
 may see and answers each player with what that player may see. [ARENA.md](ARENA.md) section 3 lists the cheats; this
@@ -336,7 +336,7 @@ chapter holds the parts that belong to keys, tickets and sessions.
   can not announce another endpoint. A lobby with a key pair is a CURVE server for its nodes too: a node whose key
   directory holds `arena_lobby.key` pins it on its report DEALER, so the reports are encrypted and go to the real
   lobby only; a node without that file reports over NULL and warns at its start. What stays open: the ticket key is
-  shared by the lobby and every node, so a stolen node holds the key of all of them. Rotate it (section 8) and keep the
+  shared by the lobby and every node, so a stolen node holds the key of all of them. Rotate it (section 11) and keep the
   nodes on their own hosts.
 - **CURVE key pinning from the lobby answer.** A player knows the public key of the lobby from its configuration and
   pins it. The `MATCH_RESPONSE` carries the public key of the chosen room node (`serverKey`, 40 Z85 characters or empty
@@ -364,9 +364,9 @@ chapter holds the parts that belong to keys, tickets and sessions.
 - **Limits.** The `RateLimiter` per session, the input window (`MAXIMUM_INPUT_LEAD_TICKS`, `MAXIMUM_INPUT_LAG_TICKS`),
   the kick after `KICK_REJECTED_INPUT_COUNT` refused inputs (late inputs refused but not counted towards it, ARENA.md 3),
   `MAXIMUM_SESSION_COUNT` and the limits of section 3 bound
-  what one host can cost a node. Every arena message is checked by its reader (PROTOCOL.md 10.5) before a field is used.
+  what one host can cost a node. Every arena message is checked by its reader (PROTOCOL.md 13.5) before a field is used.
 
-## 8. Key rotation schedule
+## 11. Key rotation schedule
 
 A secret that is never rotated is a secret that is eventually known. The intervals are a default for an operator who has
 no better reason; a suspicion of a leak rotates at once. The methods are the overlap windows of the lectures L064, L092
