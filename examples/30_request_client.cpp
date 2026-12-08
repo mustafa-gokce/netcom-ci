@@ -9,6 +9,7 @@
 
 #include <zmq.hpp>
 
+#include "../apps/common/include/CommandLine.h"
 #include "../core/include/Clock.h"
 #include "../core/include/Definitions.h"
 #include "../core/include/Endpoint.h"
@@ -201,11 +202,6 @@ private:
 };
 
 /*
- * Print the usage text.
- */
-void printUsage(std::string_view programName);
-
-/*
  * Parse the command line, get false for a wrong one.
  */
 [[nodiscard]] bool parseCommandLine(int argc,
@@ -271,6 +267,22 @@ int main(int argc, char *argv[])
 {
     using namespace netcom;
 
+    // the command line answers --help and a wrong command line by itself
+    CommandLine::CommandLine commandLine("netcom_example_30_request_client", "");
+    commandLine.addFlag("--schedule", "print the retry delays of the seed and end");
+    commandLine.addTextOption("--seed", "SEED", "seed of the delays, 3 by default", "");
+    commandLine.addTextOption("--endpoint",
+                              "ENDPOINT",
+                              "real server, the next ones are its failover list",
+                              "");
+    commandLine.addTextOption("--count", "COUNT", "requests to the real servers, 1 by default", "");
+    commandLine.addNote(
+        "Without arguments it runs three scenarios in this process on simulated time.");
+    int commandLineExitCode = 0;
+    if (!commandLine.parse(argc, argv, commandLineExitCode)) {
+        return commandLineExitCode;
+    }
+
     // exit code of a wrong command line
     static constexpr int invalidCommandLineExitCode = 64;
 
@@ -280,7 +292,7 @@ int main(int argc, char *argv[])
     std::vector<std::string> endpoints;
     uint32_t requestCount = 1;
     if (!parseCommandLine(argc, argv, scheduleOnly, seed, endpoints, requestCount)) {
-        printUsage(argv[0]);
+        Utils::printErrorLine(commandLine.getUsageText());
         return invalidCommandLineExitCode;
     }
     Utils::installStopHandlers();
@@ -335,21 +347,6 @@ int main(int argc, char *argv[])
 
     // example finished successfully
     return 0;
-}
-
-void printUsage(const std::string_view programName)
-{
-    using namespace netcom;
-
-    // print the usage text
-    Utils::printLine("Usage: " + std::string(programName)
-                     + " [--schedule] [--seed SEED] [--endpoint ENDPOINT ...] [--count COUNT]");
-    Utils::printLine(
-        "Without arguments it runs three scenarios in this process on simulated time.");
-    Utils::printLine(
-        "--schedule prints the retry delays of the seed and ends, the default seed is 3.");
-    Utils::printLine("--endpoint connects to a real server, the next ones are its failover list.");
-    Utils::printLine("--count sends that many requests to the real servers, the default is 1.");
 }
 
 bool parseCommandLine(const int argc,

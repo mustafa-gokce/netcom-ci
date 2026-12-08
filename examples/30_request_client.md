@@ -125,6 +125,22 @@ answered 0 of 1 requests with 5 sends, 0 refused, 1 reports, 5 reopens
 
 The times are a few milliseconds above the schedule of step 1, because the host clock moves on while the program works. The profile `flaky` resets every connection after a few seconds instead; ZeroMQ connects again by itself, and a request whose reply went down with a connection is answered by a later attempt.
 
+## Step 9: Ask for the usage
+
+Run `build/netcom_example_30_request_client --help`. It prints the usage on the standard output and ends with the exit code `0`:
+
+```
+usage: netcom_example_30_request_client [options]
+  --help               print this usage text and exit
+  --schedule           print the retry delays of the seed and end
+  --seed SEED          seed of the delays, 3 by default
+  --endpoint ENDPOINT  real server, the next ones are its failover list
+  --count COUNT        requests to the real servers, 1 by default
+  Without arguments it runs three scenarios in this process on simulated time.
+```
+
+An unknown option or argument, such as `build/netcom_example_30_request_client --unknown-option`, prints its reason and the same usage on the standard error and ends with the exit code `64`.
+
 ## Try it yourself
 
 1. Change the seed with `--seed 7` and compare the schedule. Which attempt times differ and why do the ceilings stay the same?
