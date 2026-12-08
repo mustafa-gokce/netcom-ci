@@ -6,10 +6,10 @@
 # End-to-end test of netcom_cli with real processes on 127.0.0.1.
 #
 # The script builds nothing, the build directory must hold netcom_cli and the example 33 program.
-# It checks --help and --version (exit 0), a wrong command line (exit 64, the reason on the standard error), capabilities,
-# dump with a refused file, keygen, ping and control against a running program, and send with listen for the socket
-# types pub with sub and push with pull. Every program binds tcp://127.0.0.1:* and the script reads the bound endpoint
-# from its "Started <Class> on <endpoint>" line, so no port is fixed.
+# It checks --help and --version (exit 0), a wrong command line (exit 64, the reason and the usage on the standard
+# error), capabilities, dump with a refused file, keygen, ping and control against a running program, and send with
+# listen for the socket types pub with sub and push with pull. Every program binds tcp://127.0.0.1:* and the script
+# reads the bound endpoint from its "Started <Class> on <endpoint>" line, so no port is fixed.
 # Every case runs before the exit code is set, 0 means that every case passed.
 #
 # usage: tests/e2e/netcom_cli_test.sh [build directory]
@@ -127,11 +127,12 @@ else
     report "version" "fail"
 fi
 
-# a wrong command line names its reason on the standard error and ends with the exit code 64
+# a wrong command line names its reason and prints the usage on the standard error and ends with the exit code 64
 for arguments in "--bogus" "bogus" "ping" "capabilities extra" "send req tcp://127.0.0.1:1 text" "control tcp://127.0.0.1:1 restart" ""; do
     # shellcheck disable=SC2086
     exit_code="$(run_cli ${arguments})"
-    if [[ "${exit_code}" == "64" && ! -s "${WORK_DIRECTORY}/out.txt" ]] && grep -q "^netcom_cli: " "${WORK_DIRECTORY}/err.txt"; then
+    if [[ "${exit_code}" == "64" && ! -s "${WORK_DIRECTORY}/out.txt" ]] && grep -q "^netcom_cli: " "${WORK_DIRECTORY}/err.txt" \
+       && grep -q "^usage: netcom_cli \[options\] COMMAND" "${WORK_DIRECTORY}/err.txt"; then
         report "misuse: ${arguments:-no arguments}" "pass"
     else
         report "misuse: ${arguments:-no arguments}" "fail"
