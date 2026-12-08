@@ -60,6 +60,7 @@ public:
         : clock(clock)
         , socket(context, Definitions::SocketType::DEALER, name)
         , inbox()
+        , clientName()
     {}
     ~MockPeer() = default;
 
@@ -71,16 +72,16 @@ public:
 
 public:
     /*
-     * Open the DEALER as a CURVE client that pins the key of the broker and connect it.
+     * Open the DEALER as a CURVE client that pins the key of the broker and connect it, the name goes into its submissions.
      */
     [[nodiscard]] bool openSecure(const std::string &endpoint,
-                                  const std::string &routingName,
+                                  const std::string &name,
                                   const CurveKeyPair::CurveKeyPair &clientKeys,
                                   const std::string &serverPublicKey)
     {
         // a denied connection retries slowly, so a test sees one denial
+        this->clientName = name;
         SocketOptions::SocketOptions socketOptions;
-        socketOptions.routingId = std::vector<uint8_t>(routingName.cbegin(), routingName.cend());
         socketOptions.lingerTimeout = std::chrono::milliseconds::zero();
         socketOptions.mechanismType = Definitions::MechanismType::CURVE;
         socketOptions.curvePublicKey = clientKeys.publicKey;
@@ -90,6 +91,15 @@ public:
         socketOptions.reconnectMaximumPeriod = 5000ms;
         return this->socket.open(socketOptions) == Definitions::SocketStatusType::OPENED
                && this->socket.connect(endpoint) == Definitions::SocketStatusType::CONNECTED;
+    }
+
+    /*
+     * Get the name of the peer in its submissions, empty for a client that its routing id names.
+     */
+    [[nodiscard]] const std::string &getClientName() const
+    {
+        // expose the name
+        return this->clientName;
     }
 
     /*
@@ -179,6 +189,7 @@ private:
     const Clock::Clock &clock;         // reference for clock
     Socket::Socket socket;             // DEALER of the peer
     std::deque<ReceivedMessage> inbox; // messages that were received and not taken
+    std::string clientName; // name in the submissions, empty for one that its routing id names
 };
 
 class KeyDirectory
@@ -485,7 +496,10 @@ protected:
         jobHeader.priorityType = priorityType;
         jobHeader.deadline = deadline;
         jobHeader.traceId = traceId;
-        const JobqMessages::SubmitRequest submitRequest(jobId, jobHeader, payload);
+        const JobqMessages::SubmitRequest submitRequest(jobId,
+                                                        jobHeader,
+                                                        payload,
+                                                        client.getClientName());
         REQUIRE(submitRequest.getValid());
         return client.send(JobqDefinitions::fromMessageType(JobqDefinitions::MessageType::SUBMIT),
                            requestId,
@@ -697,18 +711,18 @@ protected:
     /*
      * Make a peer with the keys of a key name, to the client or the worker endpoint.
      */
-    [[nodiscard]] MockPeer &makeSecurePeer(const std::string &routingName,
+    [[nodiscard]] MockPeer &makeSecurePeer(const std::string &name,
                                            const bool worker,
                                            const CurveKeyPair::CurveKeyPair &peerKeys)
     {
         // open and connect with the key of the broker pinned
         this->peers.push_back(
-            std::unique_ptr<MockPeer>(new MockPeer(*this->context, this->mockClock, routingName)));
+            std::unique_ptr<MockPeer>(new MockPeer(*this->context, this->mockClock, name)));
         MockPeer &peer = *this->peers.back();
         const std::string endpoint = worker ? this->broker->getWorkerEndpoint()
                                             : this->broker->getClientEndpoint();
         REQUIRE(peer.openSecure(endpoint,
-                                routingName,
+                                name,
                                 peerKeys,
                                 this->keyDirectory.getKeyPair("broker").publicKey));
         return peer;
@@ -717,12 +731,12 @@ protected:
     /*
      * Make a peer with the keys of a key name that the directory holds.
      */
-    [[nodiscard]] MockPeer &makeKeyPeer(const std::string &routingName,
+    [[nodiscard]] MockPeer &makeKeyPeer(const std::string &name,
                                         const bool worker,
                                         const std::string &keyName)
     {
         // the pair of the key name
-        return this->makeSecurePeer(routingName, worker, this->keyDirectory.getKeyPair(keyName));
+        return this->makeSecurePeer(name, worker, this->keyDirectory.getKeyPair(keyName));
     }
 
 protected:
@@ -1428,7 +1442,7 @@ TEST_CASE_METHOD(TestBrokerSecurity,
     jobHeader.service = service;
     jobHeader.priorityType = JobqDefinitions::PriorityType::NORMAL;
     const JobqMessages::SubmitRequest
-        tooLarge(2, jobHeader, std::vector<uint8_t>(JobqSettings::MaximumPayloadSize + 1, 1));
+        tooLarge(2, jobHeader, std::vector<uint8_t>(JobqSettings::MaximumPayloadSize + 1, 1), "");
     REQUIRE(tooLarge.getValid());
     REQUIRE(alice.send(JobqDefinitions::fromMessageType(JobqDefinitions::MessageType::SUBMIT),
                        5,
@@ -1450,7 +1464,7 @@ TEST_CASE_METHOD(TestBrokerSecurity,
 
 TEST_CASE_METHOD(
     TestBrokerSecurity,
-    "A key that takes a routing id of another key gets nothing and the owner loses nothing",
+    "A key that claims the client name of another key gets nothing and the owner loses nothing",
     "[BrokerSecurity][testHijack]")
 {
     // the secured broker needs the ZAP frames
@@ -1458,15 +1472,15 @@ TEST_CASE_METHOD(
 
     // alice has a job on a worker
     REQUIRE(startBroker());
-    MockPeer &alice = makeKeyPeer("shared-id", false, "alice");
+    MockPeer &alice = makeKeyPeer("shared-name", false, "alice");
     MockPeer &worker = makeKeyPeer("wanda-9", true, "wanda");
     REQUIRE(sendReady(worker, "wanda-9", "checksum", 2));
     REQUIRE(submit(alice, 1, "checksum"));
     JobqMessages::JobMessage jobMessage(nullptr, 0);
     REQUIRE(waitJob(worker, jobMessage));
 
-    // bob connects with the same routing id and sends a duplicate of the job
-    MockPeer &bob = makeKeyPeer("shared-id", false, "bob");
+    // bob names himself as alice and sends a duplicate of the job
+    MockPeer &bob = makeKeyPeer("shared-name", false, "bob");
     REQUIRE(TestSupport::waitFor([this, &bob]() {
         pump();
         REQUIRE(submit(bob, 1, "checksum", 7));
@@ -1474,16 +1488,17 @@ TEST_CASE_METHOD(
                >= static_cast<uint64_t>(1);
     }));
 
-    // the answers never go to the connection of bob, even the result of the job
+    // the result of the job goes to the connection of alice and never to the one of bob
     REQUIRE(sendResult(worker, jobMessage.getJobId(), 1));
-    REQUIRE(waitCondition([this]() {
-        return broker->getJobCount(JobqDefinitions::JobStateType::DONE) == static_cast<size_t>(1);
+    REQUIRE(waitCondition([&alice]() {
+        return alice.getCount(JobqDefinitions::fromMessageType(JobqDefinitions::MessageType::RESULT))
+               == static_cast<size_t>(1);
     }));
     REQUIRE(bob.getCount(JobqDefinitions::fromMessageType(JobqDefinitions::MessageType::RESULT))
             == static_cast<size_t>(0));
     REQUIRE(bob.getCount(JobqDefinitions::fromMessageType(JobqDefinitions::MessageType::ACCEPTED))
             == static_cast<size_t>(0));
-    REQUIRE(broker->getCount(BrokerStatistics::CounterType::UNROUTABLE) >= static_cast<uint64_t>(1));
+    REQUIRE(broker->getCount(BrokerStatistics::CounterType::UNROUTABLE) == static_cast<uint64_t>(0));
 }
 
 TEST_CASE_METHOD(TestBrokerSecurity,
