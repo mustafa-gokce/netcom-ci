@@ -174,11 +174,11 @@ namespace {
                       bookEntry.postings.cend(),
                       [&accountStates, &balances](const Posting &posting) {
                           // start from the balance of the book, then add the amount
-                          if (balances.find(posting.accountName) == balances.cend()) {
-                              balances[posting.accountName] = getBalanceOrZero(accountStates,
-                                                                               posting.accountName);
-                          }
-                          int64_t &balance = balances[posting.accountName];
+                          int64_t &balance = balances
+                                                 .try_emplace(posting.accountName,
+                                                              getBalanceOrZero(accountStates,
+                                                                               posting.accountName))
+                                                 .first->second;
                           return getSum(balance, posting.amount, balance);
                       });
     if (!inRange) {
