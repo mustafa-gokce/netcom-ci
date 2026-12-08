@@ -198,6 +198,7 @@ CMAKE_RULES = (
     ('R-206', 'per-case test discovery', r'catch_discover_tests', None),
     ('R-012', 'include directory', r'include_directories',
      r'^CMakeLists\.txt:\s*target_include_directories\(\$\{PROJECT_NAME\}_(settings INTERFACE|'
+     r'zlib_lib SYSTEM INTERFACE|msgpack_c_lib SYSTEM PUBLIC|'
      r'(\$\{NAME\}|sqlite_lib) SYSTEM INTERFACE)$'),
     ('R-183', 'Catch2 main instead of the own runner', r'Catch2WithMain', None),
     ('R-210', 'forced build type', r'set\(CMAKE_BUILD_TYPE', None),
