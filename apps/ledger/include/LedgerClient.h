@@ -240,8 +240,8 @@ private:
     /*
      * Get the request key of a mutating request, a random one for an empty key, false for a key of the wrong size.
      */
-    [[nodiscard]] bool getRequestKeyOrRandom(const std::vector<uint8_t> &requestKey,
-                                             std::vector<uint8_t> &usedRequestKey) const;
+    [[nodiscard]] static bool getRequestKeyOrRandom(const std::vector<uint8_t> &requestKey,
+                                                    std::vector<uint8_t> &usedRequestKey);
 
     /*
      * Get the request client of an index, the clearing client for the shard count and null for none.

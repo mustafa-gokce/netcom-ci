@@ -450,7 +450,7 @@ LedgerDefinitions::LedgerStatusType LedgerClient::sendOpenAccountRequest(
 {
     // request must carry a key
     ledgerResult = LedgerResult();
-    if (!this->getRequestKeyOrRandom(requestKey, ledgerResult.requestKey)) {
+    if (!getRequestKeyOrRandom(requestKey, ledgerResult.requestKey)) {
         ledgerResult.ledgerStatusType = LedgerDefinitions::LedgerStatusType::INVALID_REQUEST;
         return ledgerResult.ledgerStatusType;
     }
@@ -489,7 +489,7 @@ LedgerDefinitions::LedgerStatusType LedgerClient::sendDepositRequest(
 {
     // request must carry a key
     ledgerResult = LedgerResult();
-    if (!this->getRequestKeyOrRandom(requestKey, ledgerResult.requestKey)) {
+    if (!getRequestKeyOrRandom(requestKey, ledgerResult.requestKey)) {
         ledgerResult.ledgerStatusType = LedgerDefinitions::LedgerStatusType::INVALID_REQUEST;
         return ledgerResult.ledgerStatusType;
     }
@@ -528,7 +528,7 @@ LedgerDefinitions::LedgerStatusType LedgerClient::sendWithdrawRequest(
 {
     // request must carry a key
     ledgerResult = LedgerResult();
-    if (!this->getRequestKeyOrRandom(requestKey, ledgerResult.requestKey)) {
+    if (!getRequestKeyOrRandom(requestKey, ledgerResult.requestKey)) {
         ledgerResult.ledgerStatusType = LedgerDefinitions::LedgerStatusType::INVALID_REQUEST;
         return ledgerResult.ledgerStatusType;
     }
@@ -568,7 +568,7 @@ LedgerDefinitions::LedgerStatusType LedgerClient::sendTransferRequest(
 {
     // request must carry a key
     ledgerResult = LedgerResult();
-    if (!this->getRequestKeyOrRandom(requestKey, ledgerResult.requestKey)) {
+    if (!getRequestKeyOrRandom(requestKey, ledgerResult.requestKey)) {
         ledgerResult.ledgerStatusType = LedgerDefinitions::LedgerStatusType::INVALID_REQUEST;
         return ledgerResult.ledgerStatusType;
     }
@@ -952,7 +952,7 @@ void LedgerClient::waitFor(RequestClient::RequestClient &requestClient,
 }
 
 bool LedgerClient::getRequestKeyOrRandom(const std::vector<uint8_t> &requestKey,
-                                         std::vector<uint8_t> &usedRequestKey) const
+                                         std::vector<uint8_t> &usedRequestKey)
 {
     // a key of the caller must have the size of the protocol
     if (!requestKey.empty()) {
