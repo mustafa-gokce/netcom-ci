@@ -57,12 +57,12 @@ public:
     /*
      * Move the kept responses to the caller in their order of arrival.
      */
-    void takeResponses(std::vector<ReceivedResponse> &receivedResponses);
+    void takeResponses(std::vector<ReceivedResponse> &takenResponses);
 
     /*
      * Move the kept retry reports to the caller in their order of arrival.
      */
-    void takeRetryReports(std::vector<RetryReport::RetryReport> &retryReports);
+    void takeRetryReports(std::vector<RetryReport::RetryReport> &takenReports);
 
 public:
     /*

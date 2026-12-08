@@ -69,20 +69,20 @@ void ResponseCollector::onReceivedRetryReport(const RetryReport::RetryReport &re
     }
 }
 
-void ResponseCollector::takeResponses(std::vector<ReceivedResponse> &receivedResponses)
+void ResponseCollector::takeResponses(std::vector<ReceivedResponse> &takenResponses)
 {
     // hand over what arrived and keep nothing
-    receivedResponses.clear();
+    takenResponses.clear();
     const std::lock_guard<std::mutex> locker(this->collectorMutex);
-    receivedResponses.swap(this->receivedResponses);
+    takenResponses.swap(this->receivedResponses);
 }
 
-void ResponseCollector::takeRetryReports(std::vector<RetryReport::RetryReport> &retryReports)
+void ResponseCollector::takeRetryReports(std::vector<RetryReport::RetryReport> &takenReports)
 {
     // hand over what arrived and keep nothing
-    retryReports.clear();
+    takenReports.clear();
     const std::lock_guard<std::mutex> locker(this->collectorMutex);
-    retryReports.swap(this->retryReports);
+    takenReports.swap(this->retryReports);
 }
 
 size_t ResponseCollector::getKeptCount() const
