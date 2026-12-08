@@ -402,18 +402,6 @@ target_link_libraries(${PROJECT_NAME}_modules INTERFACE
     ${PROJECT_NAME}_patterns_lib
 )
 
-# namespaced aliases of the libraries for the consumers
-add_library(${PROJECT_NAME}::settings ALIAS ${PROJECT_NAME}_settings)
-add_library(${PROJECT_NAME}::version ALIAS ${PROJECT_NAME}_version)
-add_library(${PROJECT_NAME}::zeromq ALIAS ${PROJECT_NAME}_zeromq)
-add_library(${PROJECT_NAME}::messagepack ALIAS ${PROJECT_NAME}_messagepack)
-add_library(${PROJECT_NAME}::sodium ALIAS ${PROJECT_NAME}_sodium)
-add_library(${PROJECT_NAME}::core ALIAS ${PROJECT_NAME}_core_lib)
-add_library(${PROJECT_NAME}::message ALIAS ${PROJECT_NAME}_message_lib)
-add_library(${PROJECT_NAME}::transport ALIAS ${PROJECT_NAME}_transport_lib)
-add_library(${PROJECT_NAME}::security ALIAS ${PROJECT_NAME}_security_lib)
-add_library(${PROJECT_NAME}::patterns ALIAS ${PROJECT_NAME}_patterns_lib)
-
 # create common library of the programs, the examples and the tests
 if (NETCOM_BUILD_BINARIES OR NETCOM_BUILD_TESTS)
     add_library(${PROJECT_NAME}_common_lib
@@ -967,39 +955,36 @@ if (NETCOM_BUILD_TESTS)
     endif()
 endif()
 
-# export the libraries under the names of their aliases
-set_target_properties(${PROJECT_NAME}_settings PROPERTIES EXPORT_NAME settings)
-set_target_properties(${PROJECT_NAME}_version PROPERTIES EXPORT_NAME version)
-set_target_properties(${PROJECT_NAME}_zeromq PROPERTIES EXPORT_NAME zeromq)
-set_target_properties(${PROJECT_NAME}_messagepack PROPERTIES EXPORT_NAME messagepack)
-set_target_properties(${PROJECT_NAME}_sodium PROPERTIES EXPORT_NAME sodium)
-set_target_properties(${PROJECT_NAME}_core_lib PROPERTIES EXPORT_NAME core)
-set_target_properties(${PROJECT_NAME}_message_lib PROPERTIES EXPORT_NAME message)
-set_target_properties(${PROJECT_NAME}_transport_lib PROPERTIES EXPORT_NAME transport)
-set_target_properties(${PROJECT_NAME}_security_lib PROPERTIES EXPORT_NAME security)
-set_target_properties(${PROJECT_NAME}_patterns_lib PROPERTIES EXPORT_NAME patterns)
-
-# install the libraries with the include tree of the repository
-install(
-    TARGETS
-    ${PROJECT_NAME}_settings
-    ${PROJECT_NAME}_version
-    ${PROJECT_NAME}_zeromq
-    ${PROJECT_NAME}_messagepack
-    ${PROJECT_NAME}_sodium
-    ${PROJECT_NAME}_core_lib
-    ${PROJECT_NAME}_message_lib
-    ${PROJECT_NAME}_transport_lib
-    ${PROJECT_NAME}_security_lib
-    ${PROJECT_NAME}_patterns_lib
-    EXPORT ${PROJECT_NAME}-targets
-    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+# alias, export and install the libraries under their namespaced names for the consumers
+foreach (LIBRARY
+    settings
+    version
+    zeromq
+    messagepack
+    sodium
+    core_lib
+    message_lib
+    transport_lib
+    security_lib
+    patterns_lib
 )
-foreach (module core message transport security patterns)
-    if (EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/${module}/include)
+    # name the alias and the export without the suffix of a module library
+    string(REGEX REPLACE "_lib$" "" ALIAS_NAME ${LIBRARY})
+    add_library(${PROJECT_NAME}::${ALIAS_NAME} ALIAS ${PROJECT_NAME}_${LIBRARY})
+    set_target_properties(${PROJECT_NAME}_${LIBRARY} PROPERTIES EXPORT_NAME ${ALIAS_NAME})
+
+    # install the library into the export of the package
+    install(
+        TARGETS ${PROJECT_NAME}_${LIBRARY}
+        EXPORT ${PROJECT_NAME}-targets
+        ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    )
+
+    # install the headers of a module library with the include tree of the repository
+    if (LIBRARY MATCHES "_lib$")
         install(
-            DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/${module}/include
-            DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/${PROJECT_NAME}/${module}
+            DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/${ALIAS_NAME}/include
+            DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/${PROJECT_NAME}/${ALIAS_NAME}
             FILES_MATCHING PATTERN "*.h"
         )
     endif()
