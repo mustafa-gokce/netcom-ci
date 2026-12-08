@@ -352,6 +352,68 @@ A tree: the central proxy as above, regional proxies with `--node 1` and `--node
 | the recorder counts `failed` records | the disk | a full disk: the writer counts every record it can not write, warns and tries the next file; free space, the replayer skips a torn tail with a report |
 | a rollout prints `halted at wave N` and exits 1 | the wave lines and the failed devices | the failed share passed `--halt-at`; fix the cause and run a new `--rollout-id` |
 
+### Metrics and alerts
+
+Every program answers `netcom_cli control ENDPOINT statistics` on its control port: the proxy on `5591` (node N adds
+the node port offset times N), the cache on `5642`, the recorder on `5643`, the alerter on `5644` and a device
+process on `5640`. Every counter starts at 0 with the process, so the rise between two polls is the thing to watch.
+
+| Program | Counter | Meaning | Alert |
+|---|---|---|---|
+| proxy | `ingest_messages`, `forwarded` | live messages from the devices, messages sent to the public side | the ingest rate below the rate of the fleet for 5 minutes: devices or a regional proxy are down |
+| proxy | `subscriptions`, `unsubscriptions` | subscribe and unsubscribe messages that reached the proxy | no rate lines and no subscriptions: no consumer runs |
+| proxy | `alerter_pending`, `alerter_dropped` | messages that wait for the alerter, messages dropped at the full queue of 10,000 | any rise of `alerter_dropped`: page, the alerter missed samples; `alerter_pending` above 5,000: it is about to |
+| proxy | `durable_received`, `durable_sent` | batches from the devices, batches to the recorders | `durable_sent` flat while `durable_received` rises: no recorder takes them |
+| proxy | `durable_blocked` | times that no recorder took a batch and the ingest stopped reading | any rise: see "A dead recorder or proxy" |
+| proxy | `forged`, `durable_forged`, `refused_subscriptions` | publications outside the prefix of their key, subscriptions outside the lines of a consumer | any rise: see "Failing authentication" |
+| proxy | `zap_allowed`, `zap_denied`, `zap_malformed` | CURVE handshakes that the allow-list let in or refused, ZAP requests that were not ZAP 1.0 (only a proxy with `--keys`) | any rise of `zap_denied`: see "Failing authentication" |
+| proxy | `malformed`, `durable_malformed` | messages that are not a topic and an envelope, or not a device frame and an envelope | a steady rise: a device of another firmware or a scanner |
+| proxy | `legacy_crc_errors`, `legacy_impostors`, `legacy_abusive`, `legacy_skipped_bytes` | broken lines, a device that sends another device, floods, bytes that the gateway skipped | a rise from one address: that device, see the symptom table |
+| cache | `topics`, `replays` | topics that the last value cache holds, cached values sent to new subscribers | a burst of `replays`: consumers that resynchronise, see "A slow consumer" |
+| cache | `resyncs`, `stale` | resynchronisations of the replica of the registry after a gap or a silence, updates older than the entry | `resyncs` rising steadily: the replica reads the registry too slowly |
+| recorder | `records`, `failed`, `malformed` | records written, records that could not be written, batches that did not decode | any rise of `failed`: page, the disk of the recordings is full |
+| alerter | `gaps`, `resubscribes`, `dropped_events` | publications missed by sequence, subscriptions sent again after a silence, events dropped at the bound | any rise of `gaps` or `dropped_events`: the alert path lost data |
+| devices | `given_up`, `dropouts` | batches given up after their retries or at the 8 pending batches of a device, devices in a dropout | any rise of `given_up`: the durable path was away for longer than 8 batch periods |
+
+### Deploy a new version
+
+The live path forgives a restart, the durable path holds 8 batches per device (8 s at one batch a second), so a proxy
+or a recorder is replaced within that time:
+
+1. A regional proxy: restart it on the same ports and with the same `--node`. The devices and the recorder reconnect
+   to it by themselves; `tests/e2e/fleet_fanout_test.sh` kills a regional proxy with SIGKILL and starts it again, and
+   checks `killed proxy restarted and delivered again` and that every gap is a reported drop or a message of the
+   queues of the killed node. The subscribers reconnect and libzmq sends their subscriptions again.
+2. The central proxy after the regional ones, the same way; the regional proxies reconnect upstream.
+3. A recorder: start the new one with another `--directory` next to the old one; both pull from the durable output and
+   each batch goes to one of them. Stop the old one, it writes what its queue holds and ends; replay both directories.
+4. The cache, the alerter and the dashboards: restart. A dashboard resynchronises from the cache; the alerter misses
+   the samples of its restart and its rules go on with the next values.
+
+A firmware of the devices goes out as a rollout in waves (section 10), never by a restart of the fleet.
+
+### A slow consumer, a dead recorder or proxy, failing authentication
+
+**A slow consumer.** The public `XPUB` drops for that subscriber only (section 6): the proxy and the other consumers
+are not affected. The consumer counts the gap from the sequence and resynchronises from the cache past
+`MAXIMUM_SUBSCRIBER_LAG_COUNT`; the cache counts the values that it sends as `replays`. Move the consumer to a host
+with time to read, give it fewer prefixes, or put it behind its own regional proxy. The alerter is the exception: its
+`XPUB_NODROP` path waits in a queue of 10,000 and only then drops (`alerter_dropped`).
+
+**A dead recorder or proxy.** `durable_blocked` rises at the proxy, `durable_sent` stops, the devices keep up to 8
+batches each and then print `given up` with a `RetryReport` per batch. Start the recorder (or the proxy) again; the
+blocked batch goes first. A dead regional proxy shows as an ingest rate that falls by its share at the central proxy;
+the devices of that node print nothing for the live path, which has no acknowledgement.
+
+**Failing authentication.**
+
+| Symptom | Cause | Action |
+|---|---|---|
+| `zap_denied` rises, the device or consumer gets nothing through | its key is not in the allow-list or was revoked | `netcom_fleet_admin enrol DEVICE`, or the consumer line of section 9; the proxy reads the changed allow-list by itself |
+| the same, and `zap_denied` stays flat | the peer holds another `fleet-proxy.key` than the proxy: the CURVE handshake fails before ZAP | give it the public key of the proxy node |
+| `forged` or `durable_forged` rises | a device publishes outside its prefix | a misconfigured device name, or a stolen key: revoke it |
+| `refused_subscriptions` rises | a consumer subscribes outside its lines | the lines of the consumer in the allow-list |
+
 ## 16. Measured numbers
 
 One computer: Intel Core i7-12700H (20 logical processors), 31 GiB, Linux 5.15, everything on loopback; g++-7 Debug
