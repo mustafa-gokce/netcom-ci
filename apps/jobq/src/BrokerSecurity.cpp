@@ -324,7 +324,7 @@ JobqDefinitions::JobqStatusType BrokerSecurity::checkSubmission(
         return JobqDefinitions::JobqStatusType::PAYLOAD_TOO_LARGE;
     }
 
-    // the quota belongs to the key, or to the routing id without a key
+    // the quota belongs to the key, or to the client identity without a key
     static constexpr size_t maximumQuotaCount = 65536;
     const std::string quotaName = userId.empty() ? clientName : userId;
     std::map<std::string, RateLimiter::RateLimiter>::iterator limiterIterator
