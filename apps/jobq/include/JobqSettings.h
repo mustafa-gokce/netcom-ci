@@ -29,7 +29,7 @@ constexpr std::string_view BROKER_KEY_NAME = "broker"; // name of the key pair o
 constexpr std::string_view POLICY_FILE_NAME = "jobq-policy.txt"; // roles and services of the key names
 
 constexpr size_t MAXIMUM_SERVICE_NAME_SIZE = 32; // bytes of a service name
-constexpr size_t MAXIMUM_PEER_NAME_SIZE = 32;    // bytes of a client or worker name, its routing id
+constexpr size_t MAXIMUM_PEER_NAME_SIZE = 32;    // bytes of a client or worker name
 constexpr size_t MAXIMUM_HEADER_KEY_COUNT = 8;   // keys of a job header map
 constexpr size_t JOB_HEADER_RESERVE_SIZE = 512;  // bytes of a job message besides its payload
 constexpr size_t MaximumPayloadSize
@@ -100,7 +100,7 @@ static_assert(netcom::JobqSettings::MaximumPayloadSize >= 128,
 static_assert(netcom::JobqSettings::MAXIMUM_HEADER_KEY_COUNT <= netcom::Settings::MaximumMapSize,
               "Maximum header key count must be at most the maximum map size");
 static_assert(netcom::JobqSettings::MAXIMUM_SERVICE_NAME_SIZE
-                      + netcom::JobqSettings::MAXIMUM_PEER_NAME_SIZE * 2
+                      + netcom::JobqSettings::MAXIMUM_PEER_NAME_SIZE * 3
                   < netcom::JobqSettings::JOB_HEADER_RESERVE_SIZE,
               "Job header reserve size must be above the names of a journal record");
 static_assert(netcom::JobqSettings::WORKER_EXPIRY_TIMEOUT_MSEC
