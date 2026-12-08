@@ -72,7 +72,7 @@ public:
     explicit SubmitRequest(uint64_t jobId,
                            const JobHeader &jobHeader,
                            const std::vector<uint8_t> &payload,
-                           std::string_view clientName = std::string_view());
+                           std::string_view clientName);
     explicit SubmitRequest(const uint8_t *data, size_t size);
     ~SubmitRequest() = default;
 
