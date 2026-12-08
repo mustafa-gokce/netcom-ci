@@ -16,6 +16,39 @@ the server alone simulates (clients send intent, never positions), a fixed tick 
 sequence and a keyframe, a joiner gets a keyframe at once, every send result is counted, and an input is three
 integers that the room checks before the world sees them.
 
+### 1.1 Requirements
+
+| Requirement | How the arena meets it | Checked by |
+|---|---|---|
+| The server alone decides the state | clients send intent (`INPUT`: sequence, tick, flags), never a position; the room simulates | `test_ArenaCheats` (speed hack walks no farther) |
+| The same match gives the same result everywhere | integer world, ordered containers, raw `mt19937` output, CRC32 checksum per keyframe tick | `test_World`, the golden replay of `tests/e2e/arena_replay_test.sh` |
+| A fixed tick that keeps its numbers when work runs late | `TickClock` accumulator, catch-up bounded by `MAXIMUM_CATCH_UP_TICKS` | `test_TickClock` |
+| A joiner and a client that lost messages are in sync at once | keyframe on join and on `NACK`, deltas against the latest keyframe | `test_SnapshotBuilder`, the forced HWM drop of `test_RoomServer` |
+| A reconnect keeps the seat | session id as routing id, `router_handover`, a lost seat waits `SESSION_EXPIRY_MSEC` | `test_RoomServer` (handover, expiry) |
+| No client retries forever | `RetryPolicy` with `MAXIMUM_RETRY_COUNT`, backoff with jitter, a `RetryReport` at the give-up | `test_PlayerClient` (give-up cases) |
+| No player sees what it must not see | per-player view through `InterestFilter` on the session; the room topic is public state only | `test_InterestFilter`, `test_ArenaCheats` (empty-prefix subscriber) |
+| Only placed players join, each ticket once | `TokenAuthority` ticket bound to name, node and room; a nonce table | `test_ArenaCheats`, `test_Lobby` (real node) |
+| A cheat is refused and kicked, an honest player never | input checks of `InputQueue`, rate limits, a kick score that late inputs do not raise | `test_Room`, `test_ArenaCheats`, the load day |
+| A slow spectator never stalls a tick | spectator keyframes on a conflated `SUB`, published only while watched | `test_Spectators` |
+| A dead node costs the players their match, not their place | the lobby re-places every player of a dead node into a new room | `test_Lobby`, the load day |
+| The tick stays within its budget | tick p99 of the node against `TICK_BUDGET_MSEC` | the load day (`tick budget`) |
+
+### 1.2 Invariants
+
+The load day prints each invariant as an `invariant,arena,NAME,ok|FAILED,DETAIL` line and fails on any `FAILED`; the
+replay script prints a `passed` or `failed` line for each case. The `measured` lines of throughput and tick times are
+printed as well, but they never fail a run.
+
+- `tick budget`: the tick p99 of the surviving node is at most the budget (`--budget-ms`, default 8 ms).
+- `players re-placed`: the players of the lobby lines `re-placed N players of room R on node M` add up to the players
+  that the killed node had.
+- `no bot gave up`: no bot gave up, was kicked or was refused, and every bots process printed its summary line.
+- `memory flat`: the resident memory of node 1 at the end is at most a quarter above its reference, which is taken
+  after the re-placed players settled in.
+- `live replay has no mismatch` (replay script): a recorded match replays to every recorded keyframe checksum.
+- `golden replay is equal to golden` (replay script): the golden file replays to the checksum of
+  `golden_match.checksum`.
+
 ## 2. Architecture
 
 | Process | Threads | Sockets |
@@ -47,10 +80,10 @@ Every message on the `PAIR` is two frames: the command byte of `SimulationComman
 | `JOIN` | network to simulation | join token (uint64), room id (0 for any room of the node), name |
 | `JOINED` | simulation to network | join token, status (`ArenaStatusType`), room id, entity id, tick, seed |
 | `INPUT` | network to simulation | room id, entity id, the bytes of the `INPUT` envelope |
-| `NACK` | network to simulation | room id, entity id, channel, last tick |
+| `NACK` | network to simulation | room id, entity id, channel, last tick; a `PLAYER` channel gets a keyframe on the session, a `ROOM` channel the next room keyframe on the `PUB` |
 | `LEAVE` | network to simulation | room id, entity id |
 | `LOST` | network to simulation | room id, entity id |
-| `RESUME` | network to simulation | room id, entity id; the next player snapshot is a keyframe |
+| `RESUME` | network to simulation | room id, entity id and, for a rejoin with a `JOIN_REQUEST`, the join token that `JOINED` answers with `RESUMED`; the next snapshots of the player and of the room are keyframes |
 | `SEND` | simulation to network | room id, entity id, message type, envelope body |
 | `KICK` | simulation to network | room id, entity id, `KickReasonType` |
 | `REPORT` | simulation to network | capacity, player count, tick time p99 in microseconds, rooms with their player names |
@@ -81,7 +114,10 @@ rule, used by the room and by the prediction of the client.
 Every channel has a `SnapshotBuilder`: a keyframe on the first tick, every `KEYFRAME_INTERVAL_TICKS` ticks and after a
 `NACK`, a delta on the other ticks. A delta is always against the latest keyframe, so a lost delta costs nothing and
 only a missing keyframe is NACKed. A client that gets a delta whose keyframe tick it does not hold sends one `NACK` for
-the channel and waits a keyframe interval before the next one.
+the channel and waits a keyframe interval before the next one. The `NACK` goes over the session. A `NACK` of the player
+channel is answered with a keyframe on the session, the reliable path of the Clone pattern. A `NACK` of the room channel
+makes the next room message a keyframe on the `PUB`: the room topic is public and shared, one keyframe brings every
+subscriber of the room back at once, and it is small (pickups and the roster).
 
 | Channel | Path | Content |
 |---|---|---|
@@ -117,9 +153,18 @@ so the room detects a lost player with a `HeartbeatTracker` fed by inputs and ap
 `maintain()` without blocking through `Terminal::readKey`, never as a poll item. A terminal reports no key release, so a
 key counts as held for `KEY_HOLD_MSEC` after its last press. The own player is predicted from the unacknowledged inputs
 with `World::getMovedPlayer()` and corrected when the acknowledged state differs by more than the reconciliation
-tolerance. The others are drawn `INTERPOLATION_DELAY_MSEC` in the past between the two snapshots around that time, with
-a clock offset estimated from the ticks of the snapshots. A room that stays silent makes the client rejoin with its
-`RetryPolicy`; when the policy is exhausted the client gives up and shows its `RetryReport`, no client retries forever.
+tolerance; a snapshot older than the newest one updates nothing. The others are drawn `INTERPOLATION_DELAY_MSEC` in
+the past between the two snapshots around that time, with a clock offset estimated from the ticks of the snapshots.
+The client sends one input per tick for the tick after its estimate, but never beyond the newest snapshot tick plus
+`MAXIMUM_INPUT_LEAD_TICKS`: when the room runs slow, the estimate of the client runs ahead of it, and without this cap
+an honest client would send inputs that the room refuses as `TOO_EARLY`.
+
+A session that stays silent for `SESSION_TIMEOUT_MSEC` makes the client rejoin with its `RetryPolicy`. Only the session
+counts: the snapshot `PUB` of a node goes on after the session of the player is gone. A rejoin keeps the session id and
+asks the same node first; from the second attempt on, a client with a lobby asks the lobby. It asks the lobby at once
+when the room refuses its ticket, is full or closes (a `KICK` with `ROOM_CLOSED`), and it asks the busy room
+(`RATE_LIMITED`) again after the delay of its policy. When the policy is exhausted the client gives up and shows its
+`RetryReport`; no client retries forever.
 
 The trace of `--trace FILE` is a CSV file with the header `time_ms,kind,entity,tick,x,y`: one `true` line for the
 position of each entity in the newest snapshot at the time of its tick, one `received` line at the time the snapshot
@@ -147,7 +192,10 @@ payload of each record is a MessagePack array.
 
 `ReplayPlayer` rebuilds the world from the seed and feeds it the recorded inputs; it reads with the streaming reader, so
 a match cut by a crash replays up to the torn record. The golden leg of `tests/e2e/arena_replay_test.sh` replays
-`tests/test_data/arena/golden_match.replay` and compares its final checksum with `golden_match.checksum`.
+`tests/test_data/arena/golden_match.replay` and compares its final checksum with `golden_match.checksum`. The golden
+files are not recorded from a running room: the `[testGolden]` generator lets `Room` play three scripted players for 600
+ticks with fixed wall times. Regenerate them with `NETCOM_TEST_REGENERATE_GOLDEN=1 ./netcom_test "[testRegenerateGolden]"`,
+review the diff and commit both files with the reason.
 
 ### 2.8 Lobby, placement and failover
 
@@ -168,14 +216,73 @@ spectator topic only while somebody watches it. The `SpectatorProxy` of the lobb
 endpoint of every living node and binds the spectator endpoint of the lobby. Spectator keyframes are single-frame
 messages (the topic, the byte `00`, the envelope), so a spectator `SUB` with `conflate` keeps the newest one and a slow
 spectator never stalls a tick; the proxy drops and counts a multipart message, which a conflated socket would tear.
-The feed is `SPECTATOR_DELAY_TICKS` old, so a player can not wallhack through it.
+A conflated pipe of libzmq 4.3.5 holds one message in each direction, its subscriptions too, and a subscription
+written while the I/O thread reads the pipe can stay behind: a viewer subscribes its one room before it connects, and a
+second room is a new socket. A keyframe on the way in can stay behind the same way, and the next one overwrites it
+without freeing it: LeakSanitizer reports the receive buffer that it holds, so a viewer that runs for days restarts
+now and then. ThreadSanitizer reports a race on the flag `reader_awake` of the same pipe, which is never set and so
+harmless. The proxy forwards the first subscription of a room upstream and the unsubscription of its
+last spectator, each room once, because the `XSUB` counts the subscriptions that pass it. The feed is
+`SPECTATOR_DELAY_TICKS` old, so a player can not wallhack through it.
+
+### 2.10 Message flows
+
+A player through the lobby, from the match to the first delta:
+
+```
+player                         lobby                        room node (RoomServer | RoomSimulation)
+  | MATCH_REQUEST name ------->  |                              |
+  |                              | least loaded node, ticket    |
+  | <------- MATCH_RESPONSE      |                              |
+  |   node, room, endpoints, serverKey, ticket                  |
+  | SUB subscribe room.<id>., then connect to the snapshot PUB  |
+  | DEALER (routing id = session id, CURVE with serverKey)      |
+  | JOIN_REQUEST room, name, ticket -------------------------->  | ticket, nonce, ban, rate limit
+  |                                                             | JOIN over the PAIR -> seat
+  | <-------------------------------------------- JOIN_RESPONSE | JOINED <- entity id, tick, seed
+  | <------------------------------------------ PLAYER_KEYFRAME | session
+  | <======================================== ROOM_KEYFRAME    | PUB room.<id>.
+  | INPUT sequence, tick, flags (one per tick) -------------->  | INPUT over the PAIR -> InputQueue
+  | <---------------------------- PLAYER_DELTA acknowledged seq | every tick
+```
+
+A lost delta, a dropped session and a closed room:
+
+```
+player                                                        room node
+  | PLAYER_DELTA keyframe tick it does not hold                  |
+  | NACK channel 2, last tick ---------------------------------> | NACK -> keyframe requested
+  | <--------------------------------------------- PLAYER_KEYFRAME | session
+  | (session silent for SESSION_TIMEOUT_MSEC)                    | LOST: the player stands still
+  | JOIN_REQUEST with the same session id --------------------> | router_handover, RESUME with join token
+  | <------------------------------------ JOIN_RESPONSE RESUMED | keyframes of the player and the room
+  | <----------------------------------------- KICK ROOM_CLOSED | node stops (control stop)
+  | MATCH_REQUEST to the lobby, a new room as above              |
+```
+
+A room node and the lobby:
+
+```
+room node                                    lobby
+  | NODE_REPORT every NODE_REPORT_PERIOD_MSEC: |
+  |   endpoints, serverKey, free rooms,        |
+  |   players, tick p99, rooms with names,     |
+  |   node token --------------------------->  | HeartbeatTracker, WorkerSelector credits
+  | (silent for NODE_TIMEOUT_MSEC)             | dead: re-place its players, reservations
+  |                                            | log "re-placed N players of room R on node M"
+```
+
+A spectator: `netcom_arena_replay --watch` subscribes `spectate.<id>.` on a conflated `SUB` of the lobby proxy; the
+proxy forwards the first subscription of the room to the `XSUB` of every node; the node `XPUB` sees it
+(`xpub_verbose`), its room sends a `SPECTATOR_KEYFRAME` at once and then every `SPECTATOR_INTERVAL_TICKS`, until the
+last spectator of the room leaves.
 
 ## 3. Anti-cheat and abuse
 
 | Threat | Defence | Counter |
 |---|---|---|
-| speed hack, inputs for future ticks | one input per tick, inputs more than `MAXIMUM_INPUT_LEAD_TICKS` ahead refused | refused inputs, kick |
-| input flood | rate limit per session, refused inputs kick after `KICK_REJECTED_INPUT_COUNT` | rate limited, kicks |
+| speed hack, inputs for future ticks | one input per tick, inputs more than `MAXIMUM_INPUT_LEAD_TICKS` ahead refused | refused inputs, kick after `KICK_REJECTED_INPUT_COUNT` |
+| input flood | rate limit per session, a long flood kicks with `FLOODING`; more than one input for a tick refused | rate limited, kicks |
 | replayed or forged input | rising sequence per session, flags limited to the defined bits | refused inputs |
 | wallhack | per-player view through `InterestFilter` on the session, delayed spectator feed | none needed |
 | forged join ticket | HMAC of `TokenAuthority`, audience node and room, bound to the name | refused tickets |
@@ -187,16 +294,43 @@ The feed is `SPECTATOR_DELAY_TICKS` old, so a player can not wallhack through it
 A session kicked for cheating bans its name for `BAN_PERIOD_MSEC`. A ZeroMQ subscription is not an authorisation: ZAP
 checks the key of a connection, never its subscriptions.
 
+The kick for cheating counts the refused inputs that a client of this version never sends: an input beyond the lead
+window, a second input for a tick, a sequence that does not rise, an undefined flag or a full queue. A late input
+(`TOO_LATE`: behind the lag window, or moved to the current tick when that tick has an input already) is refused and
+counted in `inputs_refused`, but it does not count towards the kick: it comes from a slow network or an overloaded
+room and gives its sender nothing. An overloaded simulation reads the inputs of several ticks at once between two
+steps, so the late inputs of an honest player arrive in a row; an input on time therefore takes its tick over from a
+late input that was moved there, and a late input that finds the current tick taken is `TOO_LATE`. The client caps
+its input tick at the newest snapshot tick plus the lead window, so a room that runs slow never sees an honest input as
+too early. Before this rule every refusal counted, and the load day of section 5 kicked honest bots on an overloaded
+node.
+
 ## 4. Budgets
 
 The bandwidth budget of L098 is bytes per tick x players x tick rate. An entity costs 10 bytes in a keyframe and 3 to
-10 bytes in a delta. The table of measured numbers is filled by the load day of L106.
+10 bytes in a delta. A room runs `1000 / TICK_PERIOD_MSEC` = 20 ticks per second with a keyframe every
+`KEYFRAME_INTERVAL_TICKS` = 20 ticks, so one second of a channel is one keyframe and 19 deltas.
 
-| Players per room | Keyframe bytes per player | Delta bytes per player | Bytes per second per player |
-|---|---|---|---|
-| 8 | measured in L106 | measured in L106 | measured in L106 |
-| 32 | measured in L106 | measured in L106 | measured in L106 |
-| 64 | measured in L106 | measured in L106 | measured in L106 |
+The numbers below are measured with the codecs of this repository (`KeyframeMessage`, `DeltaMessage` and
+`SnapshotBuilder::getEntityChanges()`), for rooms of players only, each player at its own position, in the message body
+without the envelope. A "moving" player changes its position every tick; the delta of the first row of each pair is the
+worst case of a room where everybody runs, the second one a quarter of the room running. "Bytes per second per player"
+is what one player receives on its own channel: the whole room, because the interest filter of a small map keeps
+everybody in view. Divide a delta by the players to get the cost of one entity.
+
+| Players per room | Keyframe bytes per player | Delta bytes per player (all moving) | Bytes per second per player (all moving) | Delta bytes per player (a quarter moving) | Bytes per second per player (a quarter moving) |
+|---|---|---|---|---|---|
+| 8 | 10.6 (85 per room) | 7.8 (62 per room) | 1263 | 2.5 (20 per room) | 465 |
+| 32 | 10.2 (326 per room) | 7.2 (230 per room) | 4696 | 1.9 (62 per room) | 1504 |
+| 64 | 10.1 (646 per room) | 7.1 (455 per room) | 9291 | 1.8 (118 per room) | 2888 |
+
+A room of 64 players on the full-speed worst case sends 9291 bytes per second to each of its 64 players, 595 KB per
+second and 4.8 Mbit per second for the room, before the headers of ZeroMQ and TCP (about 30 bytes per message). That is
+the reason for the interest filter of L098 and for the snapshot cap of example 42: one full keyframe of 326 entities is
+3284 bytes and does not fit one datagram of 1472 bytes. The load day adds the numbers of a whole run to this table in
+the lines `measured,arena,...`: `tick_p50` and `tick_p99` of the room node in microseconds and the
+`bytes_per_second_per_player` of node 1 over the second half of the run, which includes the envelope and the roster
+messages.
 
 Every map-form message has at most 8 keys and every test sizes its rooms to the limits of the build, so the arena passes
 the small-limit build of `tools/run_small_limit_test.sh` as well.
@@ -204,13 +338,182 @@ the small-limit build of `tools/run_small_limit_test.sh` as well.
 ## 5. Load day
 
 `tests/e2e/arena_load_test.sh` (and `.ps1`) runs a lobby, two room nodes and processes of bots, kills room node 2
-halfway and prints the invariant lines: the tick p99 of every node within the budget, every player of the dead node
-re-placed, and no bot given up that the lobby could have placed. `--relay PROFILE` sends a quarter of the bots through
-`tools/hostile_relay.py`. The script is also the driver of `tools/run_load_test.sh arena`: `--size smoke` is the size of
-CI, `--size full` the 1000 bots of L106 in 16 rooms for 60 seconds, `--size soak` 200 bots for 30 minutes with the
-resident memory of the room nodes sampled once a second.
+halfway and prints the invariant lines: the tick p99 of node 1 within the budget, every player of the dead node
+re-placed (the players of the `re-placed N players` lines of the lobby add up to the players that node 2 had), no bot
+given up, kicked or refused (the counts of the summary line of every bots process, which the script prints) and the
+resident memory of node 1 flat after the re-placed players settled in. Without `--processes` a bots process takes 250
+bots at most, so the 1000 bots of L106 run in 4 processes; the bots play 5 seconds longer than the run, so the numbers
+at its end are read while every bot still plays. `--relay PROFILE` sends a quarter of the bots through
+`tools/hostile_relay.py`: the relay sits in front of the lobby, where the bots ask for their room, because the room
+nodes check tickets and take no join without the lobby. The script is also the driver of `tools/run_load_test.sh arena`:
+`--size smoke` is the size of CI (32 bots for 24 seconds, the shortest run that still checks the memory after the kill),
+`--size full` the 1000 bots of L106 in 16 rooms for 60 seconds, `--size soak` 200 bots for 30 minutes. The lobby writes
+a new ticket key for the run and `netcom_cli keygen` the `arena_room` key pair of both nodes, so the bots play on CURVE
+with the key that the lobby answer pins. The lobby of the script runs without a key pair, so the nodes report to it over
+a NULL `DEALER` and the node token of every report keeps a stranger out. A lobby with `--keys` is a CURVE server for its
+players and its nodes: a node whose `--keys` directory holds `arena_lobby.key` pins it on its `DEALER`
+(`[Lobby][testCurveNode]`), and a node without that file reports over NULL with a warning at its start. The lobby and
+the nodes get `--seconds` of the run plus `TIMEOUT_SECONDS`, so a killed script leaves no program behind for long, and
+every wait of the script is bounded.
+
+The lines `measured,arena,bots=B;rooms=R,tick_p50|tick_p99|bytes_per_second_per_player,VALUE,UNIT` are numbers of the
+machine that ran them, never limits. The runs of the table were made on one Linux host with 20 cores that was busy
+with other work (load average 6 to 22), with the Debug build of g++ 7 (`-O0`), node 1 and node 2 on `tcp://127.0.0.1`,
+seed 1, 250 bots per process at most:
+
+| Bots | Rooms | Seconds | Tick p50 | Tick p99 | Bytes per second per player | Players of node 2 re-placed | Bots gave up, kicked | Memory of node 1 over its reference |
+|---|---|---|---|---|---|---|---|---|
+| 32 | 4 | 24 | 0.3 to 0.5 ms | 0.6 to 0.9 ms | 783 to 888 | 16 of 16 | 0, 0 | +7 % |
+| 200 | 8 | 30 | 2.6 ms | 5.0 ms | 1621 | 100 of 100 | 0, 0 | +18 % |
+| 500 | 16 | 30 | 5.8 ms | 12.2 ms (over the budget) | 1863 | 244 of 244 | 0, 0 | +20 % |
+| 1000 | 16 | 60 | 18.4 ms | 28.4 ms (over the budget) | 2837 | 496 of 496 | 0, 0 | +32 % (over the quarter) |
+
+The smoke rows include the runs with a quarter of the bots behind the relay profiles `wan`, `flaky` and `partition`.
+The tick time grows with the players of a node, and this Debug build breaks the 8 ms budget from 500 players on node 1
+(all of them after the kill), at 200 players already when the host is busier (p99 19.4 ms at a load average of 13); an
+optimised build on a quiet host is the run of the lecture, so these numbers show the shape and the failure mode, not
+the capacity. The lobby re-placed every seat of node 2 in every run, and no bot gave up, was kicked or was refused at
+any size, also on a node far over its budget: a node takes a session for every seat of its rooms
+(`MAXIMUM_SESSION_COUNT`), the client caps the tick of its inputs at the newest snapshot plus the lead window, and the
+late inputs of an overloaded node are refused but never counted towards a kick (section 3). The memory of node 1
+stays flat while its players stay: in a run of 200 bots for 240 seconds node 1 held 19.5 MB from second 25 to the kill
+at second 120 (56 KiB more in 95 seconds) and 34.0 MB from second 150 to the end.
+After the kill it grows with the re-placed players, and a node over its budget takes much longer to get there: in a
+run of 1000 bots for 120 seconds node 1 held 77.3 MB until the kill at second 60, grew to 148.2 MB by second 90 and
+stayed there to the end. The reference of the 60-second load day is taken 9 seconds after the kill, before that
+plateau, so `memory flat` fails there with 32 % while the 120-second run passes it; the soak size within the budget is
+the check for a leak. The invariants `tick budget` and `memory flat` fail in those runs, which is what they are for.
+The bytes per second per player include the envelope and the roster messages and are an average over the second half
+of the run, read while every bot still plays, so they sit below the full-motion line of section 4.
 
 ## 6. Run book
 
-The run book of the arena (deploys with drained rooms, the metrics of the control statistics with their alerts, a slow
-spectator, a dead room node, failing tickets and a full disk of the replays) is completed in L108.
+Every command below talks to a control endpoint with `netcom_cli control ENDPOINT COMMAND` (`status`, `statistics`,
+`stop`). The lobby listens on `tcp://127.0.0.1:5610`, room node N on `5611 + N - 1`, as `docs/OVERVIEW.md` lists. A
+counter that rises is the thing to watch, a number alone says little. Every counter below starts at 0 with the process.
+
+### 6.1 Metrics and alerts
+
+The lobby (`netcom_cli control tcp://127.0.0.1:5610 statistics`):
+
+| Counter | Meaning | Alert |
+|---|---|---|
+| `nodes` | room nodes alive | below the number you deployed for 10 seconds: page |
+| `dead_nodes` | nodes that missed `NODE_TIMEOUT_MSEC` (3 s) | any rise: page, then 6.4 |
+| `replaced_players` | players that got a seat in a new room after a death | rises with `dead_nodes`, a rise without it is a fault |
+| `unplaced_players` | players of a dead node that found no node with space | any rise: add a room node at once, see 6.4 |
+| `reservations` | seats that wait for a re-placed player (30 s) | above 0 for longer than 30 s: a player never came back, no action needed |
+| `no_node` | match requests with no free capacity | any rise: add a room node |
+| `matches_refused` | match requests that got an error | rise with `unsupported`: a client of another version |
+| `reports_refused` | node reports with a bad node token | any rise: a node with the wrong ticket key or a forgery, see 6.5 |
+| `rate_limited` | requests dropped by the limit of a peer | steady rise from one address: a client that loops |
+| `spectator_nodes` | nodes that the proxy is connected to | not equal to `nodes`: the proxy has not caught up, wait one report period |
+| `spectator_multipart_refused` | multipart messages that the proxy dropped | any rise: a node that publishes the wrong frames |
+| `spectator_subscriptions`, `spectator_unsubscriptions` | topics that the proxy subscribed and unsubscribed upstream, each topic once | the difference is the rooms watched now; a difference that only grows: viewers that never leave |
+| `spectator_subscriptions_refused` | subscriptions dropped because 1024 topics are subscribed | any rise: a client that subscribes to made-up topics, block its address |
+| `malformed`, `unsupported` | requests that the lobby could not read or of another protocol version | a steady rise: an old client or a scanner, look at the address in the log |
+
+A room node (`netcom_cli control tcp://127.0.0.1:5611 statistics`):
+
+| Counter | Meaning | Alert |
+|---|---|---|
+| `tick_time_p99_us` | 99th percentile of a tick in microseconds | above the budget, 8000 for 3 minutes: page |
+| `over_budget` | ticks above `TICK_BUDGET_MSEC` | rate above 1 in 100 ticks: move rooms, see 6.4 |
+| `dropped_periods` | ticks that were skipped to catch up | any rise: the host is overloaded |
+| `players`, `rooms` | load of the node | above 90 percent of `--rooms` times `--room-size` for 10 minutes: add a node |
+| `tickets_refused` | joins with a bad, expired or foreign ticket | rate above 5 percent of the joins: see 6.5 |
+| `tickets_reused` | tickets that came twice | any rise: a replay or a client that sends twice |
+| `sessions_lost`, `sessions_expired` | players that went silent | a burst: network trouble, not the node |
+| `inputs_refused`, `kicks`, `joins_banned` | anti-cheat counters | a rise of `kicks` is the system working; `inputs_refused` rising with `tick_time_p99_us` far above the budget is an overloaded node whose players' inputs come late, which never kicks (section 3): move rooms |
+| `nacks` | keyframe requests from clients | a burst: a lossy network, a quiet rise per room is normal |
+| `rate_limited` | requests dropped by the limit of a peer | as in the lobby |
+
+The load day prints the same numbers: `tick_p99` of the `measured` line is `tick_time_p99_us` of node 1.
+
+### 6.2 Deploy a new version and drain a node
+
+This version has no drain command. A drain is done by order, one node at a time:
+
+1. Start the new node on spare ports, for example `netcom_arena_room --node 3 ...` with the same `--ticket-key` and
+   `--keys`. Wait until `nodes` of the lobby counts it (one report period, 1 s).
+2. Stop opening rooms on the old node: nothing needs to be done, the lobby fills the open rooms of every node first and
+   places new rooms on the least loaded node, which is the new one while it is empty. Watch `players` of the old node
+   fall as matches end.
+3. When `players` of the old node is 0, run `netcom_cli control tcp://127.0.0.1:5611 stop`. The node ends after its
+   response, the replay files get their `END` records and the lobby counts one dead node after 3 s with no players to
+   re-place.
+4. Old node with players that you can not wait for: stop it anyway. This is a planned death: the node kicks its
+   players with `ROOM_CLOSED`, and a client that came through the lobby asks the lobby at once for a new room. The
+   lobby holds a seat for each of them in a new room as in 6.4 for 30 s once the node is dead, so a player asks again
+   within its retry budget until it is placed; the match state is lost. A client started with `--room` and no lobby
+   ends (`kicked: ROOM_CLOSED the room node stops`). Do this off peak and tell the players first.
+
+The same order applies to a new ticket key. `netcom_arena_lobby --generate-ticket-key NEWDIR/ticket.key` writes the key
+to a new file only, owner-only, and refuses a file that exists, so a typo never overwrites the key in use;
+`tools/deploy_keys.sh NEWDIR KEYDIR --ticket-key NEWDIR/ticket.key --replace` then installs it on every host with 600
+and keeps the old file as `ticket.key.previous`. The lobby and the nodes read the key at their next start. Restart the
+lobby and the nodes in one window: tickets live 30 s, so a player whose ticket is refused during the window asks the
+lobby again within its retry budget, and a node with the old key counts `reports_refused` at the lobby until its
+restart. Never run the lobby and a node with different keys for longer than that.
+
+### 6.3 A slow spectator
+
+Symptom: a spectator sees its world seconds late, or the room node counts `spectator_frames` without a gap while the
+viewer lags. A spectator is a conflated `SUB` of the proxy: when it reads slowly, the newest keyframe replaces the older
+ones and it only gets older state, never a stalled tick, and the room node never blocks on it. The proxy `XPUB` drops
+the messages of a peer above its high-water mark. So:
+
+1. Do nothing to the room node: its `tick_time_p99_us` does not depend on spectators.
+2. Check that the viewer conflates (`netcom_arena_replay --watch` does). A viewer that does not conflate gets a queue
+   and shows old state; fix the viewer.
+3. If many viewers slow the proxy, run a second lobby on another host with its own `--spectator-endpoint` and send
+   the viewers there; `spectator_subscriptions` minus `spectator_unsubscriptions` of the lobby is the number of rooms
+   that are watched now. The proxy sends each topic upstream once and its unsubscription when the last viewer of the
+   room leaves, so a room nobody watches costs the node nothing.
+4. The feed is `SPECTATOR_DELAY_TICKS` (60 ticks, 3 s) old by design; that is not lag.
+
+### 6.4 A dead room node
+
+Symptom: `dead_nodes` rose, the lobby logs `re-placed N players of room R on node M (match state lost)` for every room,
+players see their match restart in a new room.
+
+1. Confirm with `grep re-placed lobby.log`: the players of the lines add up to the players that the node had. The load
+   day checks this as the invariant `players re-placed`.
+2. The reservations (`reservations` counter) hold a seat for 30 s per player. A player that comes back through the lobby
+   with its name gets the seat; a player that does not frees it after 30 s. When no living node has a free room, the
+   lobby logs `found no node with space for the N players of room R` and counts `unplaced_players`: add a node (6.2
+   step 1) at once; those players get `NO_NODE` until it reports.
+3. Find the cause on the node host: its log (`journalctl` or the file of your service manager), an out of memory kill,
+   the disk (6.6). A node that comes back with the same node number is a new node to the lobby and gets rooms again; the
+   old players do not move back.
+4. A host that is slow and not dead (p99 above the budget, `dropped_periods` rising): stop the node as in 6.2 step 4
+   rather than letting every room stutter.
+
+### 6.5 Failing tickets
+
+Symptom: `tickets_refused` of a room node or `reports_refused` of the lobby rises, players get stuck in the join retries
+and give up with a retry report.
+
+| Cause | How to see it | Fix |
+|---|---|---|
+| node and lobby have different ticket keys | `reports_refused` of the lobby rises right after a deploy and `nodes` is lower than expected | install the same key file on both, restart the node |
+| clocks differ by more than the 30 s lifetime | refused tickets with the right key, `chronyc tracking` shows the offset | fix the time service, the node expires tickets by its own clock |
+| the player asks a node that is not its ticket node | refused only on one node or one room | none, the ticket binds node and room, the client asks the lobby again |
+| a ticket is replayed | `tickets_reused` rises | none, the node refuses the second use; look for the address in the log |
+| a node report is forged | `reports_refused` of the lobby with an address that is not a node | block the address at the firewall: the ROUTER of the lobby is the only public port of the control plane |
+
+A warning at the start of the lobby says that it accepts reports without a ticket key. A production lobby never runs
+without one.
+
+### 6.6 A full disk of the replays
+
+Symptom: the node log has `Replay recorder closes ROOMDIR/room-R-S.replay after a failed write of a TICK_INPUTS record`,
+or `records no replay, the file ... can not be created`.
+
+1. The room goes on without its replay: the match is not affected, only the recording stops, once per file. The file
+   that was cut is valid up to its last whole record and `netcom_arena_replay` replays up to the torn record.
+2. Free the disk: delete old `.replay` files of finished matches (`find REPLAYDIR -name '*.replay' -mtime +7 -delete`)
+   or move them to cheaper storage. Never delete the files of a room that is running.
+3. New rooms record again as soon as the file can be created. A room that stopped recording does not start again, its
+   next match does.
+4. Prevent it: keep the replay directory on its own file system, alert at 80 percent used, and delete by age as above.
