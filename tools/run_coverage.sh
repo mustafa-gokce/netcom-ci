@@ -29,12 +29,15 @@ readonly LLVM_COV="${LLVM_COV:-llvm-cov}"
 readonly COVERAGE_FLAGS="-fprofile-instr-generate -fcoverage-mapping"
 readonly IGNORED_FILES='/dep/|/tests/|/fuzz/|/examples/|/build[^/]*/'
 
+readonly JOBS="${JOBS:-${CMAKE_BUILD_PARALLEL_LEVEL:-$(nproc)}}"
+
 # print the usage text
 print_usage() {
     echo "usage: tools/run_coverage.sh [--build-dir DIR]"
     echo "  --build-dir DIR  build directory (default ${BUILD_DIRECTORY})"
     echo "  CC and CXX select the Clang compilers (default ${C_COMPILER} and ${COMPILER}), LLVM_PROFDATA and LLVM_COV"
     echo "  the LLVM tools of the same version (default ${LLVM_PROFDATA} and ${LLVM_COV})"
+    echo "  JOBS sets the build jobs (default ${JOBS}: CMAKE_BUILD_PARALLEL_LEVEL, else the processor count)"
 }
 
 # parse the arguments
@@ -55,7 +58,7 @@ cmake -S "${SOURCE_DIRECTORY}" -B "${BUILD_DIRECTORY}" -DCMAKE_BUILD_TYPE=Debug 
     -DCMAKE_CXX_FLAGS="${COVERAGE_FLAGS} -Wno-unknown-warning-option"
 
 # build the project
-cmake --build "${BUILD_DIRECTORY}" --parallel
+cmake --build "${BUILD_DIRECTORY}" --parallel "${JOBS}"
 
 # run the tests, the examples and the end to end scripts, each process writes its own profile
 rm -rf "${PROFILE_DIRECTORY}"
