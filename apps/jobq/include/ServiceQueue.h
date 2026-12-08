@@ -6,8 +6,10 @@
 #include <cstdint>
 #include <deque>
 #include <map>
+#include <set>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <vector>
 
 #include "../include/JobTable.h"
@@ -133,9 +135,46 @@ private:
     [[nodiscard]] PriorityLane *getPriorityLane(JobqDefinitions::PriorityType priorityType);
 
     /*
-     * Take the job of the client whose turn it is in a lane, false when the lane is empty.
+     * Get the lane of a priority to read it, null for an unknown priority.
      */
-    [[nodiscard]] bool takeLaneJob(PriorityLane &priorityLane, QueuedJob &queuedJob);
+    [[nodiscard]] const PriorityLane *getPriorityLane(
+        JobqDefinitions::PriorityType priorityType) const;
+
+    /*
+     * Take the job of the first lane in the order of the weights that has jobs and picks left in the round.
+     * Get false when every lane with jobs used its picks.
+     */
+    [[nodiscard]] bool takeRoundJob(QueuedJob &queuedJob);
+
+    /*
+     * Take the job of the client whose turn it is in a lane, false when the lane is empty or used its picks.
+     */
+    [[nodiscard]] bool takeLaneJob(PriorityLane &priorityLane,
+                                   uint32_t laneWeight,
+                                   QueuedJob &queuedJob);
+
+    /*
+     * Put a job at the back or at the front of its client in a lane and index its deadline.
+     */
+    void insertJob(PriorityLane &priorityLane, const QueuedJob &queuedJob, bool atFront);
+
+    /*
+     * Remove a queued job from the lane that holds it, false when no lane holds it.
+     */
+    [[nodiscard]] bool removeQueuedJob(const JobTable::JobKey &jobKey, QueuedJob &queuedJob);
+
+    /*
+     * Remove a queued job from a lane, false when the lane does not hold it.
+     * It costs the jobs of the one client, which its quota of unfinished jobs bounds.
+     */
+    [[nodiscard]] bool removeLaneJob(PriorityLane &priorityLane,
+                                     const JobTable::JobKey &jobKey,
+                                     QueuedJob &queuedJob);
+
+    /*
+     * Count a job that left its lane and remove its deadline from the index.
+     */
+    void forgetJob(const QueuedJob &queuedJob);
 
 private:
     const std::string service;                        // name of the service
@@ -147,6 +186,8 @@ private:
     size_t queuedCount;                               // jobs in the three lanes
     std::deque<JobqMessages::DeadLetter> deadLetters; // dead letters, the oldest first
     uint64_t droppedDeadLetterCount;                  // dead letters dropped at the bound
+    std::multiset<std::tuple<std::chrono::milliseconds, std::string, uint64_t>>
+        deadlines; // deadline, client and job id of every queued job with a deadline
 };
 
 } // namespace netcom::ServiceQueue
