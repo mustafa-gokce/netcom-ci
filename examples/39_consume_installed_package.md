@@ -109,7 +109,7 @@ An unknown option or argument prints its reason and the same usage on the standa
 ## Try it yourself
 
 1. Install netcom once for all your projects: `cmake --install build --prefix $HOME/netcom-1.0` and point `CMAKE_PREFIX_PATH` of every project there. A project that pins a release keeps building against it while you work on the next one in your checkout.
-2. Remove the line `netcom::zeromq` and build again. The compiler stops at `#include <zmq.hpp>` as in example 37: the installed targets keep the private linking of the build tree.
+2. Remove the line `netcom::transport` and build again. The linker stops with undefined references as in example 37, here such as `netcom::Capability::getCapabilityReport()`: the installed targets keep the private linking of the build tree.
 3. Look for netcom's warning flags: configure with `-DCMAKE_EXPORT_COMPILE_COMMANDS=ON` and run `grep -c -- -Werror build/c3/compile_commands.json`. It prints `0`. An installed package hands you its include directories, its definitions, `cxx_std_17` and on Windows `-static`, but no warning flag.
 
 ## Where this is used
