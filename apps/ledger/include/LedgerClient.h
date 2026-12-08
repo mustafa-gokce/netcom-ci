@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "../../../core/include/Clock.h"
+#include "../../../core/include/RetryPolicy.h"
 #include "../../../core/include/RetryReport.h"
 #include "../../../patterns/include/RequestClient.h"
 #include "../../../patterns/include/ShardMap.h"
@@ -30,6 +31,11 @@ namespace netcom::LedgerClient {
  * Get the default endpoint lists of the shards of the port table: shard N is tcp://127.0.0.1:(5570 + N).
  */
 [[nodiscard]] std::vector<std::vector<std::string>> getDefaultShardEndpoints(size_t shardCount);
+
+/*
+ * Get the default audit feeds of the shards of the port table: shard N publishes on tcp://127.0.0.1:(5572 + N).
+ */
+[[nodiscard]] std::vector<std::string> getDefaultAuditEndpoints(size_t shardCount);
 
 /*
  * Parse the endpoint lists of the shards from "ENDPOINT,..." or "N=ENDPOINT,..." (added in L063 and L067).
@@ -202,6 +208,53 @@ public:
     [[nodiscard]] size_t getShardCount() const;
 
 private:
+    /*
+     * Send a body to the request client of a shard, or to the clearing service for the shard count, and wait for the end.
+     * A busy answer is sent again with the same body, up to the maximum retries of Settings with the backoff of the policy.
+     * Get UNKNOWN for an answer that does not decode, OUTCOME_UNKNOWN for a request without an answer.
+     */
+    [[nodiscard]] LedgerDefinitions::LedgerStatusType sendMessage(
+        size_t clientIndex,
+        uint16_t messageType,
+        const std::vector<uint8_t> &body,
+        uint16_t expectedMessageType,
+        ResponseCollector::ReceivedResponse &receivedResponse,
+        LedgerResult &ledgerResult);
+
+    /*
+     * Send one request to a request client and wait until it is answered or its retry report arrives.
+     * Get true with the answer, false with the retry report of a request that ended without one.
+     */
+    [[nodiscard]] bool exchange(RequestClient::RequestClient &requestClient,
+                                ResponseCollector::ResponseCollector &responseCollector,
+                                uint16_t messageType,
+                                const std::vector<uint8_t> &body,
+                                ResponseCollector::ReceivedResponse &receivedResponse,
+                                RetryReport::RetryReport &retryReport);
+
+    /*
+     * Wait for the delay of a retry while the socket of a request client is served.
+     */
+    void waitFor(RequestClient::RequestClient &requestClient, std::chrono::milliseconds delay);
+
+    /*
+     * Get the request key of a mutating request, a random one for an empty key, false for a key of the wrong size.
+     */
+    [[nodiscard]] bool getRequestKeyOrRandom(const std::vector<uint8_t> &requestKey,
+                                             std::vector<uint8_t> &usedRequestKey) const;
+
+    /*
+     * Get the request client of an index, the clearing client for the shard count and null for none.
+     */
+    [[nodiscard]] RequestClient::RequestClient *getRequestClient(size_t clientIndex) const;
+
+    /*
+     * Get the response collector of an index, the clearing collector for the shard count and null for none.
+     */
+    [[nodiscard]] ResponseCollector::ResponseCollector *getResponseCollector(
+        size_t clientIndex) const;
+
+private:
     Context::Context &context;                     // reference for context
     const Clock::Clock &clock;                     // reference for clock
     const LedgerClientOptions ledgerClientOptions; // options of the client
@@ -215,6 +268,7 @@ private:
     std::unique_ptr<RequestClient::RequestClient>
         clearingClient;         // request client of the clearing service, null without one
     std::vector<uint8_t> token; // session token of the last login
+    RetryPolicy::RetryPolicy busyRetryPolicy; // delays between the sends of a busy answer
 };
 
 } // namespace netcom::LedgerClient
