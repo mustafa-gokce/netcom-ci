@@ -1,5 +1,4 @@
 #include <algorithm>
-#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -17,7 +16,6 @@
 #include "../apps/arena/include/ArenaSettings.h"
 #include "../apps/arena/include/RoomServer.h"
 #include "../apps/arena/include/SnapshotBuilder.h"
-#include "../core/include/Clock.h"
 #include "../core/include/Definitions.h"
 #include "../core/include/Settings.h"
 #include "../message/include/ControlMessages.h"
@@ -27,6 +25,7 @@
 #include "../security/include/CurveKeys.h"
 #include "../security/include/KeyStore.h"
 #include "../security/include/TokenAuthority.h"
+#include "../tests/MockClock.h"
 #include "../tests/TestSupport.h"
 #include "../transport/include/Context.h"
 #include "../transport/include/Socket.h"
@@ -35,62 +34,6 @@ using namespace netcom;
 using namespace std::chrono_literals;
 
 namespace {
-
-class MockAtomicClock final : public Clock::Clock
-{
-public:
-    /*
-     * Clock that a test moves from its own thread while the threads of the room node read it.
-     */
-    explicit MockAtomicClock(const std::chrono::milliseconds time,
-                             const std::chrono::milliseconds wallTime)
-        : Clock::Clock()
-        , time(time.count())
-        , wallTime(wallTime.count())
-    {}
-    ~MockAtomicClock() final = default;
-
-    // delete copy constructor and copy assignment operator
-    MockAtomicClock(const MockAtomicClock &) = delete;
-    MockAtomicClock &operator=(const MockAtomicClock &) = delete;
-
-    // delete move constructor and move assignment operator
-    MockAtomicClock(MockAtomicClock &&) = delete;
-    MockAtomicClock &operator=(MockAtomicClock &&) = delete;
-
-public:
-    /*
-     * Get the steady time that the test set.
-     */
-    [[nodiscard]] std::chrono::milliseconds getTime() const final
-    {
-        // expose the steady time
-        return std::chrono::milliseconds(this->time.load());
-    }
-
-    /*
-     * Get the wall time that the test set.
-     */
-    [[nodiscard]] std::chrono::milliseconds getWallTime() const final
-    {
-        // expose the wall time
-        return std::chrono::milliseconds(this->wallTime.load());
-    }
-
-    /*
-     * Move both times forward by a step.
-     */
-    void advanceTime(const std::chrono::milliseconds step)
-    {
-        // move both times
-        this->time += step.count();
-        this->wallTime += step.count();
-    }
-
-private:
-    std::atomic<int64_t> time;     // steady time in milliseconds
-    std::atomic<int64_t> wallTime; // wall time in milliseconds since 1970
-};
 
 class MockPlayer final
 {
@@ -325,14 +268,14 @@ public:
     {
         // count the type after the waiting messages
         this->receiveAll();
-        size_t receivedCount = 0;
-        for (size_t index = 0; index < this->received.size(); ++index) {
-            if (this->received.at(index).getMessageType()
-                == ArenaDefinitions::fromArenaMessageType(arenaMessageType)) {
-                ++receivedCount;
-            }
-        }
-        return receivedCount;
+        const uint16_t messageType = ArenaDefinitions::fromArenaMessageType(arenaMessageType);
+        return static_cast<size_t>(std::count_if(this->received.cbegin(),
+                                                 this->received.cend(),
+                                                 [messageType](const Envelope::Envelope &envelope) {
+                                                     // envelope must be of the type
+                                                     return envelope.getMessageType()
+                                                            == messageType;
+                                                 }));
     }
 
     /*
@@ -533,6 +476,8 @@ public:
     TestRoomServer()
         : context()
         , mockClock(1000ms, 1700000000000ms)
+        , clockGate()
+        , gateClock(mockClock, clockGate)
         , roomNodeConfiguration()
         , roomServer(nullptr)
     {
@@ -560,9 +505,9 @@ public:
      */
     void startServer(const std::string &name = "room")
     {
-        // the node starts its simulation
+        // the node starts its simulation, its threads read the clock through the gate
         this->roomServer.reset(
-            new RoomServer::RoomServer(context, mockClock, name, roomNodeConfiguration));
+            new RoomServer::RoomServer(context, gateClock, name, roomNodeConfiguration));
         REQUIRE(this->roomServer->start());
     }
 
@@ -663,8 +608,10 @@ public:
     TestRoomServer &operator=(TestRoomServer &&other) noexcept = delete;
 
 protected:
-    Context::Context context;  // context of the node and the players
-    MockAtomicClock mockClock; // clock that the test moves
+    Context::Context context;       // context of the node and the players
+    MockClock::MockClock mockClock; // clock that the test moves
+    MockClock::ClockGate clockGate; // gate that holds the readers of the wall time
+    MockClock::GateClock gateClock; // clock of the node that can hold its threads
     RoomSimulation::RoomNodeConfiguration roomNodeConfiguration; // configuration of the node
     std::unique_ptr<RoomServer::RoomServer> roomServer;          // node under test
 };
@@ -704,12 +651,12 @@ TEST_CASE_METHOD(TestRoomServer,
         return player.getKeyframeCount() >= static_cast<uint64_t>(1);
     }));
     REQUIRE(player.getKeyframeStates().size() >= static_cast<size_t>(1));
-    bool holdsPlayer = false;
-    for (size_t index = 0; index < player.getKeyframeStates().size(); ++index) {
-        holdsPlayer = holdsPlayer
-                      || player.getKeyframeStates().at(index).entityId == joinResult.entityId;
-    }
-    REQUIRE(holdsPlayer);
+    REQUIRE(std::any_of(player.getKeyframeStates().cbegin(),
+                        player.getKeyframeStates().cend(),
+                        [&joinResult](const ArenaMessages::EntityState &entityState) {
+                            // state must be the one of the player
+                            return entityState.entityId == joinResult.entityId;
+                        }));
 
     // later ticks send deltas
     REQUIRE(waitForClock(ArenaSettings::TICK_PERIOD_MSEC, [&player]() {
@@ -980,6 +927,51 @@ TEST_CASE_METHOD(TestRoomServer,
 
     // the player joins again as a new session
     REQUIRE_FALSE(getJoinedPlayer(player, "ada", 0).entityId == static_cast<uint16_t>(0));
+}
+
+TEST_CASE_METHOD(TestRoomServer,
+                 "Room server sends a leave again that found the PAIR full",
+                 "[RoomServer][testLeave]")
+{
+    // a PAIR of one command at each end and two seated players
+    roomNodeConfiguration.pairQueueSize = 1;
+    startServer();
+    MockPlayer first(context, 1);
+    MockPlayer second(context, 2);
+    REQUIRE(first.open(roomServer->getCommandEndpoint()));
+    REQUIRE(second.open(roomServer->getCommandEndpoint()));
+    REQUIRE_FALSE(getJoinedPlayer(first, "ada", 0).entityId == static_cast<uint16_t>(0));
+    REQUIRE_FALSE(getJoinedPlayer(second, "bob", 0).entityId == static_cast<uint16_t>(0));
+    REQUIRE(getStatistics().simulationStatistics.playerCount == static_cast<uint64_t>(2));
+
+    // the simulation stops at its next reading of the wall time, so nobody reads the PAIR
+    clockGate.close();
+    REQUIRE(clockGate.waitForHeldReader());
+
+    // the inputs of the first player fill the PAIR
+    static constexpr uint64_t inputCount = 8;
+    for (uint64_t sequence = 1; sequence <= inputCount; ++sequence) {
+        [[maybe_unused]] const uint64_t requestId = first.sendInput(sequence,
+                                                                    sequence,
+                                                                    ArenaDefinitions::INPUT_UP);
+    }
+    REQUIRE(TestSupport::waitFor(
+        [this]() { return getStatistics().droppedCommandCount >= static_cast<uint64_t>(1); }));
+
+    // the leave of the second player finds the PAIR full, its session goes at once and its seat stays
+    const uint64_t droppedCount = getStatistics().droppedCommandCount;
+    second.sendLeave();
+    REQUIRE(TestSupport::waitFor(
+        [this]() { return getStatistics().sessionCount == static_cast<uint64_t>(1); }));
+    REQUIRE(getStatistics().droppedCommandCount > droppedCount);
+    REQUIRE(getStatistics().simulationStatistics.playerCount == static_cast<uint64_t>(2));
+
+    // the kept leave goes once the simulation reads again and frees the seat, no ghost stays
+    clockGate.open();
+    REQUIRE(TestSupport::waitFor([this]() {
+        return getStatistics().simulationStatistics.playerCount == static_cast<uint64_t>(1);
+    }));
+    REQUIRE(getStatistics().sessionCount == static_cast<uint64_t>(1));
 }
 
 TEST_CASE_METHOD(TestRoomServer,
