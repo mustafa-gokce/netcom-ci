@@ -216,13 +216,12 @@ public:
 
 public:
     /*
-     * Bind both sockets, a peer that connects again takes over its routing id.
+     * Bind both sockets, the routing ids come from libzmq and from the messages that the peers send.
      */
     [[nodiscard]] bool open(const std::string &clientEndpoint, const std::string &workerEndpoint)
     {
-        // handover keeps the routing ids, nothing waits at the close
+        // nothing waits at the close
         SocketOptions::SocketOptions socketOptions;
-        socketOptions.routerHandover = true;
         socketOptions.lingerTimeout = std::chrono::milliseconds::zero();
 
         // expose whether both listen
