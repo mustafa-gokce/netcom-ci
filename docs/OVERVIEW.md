@@ -133,10 +133,11 @@ message size.
 ## Library use
 
 A project of your own links `netcom::settings` and every module whose headers it includes. Linking is private
-everywhere, so the target names every module that it includes. The three ways to get netcom are a submodule with
-`add_subdirectory`, `FetchContent` and an installed package with `find_package(netcom CONFIG)`, each one has a consumer
-project in `examples/` that `tools/run_consumers.sh` builds. The numbered steps are in README.md, section
-"As a dependency".
+everywhere, so the target names every module that it includes. `netcom::settings` brings the thread library and the
+wrapper targets `netcom::zeromq`, `netcom::messagepack` and `netcom::sodium` with the headers of the dependencies. The
+three ways to get netcom are a submodule with `add_subdirectory`, `FetchContent` and an installed package with
+`find_package(netcom CONFIG)`, each one has a consumer project in `examples/` that `tools/run_consumers.sh` builds. The
+numbered steps are in README.md, section "As a dependency".
 
 | Consumer project | Way of use | Targets it links |
 |---|---|---|
