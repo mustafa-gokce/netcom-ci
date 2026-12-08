@@ -173,10 +173,12 @@ WorkerPool::WorkerPool(Context::Context &context,
                        const std::string &frontendEndpoint,
                        const size_t workerCount,
                        const WorkerSelector::SelectionStrategyType selectionStrategyType,
-                       const uint32_t seed)
+                       const uint32_t seed,
+                       const SocketOptions::SocketOptions &frontendOptions)
     : GenericWorker::GenericWorker(context, clock, name)
     , serverHandler(serverHandler)
     , frontendEndpoint(frontendEndpoint)
+    , frontendOptions(frontendOptions)
     , backendEndpoint(Endpoint::getInprocEndpoint(std::string(name) + ".backend"))
     , workerCount(workerCount)
     , routerServer(context, clock, *this, name)
@@ -241,7 +243,8 @@ bool WorkerPool::openSockets(Reactor::Reactor &reactor)
     }
 
     // open the frontend of the clients
-    if (this->routerServer.open(this->frontendEndpoint) != Definitions::SocketStatusType::BOUND) {
+    if (this->routerServer.open(this->frontendEndpoint, this->frontendOptions)
+        != Definitions::SocketStatusType::BOUND) {
         return false;
     }
     {
