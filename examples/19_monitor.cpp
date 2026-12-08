@@ -11,6 +11,7 @@
 #include <zmq.h>
 #include <zmq.hpp>
 
+#include "../apps/common/include/CommandLine.h"
 #include "../core/include/Clock.h"
 #include "../core/include/Definitions.h"
 #include "../core/include/Endpoint.h"
@@ -158,11 +159,6 @@ private:
 };
 
 /*
- * Print the usage text.
- */
-void printUsage(std::string_view programName);
-
-/*
  * Get the explanation of the value of an event, empty when the value is only a file descriptor.
  */
 [[nodiscard]] std::string getValueText(netcom::Definitions::SocketEventType socketEventType,
@@ -214,6 +210,19 @@ int main(int argc, char *argv[])
 {
     using namespace netcom;
 
+    // the command line answers --help and a wrong command line by itself
+    CommandLine::CommandLine commandLine("netcom_example_19_monitor", "");
+    commandLine.setArguments("[mismatch | ENDPOINT]", 0, 1);
+    commandLine.addNote(
+        "Without arguments a server and a client meet and part, and both print their events.");
+    commandLine.addNote("mismatch lets a PLAIN client meet a NULL server, the handshake fails.");
+    commandLine.addNote("A TCP ENDPOINT, such as tcp://127.0.0.1:1, lets a client retry a connect "
+                        "that nobody answers.");
+    int commandLineExitCode = 0;
+    if (!commandLine.parse(argc, argv, commandLineExitCode)) {
+        return commandLineExitCode;
+    }
+
     // settings of the example
     static constexpr int invalidCommandLineExitCode = 64;
 
@@ -222,7 +231,7 @@ int main(int argc, char *argv[])
     if (arguments.size() > 1
         || (arguments.size() == 1 && arguments.at(0) != "mismatch"
             && !Endpoint::isTcpEndpoint(arguments.at(0)))) {
-        printUsage(argv[0]);
+        Utils::printErrorLine(commandLine.getUsageText());
         return invalidCommandLineExitCode;
     }
 
@@ -246,20 +255,6 @@ int main(int argc, char *argv[])
 
     // example finished successfully
     return 0;
-}
-
-void printUsage(const std::string_view programName)
-{
-    using namespace netcom;
-
-    // print the usage text
-    const std::string usage
-        = std::string("Usage: ") + std::string(programName) + " [mismatch | <tcp endpoint>]\n"
-          + "Without arguments a server and a client meet and part, and both print their events.\n"
-          + "With mismatch a PLAIN client meets a NULL server and the handshake fails.\n"
-          + "With a TCP endpoint, such as tcp://127.0.0.1:1, a client retries a connect that "
-            "nobody answers.";
-    Utils::printLine(usage);
 }
 
 std::string getValueText(const netcom::Definitions::SocketEventType socketEventType,

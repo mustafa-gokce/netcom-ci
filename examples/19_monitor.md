@@ -109,6 +109,20 @@ server DISCONNECTED tcp://127.0.0.1:40973
 
 The TCP connection is accepted, the handshake fails, and libzmq closes the connection. The client sees nothing but a connection that never becomes ready, so only the monitor of the server tells the reason. The value of `HANDSHAKE_FAILED_PROTOCOL` is an error code of libzmq, here `ZMQ_PROTOCOL_ERROR_ZMTP_MECHANISM_MISMATCH`. The events `ACCEPT_FAILED`, `CLOSE_FAILED` and `HANDSHAKE_FAILED_NO_DETAIL` exist too, but no portable program can trigger them on purpose.
 
+## Step 8: Ask for the usage
+
+Run `build/netcom_example_19_monitor --help`. It prints the usage on the standard output and ends with the exit code `0`:
+
+```
+usage: netcom_example_19_monitor [options] [mismatch | ENDPOINT]
+  --help  print this usage text and exit
+  Without arguments a server and a client meet and part, and both print their events.
+  mismatch lets a PLAIN client meet a NULL server, the handshake fails.
+  A TCP ENDPOINT, such as tcp://127.0.0.1:1, lets a client retry a connect that nobody answers.
+```
+
+An unknown option or argument, such as `build/netcom_example_19_monitor --unknown-option`, prints its reason and the same usage on the standard error and ends with the exit code `64`.
+
 ## Try it yourself
 
 1. Start the monitor with a mask. Change `serverMonitor.open(server)` to `serverMonitor.open(server, Definitions::fromSocketEventType(Definitions::SocketEventType::ACCEPTED))`. The server then reports `ACCEPTED` and nothing else, and after ten seconds of waiting for `LISTENING` the program ends with the exit code `1`.
