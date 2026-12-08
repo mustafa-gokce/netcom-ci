@@ -519,14 +519,15 @@ The job broker of `apps/jobq` (`docs/JOBQ.md`) owns the message types `0x0200` t
 like the generic messages, the field counts are constants of `apps/jobq/include/JobqDefinitions.h`, and its statuses
 are the `JobqStatusType` of section 11.4, which travel inside the bodies; a message that can not be decoded is still
 answered with the generic error response of section 3.2. The jobq protocol version of a worker is a field of `READY`;
-version 2 is the protocol of this section, version 1 is the same without the header keys other than `service`, and a
-broker accepts both. `tools/jobq_reference.py` writes the golden files of `tests/test_data/jobq/` from this section.
+version 2 is the protocol of this section, version 1 is the same without the header keys other than `service` and
+without the `clientName` of `SUBMIT`, and a broker accepts both. `tools/jobq_reference.py` writes the golden files of
+`tests/test_data/jobq/` from this section.
 
 ### 11.1 Message types
 
 | Value | Name | From, to | Body |
 |------:|------|----------|------|
-| `0x0201` | `SUBMIT` | client, broker | `jobId` (unsigned 64), `header` (map, 11.2), `payload` (`bin`, at most `MaximumPayloadSize`) |
+| `0x0201` | `SUBMIT` | client, broker | `jobId` (unsigned 64), `header` (map, 11.2), `payload` (`bin`, at most `MaximumPayloadSize`), `clientName` (`str`, at most 32 bytes, appended: a body of the older three fields names no client) |
 | `0x0202` | `ACCEPTED` | broker, client | `jobId`, `queuedCount` (unsigned 64): jobs queued for the service, this one included |
 | `0x0203` | `REJECTED` | broker, client | `jobId`, `status` (11.4), `limit` (unsigned 64, `0` when the status has none) |
 | `0x0204` | `READY` | worker, broker | `protocolVersion` (unsigned 8), `workerName` (`str`, at most 32 bytes), `service` (`str`, at most 32 bytes), `credit` (unsigned 32, 1 to 64) |
@@ -550,13 +551,20 @@ that the broker does not know is dropped and counted.
 `HEARTBEAT` is the generic heartbeat of section 3.1 (`0x0001`) between broker and worker in both directions, and the
 request of a client with unfinished jobs, which the broker answers with a heartbeat of the same request id.
 
-The broker names a client by its routing id: the routing id itself when every byte is printable ASCII (`!` to `~`) and
-the first one is not `#`, otherwise `#` and two hex digits per byte, as ZeroMQ generates binary routing ids. The name
-is at most 32 bytes; a client with a longer one is dropped and counted as malformed. A client that wants its jobs back
-after a restart of the broker sets its own routing id, as `JobClient` does. A `RESULT` or `FAILED` that the broker can
-not send to its client, because the client is not connected or a restarted broker has not heard it yet, is held: it
-goes out at the next message of that client, for as long as the broker retains the job (`RESULT_RETENTION_PERIOD_MSEC`,
-60 s). The chunks of a chunked result are not held; its client submits the job again.
+The broker names a client by the `clientName` of its `SUBMIT` and the name of its `HEARTBEAT`, and a client that sends
+no name by its routing id: the routing id itself when every byte is printable ASCII (`!` to `~`) and the first one is
+not `#`, otherwise `#` and two hex digits per byte, as ZeroMQ generates binary routing ids. A claimed name must be such
+a name itself, printable and without a leading `#`, so that it never names the connection of another client. Every
+other message, such as `CREDIT`, speaks for the client that the latest named message of its connection named, and the
+broker sends to the latest connection of a client. The name is at most 32 bytes; a client with a longer one is dropped
+and counted as malformed. The `clientName` is a field appended to the older layout of `SUBMIT` (section 5, rule 1): a
+writer without a name writes the three fields of that layout, and a reader of the older layout leaves the name unread.
+A client that wants its jobs back after a reconnect or a restart of the broker names itself, as `JobClient` does with
+its client name and a random suffix; the broker keeps the routing ids of libzmq and never sets `ROUTER_HANDOVER` (the
+handover fault of `docs/ARENA.md` section 2.5). A `RESULT` or `FAILED` that the broker can not send to its client,
+because the client is not connected or a restarted broker has not heard it yet, is held: it goes out at the next
+message of that client, for as long as the broker retains the job (`RESULT_RETENTION_PERIOD_MSEC`, 60 s). The chunks
+of a chunked result are not held; its client submits the job again.
 
 ### 11.2 The job header
 
@@ -787,7 +795,7 @@ list that breaks a rule is malformed as a whole.
 
 | Message | Keys |
 |---------|------|
-| `JOIN_REQUEST` | `version` (uint8), `room` (uint32, `0` for any room of the node), `name` (str, 1 to 16 bytes), `ticket` (bin, empty for an open room) |
+| `JOIN_REQUEST` | `version` (uint8), `room` (uint32, `0` for any room of the node), `name` (str, 1 to 16 bytes), `ticket` (bin, empty for an open room), `session` (bin, the 16 random bytes of the session id, a secret that is never logged) |
 | `JOIN_RESPONSE` | `status` (uint8, `ArenaStatusType`), `room`, `player` (uint16 entity id), `tick`, `tickPeriod` (uint32, milliseconds), `seed` (uint64), `snapshotEndpoint` (str), `resumed` (bool) |
 | `KICK` | `reason` (uint8, `KickReasonType`), `text` (str) |
 | `ROSTER` | `tick`, `players` (array of `[entity id, name, score]`) |
