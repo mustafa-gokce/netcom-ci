@@ -4,8 +4,8 @@
 #include <map>
 #include <sstream>
 #include <string>
-#include <string_view>
 #include <tuple>
+#include <vector>
 
 #include <msgpack.hpp>
 
@@ -216,10 +216,12 @@ private:
 };
 
 /*
- * Parse the command line, no argument or "split BYTES" with a positive number of bytes.
- * Get false when the command line is wrong.
+ * Parse the arguments outside the options, none or "split BYTES" with a positive number of bytes.
+ * Get false with the reason when the arguments are wrong.
  */
-[[nodiscard]] bool parseCommandLine(int argc, char *argv[], size_t &chunkSize);
+[[nodiscard]] bool parseArguments(const std::vector<std::string> &arguments,
+                                  size_t &chunkSize,
+                                  std::string &reason);
 
 /*
  * Feed the unpacker with the bytes of the stream in chunks and print every message that completes.
@@ -262,11 +264,10 @@ int main(int argc, char *argv[])
     }
 
     // command line must be empty or "split BYTES"
-    static constexpr int invalidCommandLineExitCode = 64;
     size_t chunkSize = 0;
-    if (!parseCommandLine(argc, argv, chunkSize)) {
-        Utils::printErrorLine(commandLine.getUsageText());
-        return invalidCommandLineExitCode;
+    std::string reason;
+    if (!parseArguments(commandLine.getArguments(), chunkSize, reason)) {
+        return commandLine.refuse(reason);
     }
 
     // pack three messages into one stream
@@ -339,29 +340,34 @@ int main(int argc, char *argv[])
     return 0;
 }
 
-bool parseCommandLine(const int argc, char *argv[], size_t &chunkSize)
+bool parseArguments(const std::vector<std::string> &arguments,
+                    size_t &chunkSize,
+                    std::string &reason)
 {
     using namespace netcom;
 
     // no argument feeds 7 bytes at a time
     static constexpr size_t defaultChunkSize = 7;
-    if (argc == 1) {
+    if (arguments.empty()) {
         chunkSize = defaultChunkSize;
         return true;
     }
 
-    // the only option is "split BYTES"
-    if (argc != 3 || std::string(argv[1]) != "split") {
+    // the only arguments are "split BYTES"
+    static constexpr size_t splitArgumentCount = 2;
+    if (arguments.size() != splitArgumentCount || arguments.front() != "split") {
+        reason = "expected no argument or split BYTES";
         return false;
     }
 
     // the number of bytes must be positive
     uint32_t value = 0;
-    if (!Utils::parseUint32(argv[2], value) || value == 0) {
+    if (!Utils::parseUint32(arguments.back(), value) || value == 0) {
+        reason = "the BYTES of split must be a positive number, got " + arguments.back();
         return false;
     }
 
-    // command line parsed successfully
+    // arguments parsed successfully
     chunkSize = value;
     return true;
 }

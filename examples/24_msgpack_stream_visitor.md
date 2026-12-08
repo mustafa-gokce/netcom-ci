@@ -23,7 +23,7 @@ To build only this example, run `cmake --build build --target netcom_example_24_
 
 ## Step 1: Read the command line
 
-Open `examples/24_msgpack_stream_visitor.cpp`. Find `// command line must be empty or "split BYTES"`. `parseCommandLine()` gives the chunk size: 7 bytes without arguments, N bytes for `split N`. A wrong command line, `split 0` included, prints the usage on the standard error and ends with the exit code 64.
+Open `examples/24_msgpack_stream_visitor.cpp`. Find `// command line must be empty or "split BYTES"`. `parseArguments()` gives the chunk size: 7 bytes without arguments, N bytes for `split N`. A wrong command line, `split 0` included, prints its reason and the usage on the standard error and ends with the exit code 64.
 
 ## Step 2: Read the feeding
 
@@ -87,7 +87,7 @@ An unknown option or argument, such as `build/netcom_example_24_msgpack_stream_v
 ## Try it yourself
 
 1. Run `build/netcom_example_24_msgpack_stream_visitor split 5` and `split 100`. A message completes with the chunk that holds its last byte, so the lines `after N bytes` change, the messages do not.
-2. Run `build/netcom_example_24_msgpack_stream_visitor split 0`. It prints the usage and the exit code is `64`, the code for a wrong command line.
+2. Run `build/netcom_example_24_msgpack_stream_visitor split 0`. It prints the reason `the BYTES of split must be a positive number, got 0` and the usage, and the exit code is `64`, the code for a wrong command line.
 3. Allow a deeper nesting. Change `DepthVisitor strictVisitor(1);` to `DepthVisitor strictVisitor(2);`. The parse is then complete, `refused` is `false`, a warning follows on standard error and the exit code is `1`.
 
 ## Where this is used
