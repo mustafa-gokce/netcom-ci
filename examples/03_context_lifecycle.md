@@ -90,6 +90,19 @@ closing the socket and terminating the context, press Ctrl-C to stop
 
 Press Ctrl-C. The process ends because nobody catches the signal. Run `build/netcom_example_03_context_lifecycle hang` once on purpose, so you recognise the symptom later: no crash, no message, a program that does not end.
 
+## Step 9: Ask for the usage
+
+Run `build/netcom_example_03_context_lifecycle --help`. It prints the usage on the standard output and ends with the exit code `0`:
+
+```
+usage: netcom_example_03_context_lifecycle [options] [hang]
+  --help  print this usage text and exit
+  Without arguments the lifecycle checks run and end by themselves.
+  hang shows the hang of the default linger, which waits for Ctrl-C.
+```
+
+An unknown option or argument, such as `build/netcom_example_03_context_lifecycle --unknown-option`, prints its reason and the same usage on the standard error and ends with the exit code `64`.
+
 ## Try it yourself
 
 1. Wait forever on purpose. In `checkLinger()` pass `-1` instead of `lingerTimeout` to the second `measureTermination()`. The program hangs at that check like `hang` mode. Never set the linger to `-1` in netcom.

@@ -12,14 +12,10 @@
 
 #include <zmq.h>
 
+#include "../apps/common/include/CommandLine.h"
 #include "../core/include/Endpoint.h"
 #include "../core/include/Settings.h"
 #include "../core/include/Utils.h"
-
-/*
- * Print the usage text.
- */
-void printUsage(std::string_view programName);
 
 /*
  * Parse the command line, warn the user and get false on any error.
@@ -117,13 +113,23 @@ int main(int argc, char *argv[])
 {
     using namespace netcom;
 
+    // the command line answers --help and a wrong command line by itself
+    CommandLine::CommandLine commandLine("netcom_example_03_context_lifecycle", "");
+    commandLine.setArguments("[hang]", 0, 1);
+    commandLine.addNote("Without arguments the lifecycle checks run and end by themselves.");
+    commandLine.addNote("hang shows the hang of the default linger, which waits for Ctrl-C.");
+    int commandLineExitCode = 0;
+    if (!commandLine.parse(argc, argv, commandLineExitCode)) {
+        return commandLineExitCode;
+    }
+
     // settings of the example
     static constexpr int invalidCommandLineExitCode = 64;
 
     // command line must be valid
     bool hangRequested = false;
     if (!parseCommandLine(argc, argv, hangRequested)) {
-        printUsage(argv[0]);
+        Utils::printErrorLine(commandLine.getUsageText());
         return invalidCommandLineExitCode;
     }
 
@@ -140,17 +146,6 @@ int main(int argc, char *argv[])
 
     // expose whether every check ended as expected
     return cleanOrderChecked && addressInUseChecked && lingerChecked && blockedCallChecked ? 0 : 1;
-}
-
-void printUsage(const std::string_view programName)
-{
-    using namespace netcom;
-
-    // print the usage text
-    const std::string usage = std::string("Usage: ") + std::string(programName)
-                              + " [hang]\nRuns the lifecycle checks, which end by themselves, "
-                              + "or shows the hang of the default linger, which waits for Ctrl-C.";
-    Utils::printLine(usage);
 }
 
 bool parseCommandLine(const int argc, char *argv[], bool &hangRequested)
