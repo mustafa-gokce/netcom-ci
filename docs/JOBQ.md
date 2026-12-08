@@ -418,7 +418,88 @@ that run. Ports are the defaults of section 8.1 unless the command names others.
 | L080 | keys of `netcom_cli keygen` and a policy file, `netcom_jobq_worker --keys build/keys/worker-echo --service render` | `got DISCONNECT NOT_AUTHORISED from the broker: the key may not serve the service render`, exit code 1; a burst of 400 jobs logs `got QUOTA_EXCEEDED with the limit 200 for the job ...` and still ends with `done=400` |
 | L081 | `tests/e2e/jobq_failover_test.sh build` | `jobs queued at the failover: 71; completed after: 71`, the backup prints `backup: ACTIVE` |
 | L082 | `./build/netcom_jobq_monitor --count 2`, `tests/e2e/jobq_once_test.sh build --jobs 10000 --kill-workers 2 --restart-broker --failover 1 --seed 5` | the counters and the service table (`burn 261 queued, 1 running, 1 worker`); `invariant,jobq,done once,ok,10000 done of 10000, 0 wrong, 143 duplicate answers dropped by the client, ...` in 115 s |
+| L108 | the rolling drain of section 8.9: three `burn` workers of 50 ms, `netcom_jobq_monitor` open, `submit-batch burn 600`, every 3 s one worker stopped through its control endpoint and a new one started | `Worker w1 drains with 1 running jobs`, `The worker w1 is drained and stopped`; client `summary submitted=600 done=600 failed=0 duplicates=0` in 10.3 s |
 
 The poison demo needs more than one worker: a worker that crashes on job 7 exits, so a single one would leave the
 other jobs without a worker. The quota demo resubmits every refused job after the delay of `RetryPolicy`, which is
 why a client that submits faster than its bucket allows reports `resubmitted` above zero and still finishes every job.
+
+### 8.8 Metrics and alerts
+
+The broker answers `netcom_cli control tcp://127.0.0.1:5620 statistics` (the backup of a pair on `5630`) and
+publishes the same counters with a row per service on its statistics endpoint, which `netcom_jobq_monitor` prints;
+a worker answers on `5621` with `finished`, `running` and `reconnects`. Every counter starts at 0 with the process, so
+the rise between two polls is the thing to watch; `queued_jobs`, `running_jobs`, `workers`, `suspect_workers`,
+`services` and `clients` are the values of the moment.
+
+| Counter | Meaning | Alert |
+|---|---|---|
+| `submitted`, `accepted` | submissions that arrived, jobs that the broker took | the rate of `accepted` is the load |
+| `rejected` | submissions refused, for the burst of the key (200, then one per 5 ms), the 1000 unfinished jobs of a client, the 10000 queued jobs of a service or the payload limit | a steady share of `submitted`: clients submit faster than the workers finish, the clients resubmit after their `RetryPolicy` delay; add workers |
+| `queued_jobs` | jobs that wait for a worker | grows for 5 minutes: too few workers, see 8.10 |
+| p99 wait ms of the monitor | 99th percentile of the wait from the submission to the dispatch, per service | above the time that the clients allow: add workers to that service |
+| `workers`, `suspect_workers` | registered workers, workers silent for more than one heartbeat (1 s) | `workers` below the deployed count of a service for a minute: page; `suspect_workers` above 0 for longer than 3 s: a worker is about to expire |
+| `expired_workers` | workers silent for 3 heartbeats, their jobs run again | any rise: see "A dead worker" in 8.10 |
+| `requeued` | jobs that went back to their queue after a lost or drained worker | rises with `expired_workers` and with planned drains; alone and steady: workers that crash, read their logs |
+| `failed`, `dead_lettered` | jobs that failed, jobs quarantined after 3 attempts | any rise of `dead_lettered`: `netcom_jobq_client dead-letters SERVICE`, see the poison demo of L076 |
+| `expired_jobs` | jobs whose deadline passed before they ended | a rise: the queue waits longer than the deadlines of the clients |
+| `unroutable` | results that waited for a client that was not connected | a burst after a restart is normal; a steady rise: clients that end before their jobs |
+| `refused_workers` | registrations refused for the policy or the name | any rise: see "Failing authentication" in 8.10 |
+| `zap_allowed`, `zap_denied`, `zap_malformed` | CURVE handshakes that the policy let in or refused, ZAP requests that were not ZAP 1.0 (only a broker with `--keys`) | any rise of `zap_denied`: see "Failing authentication" in 8.10 |
+| `malformed` | messages that did not decode | a steady rise: a peer of another version or a scanner |
+| `recovered` | jobs that the start took from the journal | above 0 after a restart: that is the recovery of 8.2 |
+
+### 8.9 Deploy a new version with rolling drains
+
+Workers are replaced one at a time, so the service never runs without a worker:
+
+1. Start the new worker next to the old one with the same `--service` and another `--name` and `--control`. Wait until
+   `workers` of the broker counts it.
+2. Stop the old worker: `netcom_cli control tcp://127.0.0.1:5621 stop` or SIGTERM. It finishes the jobs it runs and
+   exits with 0. A job that the broker dispatched to it in the same moment comes back to the queue: the broker logs
+   `lost the worker w1, requeued 1 jobs` and counts `requeued`, and the job runs once on another worker.
+3. Go on with the next worker when the old one has ended.
+
+The demo of L108 runs this with the monitor open: three `burn` workers of 50 ms, `submit-batch burn 600`, every 3 s
+one worker stopped and a new one started. On the machine above the three workers printed `drains with 1 running jobs`,
+`drains with 0 running jobs` and `drains with 1 running jobs`, the broker counted `requeued 3` and `finished 600`, the
+monitor never showed fewer than 3 workers (4 while a new one had registered and the old one had not ended yet), and the
+client ended with `summary submitted=600 done=600 failed=0 duplicates=0` after 10.3 s.
+
+A single broker is replaced by a restart with its journal (8.2): stop it (it drains, see 8.1), start the new version
+with the same `--journal`; the unfinished jobs are queued again and the workers and clients reconnect by themselves.
+A pair is replaced without a pause of the service: restart the passive broker with the new version and wait for its
+`PASSIVE` line, stop the active one, which drains and ends; the passive one becomes `ACTIVE` at the first client
+request, the clients resubmit their unfinished jobs under the same job ids (8.3) and the workers fail over by their
+`--brokers` lists; then start the stopped one with the new version, it comes back as `PASSIVE` (8.3).
+
+### 8.10 A slow client, a dead worker, failing authentication and a full disk
+
+**A slow client.** A client that reads its results slowly never stalls the broker: a result that it can not take
+(`unroutable`) stays with its job for `RESULT_RETENTION_PERIOD_MSEC` (60 s) and goes out at the next message of that
+client, and a chunked result moves under the credit of the client (8 chunks first, 4 more per 4 taken), so a slow
+reader holds at most its window in memory. A client that is away for longer than the retention gets its job again only
+by submitting it again.
+
+**A dead worker.** `suspect_workers` rises after one silent heartbeat, `expired_workers` after three (3 s), and the log
+says `Broker broker expired the worker w2, requeued 3 jobs`. The jobs run again on the other workers; nothing needs to
+be done for them. Start a worker for the service; one that crashes again and again on one job leaves that job in the
+dead letters after 3 attempts (L076). A worker that loses the broker reconnects with bounded retries and ends with exit
+code 1 and its `RetryReport` when they run out.
+
+**Failing authentication.**
+
+| Symptom | Cause | Action |
+|---|---|---|
+| `zap_denied` rises, the peer gets no answer, a worker ends with its retry report | the key of the peer is not in `jobq-policy.txt`, or the broker runs a policy from before the line was added | add the line and the `.key` file and restart the broker: it reads the policy at its start |
+| the same, and `zap_denied` stays flat | the peer holds a `broker.key` that is not the key of the broker: the CURVE handshake fails before ZAP | give the peer the current `broker.key` |
+| the worker gets `DISCONNECT NOT_AUTHORISED` and exits with 1, `refused_workers` rises | the key may not serve the service of `--service`, or another key holds the worker name | the services of its policy line; another `--name` |
+| the client gets `NOT_AUTHORISED` for a job | the key may not use the service | the services of its policy line |
+
+**A full disk.** The broker writes every accepted job to its journal before it answers. A write or a flush that fails
+stops the broker with the warning `Broker broker can not write its journal and stops` (or `can not flush`) and exit code
+1, so a job is never answered `ACCEPTED` without its record. The clients get no answer; they fail over to the backup of
+a pair after their silence timeout and resubmit under the same job ids, and a single broker gets the resubmissions when
+it is back within the timeout of the client. Free the disk, start the broker with the same journal: it replays the
+records and cuts a torn last record. The journal compacts itself after `JOURNAL_COMPACTION_RECORD_COUNT` (100000)
+records; keep it on a file system with room for that many records.
