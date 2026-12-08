@@ -38,9 +38,26 @@
  */
 int main(int argc, char *argv[]);
 
-int main([[maybe_unused]] int argc, [[maybe_unused]] char *argv[])
+int main(int argc, char *argv[])
 {
     using namespace netcom;
+
+    // the usage names the one option, --help prints it on the standard output
+    static constexpr int invalidCommandLineExitCode = 64;
+    const std::string programName = "netcom_example_39_consume_installed_package";
+    const std::string usageText = "usage: " + programName
+                                  + " [options]\n  --help  print this usage text and exit";
+    if (argc == 2 && std::string(argv[1]) == "--help") {
+        Utils::printLine(usageText);
+        return 0;
+    }
+
+    // any other argument is refused with the usage on the standard error
+    if (argc != 1) {
+        Utils::printErrorLine(programName + ": unexpected argument " + std::string(argv[1]));
+        Utils::printErrorLine(usageText);
+        return invalidCommandLineExitCode;
+    }
 
     // the installed libzmq must have CURVE, the other capabilities follow the platform
     const Capability::CapabilityReport capabilityReport = Capability::getCapabilityReport();

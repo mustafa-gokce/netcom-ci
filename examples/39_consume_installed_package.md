@@ -95,6 +95,17 @@ CMake Error at CMakeLists.txt:20 (find_package):
 
 `<prefix>` stands for the full path of `build/prefix`.
 
+## Step 7: Ask for the usage
+
+Run the program of the project with `--help`, for example `build/consume_installed_package --help`. It prints the usage on the standard output and ends with the exit code `0`:
+
+```
+usage: netcom_example_39_consume_installed_package [options]
+  --help  print this usage text and exit
+```
+
+An unknown option or argument prints its reason and the same usage on the standard error and ends with the exit code `64`. A project of your own is free to choose its options, the examples only keep this contract so that the runner can check it.
+
 ## Try it yourself
 
 1. Install netcom once for all your projects: `cmake --install build --prefix $HOME/netcom-1.0` and point `CMAKE_PREFIX_PATH` of every project there. A project that pins a release keeps building against it while you work on the next one in your checkout.
