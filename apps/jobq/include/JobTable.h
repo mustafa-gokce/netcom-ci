@@ -173,9 +173,26 @@ private:
     [[nodiscard]] bool changeJobState(Job &job, JobqDefinitions::JobStateType jobStateType);
 
     /*
+     * Count a job that entered the table or a state, the running order and the client counts follow.
+     * A job that ended gives up its payload, only the result stays against duplicates.
+     */
+    void enterJobState(Job &job);
+
+    /*
+     * Forget a job that left a state, the running order and the client counts follow.
+     */
+    void leaveJobState(const Job &job);
+
+    /*
+     * Remove a finished job with its dispatch id and its client map when that is empty.
+     */
+    void removeJob(const JobKey &jobKey);
+
+    /*
      * Find a job, null when the table does not know it.
      */
     [[nodiscard]] Job *getJobWithKey(const JobKey &jobKey);
+    [[nodiscard]] const Job *getJobWithKey(const JobKey &jobKey) const;
 
 private:
     const size_t maximumRetainedJobCount;                // finished jobs kept against duplicates
@@ -184,7 +201,12 @@ private:
     std::deque<JobKey> finishedJobs;                     // finished jobs in the order of their end
     std::map<JobqDefinitions::JobStateType, size_t> stateCounts; // number of jobs in every state
     std::map<uint64_t, JobKey> dispatchKeys;                     // job keys by dispatch id
-    uint64_t nextDispatchId; // dispatch id of the next added job
+    uint64_t nextDispatchId;       // dispatch id of the next added job
+    uint64_t nextDispatchSequence; // number of the next dispatch, it orders the running jobs
+    std::map<uint64_t, JobKey> dispatchOrder; // running jobs by the number of their dispatch
+    std::map<uint64_t, uint64_t>
+        dispatchSequences; // number of the dispatch of a running job by dispatch id
+    std::map<std::string, size_t> clientUnfinishedCounts; // queued and running jobs of every client
 };
 
 } // namespace netcom::JobTable
