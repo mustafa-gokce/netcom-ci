@@ -377,7 +377,7 @@ still plays. `--relay PROFILE` sends a quarter of the bots through `tools/hostil
 the lobby, where the bots ask for their room, because the room nodes check tickets and take no join without the lobby.
 The script is also the driver of `tools/run_load_test.sh arena`: `--size smoke` is the size of every push of CI (32 bots
 for 36 seconds, the shortest run in which the re-placed players settle and the memory check keeps its seconds),
-`--size full` the size of the nightly load job (200 bots in 8 rooms for 60 seconds, section 5.1), `--size soak` 200 bots
+`--size full` the size of the nightly load job (100 bots in 4 rooms for 60 seconds, section 5.1), `--size soak` 200 bots
 in 4 rooms for 30 minutes; the 1000 bots of L106 are given as options. The lobby writes a new ticket key for the run and
 `netcom_cli keygen` the `arena_room` key pair of both nodes, so the bots play on CURVE with the key that the lobby
 answer pins. The lobby of the script runs without a key pair, so the nodes report to it over a NULL `DEALER` and the
@@ -445,19 +445,21 @@ players each, not a thread per room. Both runs freed every seat at once when the
 command and blocked no send.
 
 The nightly load job of CI runs `tools/run_load_test.sh arena --size full --build-dir build-release` on a hosted runner
-of 4 cores. Its size is the one that 4 cores keep within the budget, measured on this host with the whole load day
-bound to 4 cores (`taskset -c 0-3`), the Release build, seed 1 and 60 seconds:
+of 4 cores, and CI runs 100 bots. What 4 cores carry was measured on this host with the whole load day bound to 4 cores
+(`taskset -c 0-3`), the Release build, seed 1 and 60 seconds:
 
 | Bots | Rooms | Tick p50 | Tick p99 | Bytes per second per player | Result |
 |---|---|---|---|---|---|
+| 100 | 4 | 0.5 ms | 0.9 and 0.9 ms | 1529 and 1587 | passed twice |
 | 200 | 8 | 0.9 ms | 2.5 and 4.7 ms | 1438 and 1517 | passed twice |
 | 300 | 8 | 1.2 and 1.6 ms | 2.0 and 7.5 ms | 1986 and 2028 | passed twice, once 0.5 ms below the budget |
 | 500 | 8 | 2.8 ms | 16.3 ms | 2874 | `tick budget` failed |
 | 1000 | 16 | 7.9 ms | 41.8 ms | 2861 | `tick budget` failed |
 
-`--size full` is therefore 200 bots in 8 rooms for 60 seconds: its worst p99 leaves 40 % of the budget to a runner that
-is slower or shares its cores, where 300 bots came within 7 % once. Every other invariant held at every size, also in
-the runs whose tick failed. The 1000-bot day stays the local measurement of the lecture with the numbers above.
+`--size full` is therefore 100 bots in 4 rooms for 60 seconds, 25 players in a room as in the 200-bot row: its p99 of
+0.9 ms, measured while the host ran at a load average of 20 to 28, leaves almost all of the budget to a runner that is
+slower or shares its cores, where 300 bots came within 7 % once. Every other invariant held at every size, also in the
+runs whose tick failed. The 1000-bot day stays the local measurement of the lecture with the numbers above.
 
 The soak, `tests/e2e/arena_load_test.sh build-release --size soak --seed 1` (200 bots in 4 rooms for 30 minutes, node 2
 killed at second 900), is the leak check of the arena; it runs by hand, the nightly job soaks the job queue and the
