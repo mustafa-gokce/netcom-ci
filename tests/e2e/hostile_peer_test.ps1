@@ -1,16 +1,20 @@
 #
 # hostile_peer_test.ps1
 #
-# Hostile peers against every server port of the studies (L069, later studies add their ports).
+# Hostile peers against every server port of the four studies (L069, L082, L091 and L105).
 #
 # The PowerShell twin of tests/e2e/hostile_peer_test.sh for Windows, it prints the same invariant lines.
 # Garbage bytes, a truncated ZMTP greeting and a frame that announces a huge size go into the request port of the
 # ledger server, the port of the clearing service, the audit feed and the control port of both programs.
 # Ledger requests with a malformed MessagePack body in a valid envelope follow, one for every request type, and
 # message types that no request uses.
+# The same bytes then go into every port of the job broker, the fleetscope proxy with its legacy gateway, the arena
+# lobby and a room node.
 # After each attack the script checks that the server still answers the next valid client and that every control
-# endpoint answers STATISTICS; the malformed counter of a shard stays at zero for bytes that break the handshake and
-# counts every malformed body.
+# endpoint answers STATISTICS. The malformed counter of a shard stays at zero for bytes that break the handshake: its
+# sockets have a ZAP domain, so libzmq refuses a peer of the old ZMTP 1.0. The other servers take such a peer, so the
+# frames of the ZMTP 1.0 attack reach their decoders and every one of them counts them as malformed; a shard counts
+# every malformed body and the legacy gateway counts the bytes that it skipped.
 # It needs PowerShell 7 (pwsh), the Windows PowerShell 5.1 of the system is too old.
 #
 # usage: tests/e2e/hostile_peer_test.ps1 [build directory]
@@ -29,7 +33,7 @@ $TIMEOUT_SECONDS = if ($env:TIMEOUT_SECONDS) { [int]$env:TIMEOUT_SECONDS } else 
 # print the usage text
 function print_usage {
     Write-Output 'usage: tests/e2e/hostile_peer_test.ps1 [build directory]'
-    Write-Output "  build directory  CMake build directory with the ledger programs (default $BUILD_DIRECTORY)"
+    Write-Output "  build directory  CMake build directory with the programs of the studies (default $BUILD_DIRECTORY)"
     Write-Output "  TIMEOUT_SECONDS stops a program after that time (default $TIMEOUT_SECONDS)"
 }
 
@@ -56,8 +60,17 @@ $SERVER = Join-Path $BUILD_DIRECTORY "netcom_ledger_server$EXECUTABLE_SUFFIX"
 $CLIENT = Join-Path $BUILD_DIRECTORY "netcom_ledger_client$EXECUTABLE_SUFFIX"
 $CLEARING = Join-Path $BUILD_DIRECTORY "netcom_ledger_clearing$EXECUTABLE_SUFFIX"
 $CLI = Join-Path $BUILD_DIRECTORY "netcom_cli$EXECUTABLE_SUFFIX"
+$BROKER = Join-Path $BUILD_DIRECTORY "netcom_jobq_broker$EXECUTABLE_SUFFIX"
+$WORKER = Join-Path $BUILD_DIRECTORY "netcom_jobq_worker$EXECUTABLE_SUFFIX"
+$JOB_CLIENT = Join-Path $BUILD_DIRECTORY "netcom_jobq_client$EXECUTABLE_SUFFIX"
+$PROXY = Join-Path $BUILD_DIRECTORY "netcom_fleet_proxy$EXECUTABLE_SUFFIX"
+$DEVICES = Join-Path $BUILD_DIRECTORY "netcom_fleet_devices$EXECUTABLE_SUFFIX"
+$LOBBY = Join-Path $BUILD_DIRECTORY "netcom_arena_lobby$EXECUTABLE_SUFFIX"
+$ROOM = Join-Path $BUILD_DIRECTORY "netcom_arena_room$EXECUTABLE_SUFFIX"
+$BOTS = Join-Path $BUILD_DIRECTORY "netcom_arena_bots$EXECUTABLE_SUFFIX"
+$WILDCARD = 'tcp://127.0.0.1:*'
 $ACCOUNT = 'hostile-main'
-foreach ($program in @($SERVER, $CLIENT, $CLEARING, $CLI)) {
+foreach ($program in @($SERVER, $CLIENT, $CLEARING, $CLI, $BROKER, $WORKER, $JOB_CLIENT, $PROXY, $DEVICES, $LOBBY, $ROOM, $BOTS)) {
     if (-not (Test-Path $program)) {
         [Console]::Error.WriteLine("$program is not built")
         exit 1
@@ -122,6 +135,18 @@ function wait_for_endpoint([string] $name, [string] $pattern) {
         Start-Sleep -Milliseconds 100
     }
     return $null
+}
+
+# wait until a program printed its control endpoint, then expose the endpoint of its Started line with the given class
+# and number, $null when there is none
+function get_started([string] $name, [string] $class, [int] $number) {
+    $null = wait_for_endpoint $name '^Started ControlServer on '
+    $pattern = "^Started $class on tcp://127\.0\.0\.1:[0-9]+$"
+    $null = wait_for_endpoint $name $pattern
+    $file = Join-Path $WORK_DIRECTORY "$name.out"
+    $lines = @(Get-Content $file -ErrorAction SilentlyContinue | Where-Object { $_ -match $pattern })
+    if ($lines.Count -lt $number) { return $null }
+    return ($lines[$number - 1] -replace '^Started [A-Za-z]+ on ', '')
 }
 
 # run a program to its end, keep its output in the variable out and expose its exit code
@@ -252,6 +277,7 @@ try {
         'greeting-short' = (get_bytes 'ff00000000000000017f03')
         'greeting-version' = (get_bytes 'ff00000000000000017f0909')
         'frame-huge' = (get_bytes ('ff00000000000000017f0301' + '4e554c4c' + ('00' * 16) + '00' + ('00' * 31) + '02ffffffffffffff7f'))
+        'zmtp1' = (get_bytes ('01000800' + '67617262616765'))
     }
 
     # every port gets every attack, then the program must still serve
@@ -319,9 +345,142 @@ try {
     $null = run_client @('send-bytes', '0', '267', $bigBody)
     report 'a large array with nil elements' (($out -match '(?m)^answer type: 0002') -and (check_served))
 
-    # the two shards and the clearing service still run after all attacks
+    # send every attack into every port of a table name = endpoint and run a check after each port
+    function attack_ports([scriptblock] $check, $ports) {
+        foreach ($portName in $ports.Keys) {
+            foreach ($attackName in $attacks.Keys) {
+                send_bytes (get_port $ports[$portName]) ([byte[]] $attacks[$attackName])
+            }
+            report "hostile bytes into the $portName" (& $check)
+        }
+    }
+
+    # the job broker with one echo worker (L082), a valid client gets the result of one job
+    $null = start_program $BROKER @('--name', 'hostile', '--clients', $WILDCARD, '--workers', $WILDCARD,
+                                    '--statistics', $WILDCARD, '--control', $WILDCARD) 'broker'
+    $brokerClients = get_started 'broker' 'Broker' 1
+    $brokerWorkers = get_started 'broker' 'BrokerWorkers' 1
+    $brokerStatistics = get_started 'broker' 'BrokerStatistics' 1
+    $brokerControl = get_started 'broker' 'ControlServer' 1
+    if ((-not $brokerClients) -or (-not $brokerWorkers) -or (-not $brokerStatistics) -or (-not $brokerControl)) {
+        [Console]::Error.WriteLine('the job broker did not start')
+        exit 1
+    }
+    $null = start_program $WORKER @('--service', 'echo', '--name', 'hostile-worker', '--brokers', $brokerWorkers,
+                                    '--control', $WILDCARD) 'worker'
+    $workerControl = get_started 'worker' 'ControlServer' 1
+    if (-not $workerControl) {
+        [Console]::Error.WriteLine('the job worker did not start')
+        exit 1
+    }
+    $jobFile = Join-Path $WORK_DIRECTORY 'job.txt'
+    Set-Content -Path $jobFile -Value 'a job of the hostile peer test'
+
+    # check that the broker runs the next job of a valid client and that both control endpoints answer
+    $checkJobq = {
+        $exitCode = run_program $JOB_CLIENT @('--name', 'hostile-client', '--brokers', $brokerClients, '--timeout', '20000',
+                                              'submit', 'echo', $jobFile)
+        return ($exitCode -eq 0 -and $script:out -match '(?m)^result of job ' -and (check_control $brokerControl) -and
+                (check_control $workerControl))
+    }
+    report 'valid client of the job broker' (& $checkJobq)
+    attack_ports $checkJobq ([ordered]@{
+        'client port of the job broker' = $brokerClients
+        'worker port of the job broker' = $brokerWorkers
+        'statistics feed of the job broker' = $brokerStatistics
+        'control port of the job broker' = $brokerControl
+        'control port of the job worker' = $workerControl
+    })
+    Start-Sleep -Seconds 1
+    report 'the job broker counts the frames of a ZMTP 1.0 peer as malformed' ((get_statistic $brokerControl 'malformed') -ge 1)
+
+    # the fleetscope proxy with its live, alerter and durable sockets and the legacy gateway (L091), a valid device
+    # publishes through it to a valid subscriber
+    $null = start_program $PROXY @('--mode', 'metrics', '--ingest', $WILDCARD, '--public', $WILDCARD, '--alerter', $WILDCARD,
+                                   '--durable-input', $WILDCARD, '--durable-output', $WILDCARD, '--legacy', $WILDCARD,
+                                   '--interval', '3600', '--control', $WILDCARD) 'proxy'
+    $proxyPorts = [ordered]@{
+        'ingest port of the fleetscope proxy' = (get_started 'proxy' 'IngestProxy' 1)
+        'public port of the fleetscope proxy' = (get_started 'proxy' 'IngestProxy' 2)
+        'alerter port of the fleetscope proxy' = (get_started 'proxy' 'IngestProxy' 3)
+        'durable input of the fleetscope proxy' = (get_started 'proxy' 'DurableIngest' 1)
+        'durable output of the fleetscope proxy' = (get_started 'proxy' 'DurableIngest' 2)
+        'legacy gateway of the fleetscope proxy' = (get_started 'proxy' 'LegacyGateway' 1)
+        'control port of the fleetscope proxy' = (get_started 'proxy' 'ControlServer' 1)
+    }
+    if (@($proxyPorts.Values | Where-Object { -not $_ }).Count -gt 0) {
+        [Console]::Error.WriteLine('the fleetscope proxy did not start')
+        exit 1
+    }
+    $proxyIngest = $proxyPorts['ingest port of the fleetscope proxy']
+    $proxyPublic = $proxyPorts['public port of the fleetscope proxy']
+    $proxyControl = $proxyPorts['control port of the fleetscope proxy']
+
+    # check that a subscriber of the public side receives the samples of two devices and that the control endpoint answers
+    $checkFleet = {
+        $script:programNumber += 1
+        $listenName = "listen-$($script:programNumber)"
+        $listener = start_program $CLI @('listen', 'sub', $proxyPublic, '--limit', '1', '--seconds', '20') $listenName
+        $null = wait_for_endpoint $listenName '^Started Subscriber on '
+        $null = run_program $DEVICES @('--devices', '2', '--sensors', '1', '--sites', '1', '--rate', '10', '--live', $proxyIngest,
+                                       '--bind', '""', '--durable', '""', '--presence', '""', '--command', '""', '--rollout', '""',
+                                       '--announce', '""', '--duration', '2', '--control', '""')
+        $null = wait_for_program $listener
+        $listened = (Get-Content (Join-Path $WORK_DIRECTORY "$listenName.out") -Raw -ErrorAction SilentlyContinue)
+        if ($null -eq $listened) { $listened = '' }
+        return (($listened -match '(?m)^received [1-9][0-9]*, ') -and (check_control $proxyControl))
+    }
+    report 'valid device and subscriber of the fleetscope proxy' (& $checkFleet)
+    attack_ports $checkFleet $proxyPorts
+    Start-Sleep -Seconds 1
+    report 'the fleetscope proxy counts the frames of a ZMTP 1.0 peer as malformed' (((get_statistic $proxyControl 'malformed') -ge 1) -and
+                                                                                     ((get_statistic $proxyControl 'durable_malformed') -ge 1))
+    report 'the legacy gateway counts the bytes that it skipped' (((get_statistic $proxyControl 'legacy_skipped_bytes') -gt 0) -and
+                                                                  ((get_statistic $proxyControl 'legacy_accepted') -ge 8))
+
+    # the arena lobby with its spectator proxy and one room node (L105), two valid bots get placed and play
+    $null = start_program $LOBBY @('--endpoint', $WILDCARD, '--spectator-endpoint', $WILDCARD, '--control', $WILDCARD) 'lobby'
+    $lobbyEndpoint = get_started 'lobby' 'Lobby' 1
+    $lobbySpectators = get_started 'lobby' 'SpectatorProxy' 1
+    $lobbyControl = get_started 'lobby' 'ControlServer' 1
+    if ((-not $lobbyEndpoint) -or (-not $lobbySpectators) -or (-not $lobbyControl)) {
+        [Console]::Error.WriteLine('the arena lobby did not start')
+        exit 1
+    }
+    $null = start_program $ROOM @('--lobby', $lobbyEndpoint, '--endpoint', $WILDCARD, '--snapshot-endpoint', $WILDCARD,
+                                  '--spectator-endpoint', $WILDCARD, '--control', $WILDCARD) 'room'
+    $roomPorts = [ordered]@{
+        'player port of the arena lobby' = $lobbyEndpoint
+        'spectator port of the arena lobby' = $lobbySpectators
+        'control port of the arena lobby' = $lobbyControl
+        'player port of the arena room node' = (get_started 'room' 'RoomServer' 1)
+        'snapshot feed of the arena room node' = (get_started 'room' 'RoomSimulation' 1)
+        'spectator port of the arena room node' = (get_started 'room' 'RoomSpectators' 1)
+        'control port of the arena room node' = (get_started 'room' 'ControlServer' 1)
+    }
+    if (@($roomPorts.Values | Where-Object { -not $_ }).Count -gt 0) {
+        [Console]::Error.WriteLine('the arena room node did not start')
+        exit 1
+    }
+    $roomControl = $roomPorts['control port of the arena room node']
+
+    # check that two bots get a room through the lobby and play, and that both control endpoints answer
+    $checkArena = {
+        $exitCode = run_program $BOTS @('--lobby', $lobbyEndpoint, '--count', '2', '--seconds', '2', '--control', '""')
+        return ($exitCode -eq 0 -and $script:out -match '(?m)^bots: 2 playing 2 gave-up 0 kicked 0 refused 0 ' -and
+                (check_control $lobbyControl) -and (check_control $roomControl))
+    }
+    $null = wait_for_statistic $lobbyControl 'nodes' 1
+    report 'valid bots of the arena' (& $checkArena)
+    attack_ports $checkArena $roomPorts
+    Start-Sleep -Seconds 1
+    report 'the arena lobby and room node count the frames of a ZMTP 1.0 peer as malformed' (((get_statistic $lobbyControl 'malformed') -ge 1) -and
+                                                                                             ((get_statistic $roomControl 'malformed') -ge 1))
+
+    # the servers of every study still run after all attacks: two shards, the clearing service, the broker, its worker,
+    # the proxy, the lobby and the room node
     $running = @($startedProcesses | Where-Object { -not $_.HasExited -and $_.Id -ne 0 })
-    report 'the programs run after all attacks' ($running.Count -ge 3)
+    report 'the programs run after all attacks' ($running.Count -ge 8)
 } finally {
     $startedProcesses | ForEach-Object { if (-not $_.HasExited) { Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue } }
     Remove-Item -Recurse -Force $WORK_DIRECTORY -ErrorAction SilentlyContinue
