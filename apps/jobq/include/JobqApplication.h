@@ -14,8 +14,10 @@
 #include "../../../message/include/Envelope.h"
 #include "../../../patterns/include/SubscriberHandler.h"
 #include "../../../transport/include/Context.h"
+#include "../../../transport/include/Reactor.h"
 #include "../../../transport/include/SocketOptions.h"
 #include "../../common/include/CommandLine.h"
+#include "../include/JobClient.h"
 #include "../include/JobClientHandler.h"
 #include "../include/JobqDefinitions.h"
 #include "../include/JobqMessages.h"
@@ -219,20 +221,74 @@ private:
     void addOutputLine(const std::string &line);
 
     /*
+     * Print the line "Started CLASS on ENDPOINT" that scripts parse and keep it for the caller.
+     */
+    void addStartedLine(std::string_view className, const std::string &endpoint);
+
+    /*
      * Print the statistics table of a statistics message.
      */
     void addStatisticsLines(const JobqMessages::StatisticsMessage &statisticsMessage);
 
+    /*
+     * Print the event of a traced job when it belongs to the trace that the monitor follows.
+     */
+    void addTraceLine(const JobqMessages::TraceMessage &traceMessage);
+
+    /*
+     * Print the dead letters of a listing as a table.
+     */
+    void addDeadLetterLines(const std::vector<uint8_t> &payload);
+
+    /*
+     * Print and check the result of a job, an inline result or the end of a streamed one.
+     */
+    void addResultLines(uint64_t jobId, const JobqMessages::ResultMessage &resultMessage);
+
+    /*
+     * Submit the numbered jobs of a batch and wait until every one of them ended.
+     */
+    [[nodiscard]] bool runBatch(JobClient::JobClient &jobClient,
+                                Reactor::Reactor &reactor,
+                                const std::string &service,
+                                uint64_t jobCount,
+                                const JobqMessages::JobHeader &jobHeader);
+
+    /*
+     * Print the machine-readable summary line of a client run that the scripts parse.
+     */
+    void addSummaryLine(const JobClient::JobClient &jobClient,
+                        uint64_t submittedCount,
+                        std::chrono::milliseconds elapsedTime);
+
+    /*
+     * Print the messages that a tap captured until the count, the time or a stop ends the monitor.
+     */
+    [[nodiscard]] int runTapMonitor(const std::string &endpoint,
+                                    uint64_t maximumCount,
+                                    std::chrono::milliseconds maximumTime);
+
 private:
-    Context::Context &context;               // reference to context
-    const Clock::Clock &clock;               // reference for clock
-    std::vector<std::string> outputLines;    // lines that the programs printed
-    std::map<uint64_t, uint64_t> jobNumbers; // number of every submitted job id in its batch
-    std::ofstream outputStream;              // output file of submit
-    uint64_t doneCount;                      // jobs that ended with a result
-    uint64_t failedCount;                    // jobs that ended without a result
-    uint64_t statisticsCount;                // statistics publications that the monitor received
-    uint64_t traceId;                        // trace id that the monitor follows, zero for none
+    Context::Context &context;                 // reference to context
+    const Clock::Clock &clock;                 // reference for clock
+    std::vector<std::string> outputLines;      // lines that the programs printed
+    std::map<uint64_t, uint64_t> jobNumbers;   // number of every unfinished job id of the batch
+    std::ofstream outputStream;                // output file of submit
+    uint64_t doneCount;                        // jobs that ended with a result
+    uint64_t failedCount;                      // jobs that ended without a result
+    uint64_t statisticsCount;                  // statistics publications that the monitor received
+    uint64_t traceId;                          // trace id that the monitor follows, zero for none
+    uint64_t wrongCount;                       // results that do not match their payload
+    uint64_t printedFailureCount;              // failed jobs that were printed one by one
+    uint64_t chunkedResultSize;                // bytes of the chunks of the current result
+    bool batchRunning;                         // the run submits a batch, its jobs print no lines
+    std::string outputPath;                    // path of the output file, empty for none
+    std::string batchService;                  // service of the batch, its results are checked
+    uint64_t commandJobId;                     // job id of a discover or dead letter request
+    std::string commandResultText;             // text of the result of that request
+    std::vector<uint8_t> commandResultPayload; // payload of the result of that request
+    std::map<uint64_t, std::chrono::milliseconds> submitTimes; // submit time of every open job
+    std::vector<uint64_t> latencies; // time from submit to result of every done job
 };
 
 } // namespace netcom::JobqApplication
