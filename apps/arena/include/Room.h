@@ -42,6 +42,7 @@ struct RoomPlayer
     uint32_t score = 0;             // hits of the player
     uint64_t refusedInputCount = 0; // inputs that the queue refused
     bool connected = true;          // session of the player is not lost
+    uint64_t kickScore = 0; // refused inputs that no honest client sends, the late ones not counted
 };
 
 class Room final
@@ -51,7 +52,8 @@ public:
      * One match of up to the capacity of players on a world of its own seed (added in L099, filtering L105).
      * A tick takes one input per player from its queue, steps the world, records the replay and builds the snapshots.
      * The room topic gets the public state and the roster, each player its filtered view with its acknowledged input.
-     * The spectator topic gets the full state SPECTATOR_DELAY_TICKS old, and only while somebody watches.
+     * The spectator topic gets a keyframe of the state SPECTATOR_DELAY_TICKS old, and only while somebody watches.
+     * A spectator keyframe goes out when the watching starts, on request and every SPECTATOR_INTERVAL_TICKS.
      * The room is single-threaded and knows no socket, the simulation worker sends its packets.
      */
     explicit Room(uint32_t roomId, uint64_t seed, size_t capacity);
@@ -93,12 +95,14 @@ public:
 
     /*
      * Queue an input of a player and get the verdict, UNKNOWN for an unknown player.
+     * A refusal adds one to the kick score of the player, a TOO_LATE refusal excepted.
+     * An input behind the lag window comes from a slow network or an overloaded room and gives its sender nothing.
      */
     [[nodiscard]] ArenaDefinitions::InputVerdictType addInput(
         uint16_t entityId, const ArenaMessages::InputMessage &inputMessage);
 
     /*
-     * Make the next snapshot of a channel a keyframe, the answer to a NACK of a player.
+     * Make the next snapshot of a channel a keyframe, the answer to a NACK or to a new spectator.
      */
     void requestKeyframe(uint16_t entityId, ArenaDefinitions::ChannelType channelType);
 
@@ -174,6 +178,22 @@ public:
     [[nodiscard]] std::string getReplayPath() const;
 
 private:
+    /*
+     * Append the packets of the room topic, the public snapshot and the roster.
+     */
+    void addRoomPackets(uint64_t tick, std::vector<RoomPacket> &roomPackets);
+
+    /*
+     * Append the packet of the view of every connected player.
+     */
+    void addPlayerPackets(uint64_t tick, std::vector<RoomPacket> &roomPackets);
+
+    /*
+     * Append the spectator keyframe of the delayed state when one is due, only while the room is watched.
+     */
+    void addSpectatorPackets(uint64_t tick, std::vector<RoomPacket> &roomPackets);
+
+private:
     const uint32_t roomId;                                     // id of the room
     const size_t capacity;                                     // players at most
     World::World world;                                        // world of the match
@@ -188,9 +208,11 @@ private:
     std::deque<std::vector<ArenaMessages::EntityState>>
         delayedStates; // full states of the spectator delay
     std::unique_ptr<ReplayRecorder::ReplayRecorder>
-        replayRecorder; // replay of the match, empty for none
-    bool watched;       // spectator topic is on
-    bool rosterChanged; // roster goes out with the next tick
+        replayRecorder;              // replay of the match, empty for none
+    bool watched;                    // spectator topic is on
+    bool spectatorKeyframeRequested; // next tick sends a spectator keyframe
+    bool rosterChanged;              // roster goes out with the next tick
+    bool closed;                     // match ended and its replay is closed
 };
 
 } // namespace netcom::Room
