@@ -24,7 +24,7 @@ To build only this example, run `cmake --build build --target netcom_example_08_
 
 ## Step 1: Read the setup
 
-Open `examples/08_dealer_router.cpp`. `parseCommandLine()` accepts no argument or `clients N`, with N from 1 to 16, and 3 clients are the default. Every other command line prints a warning and the usage text and ends with the exit code 64. Find `checkRequestsInFlight()`. It binds a ROUTER socket on inproc and connects one DEALER socket for each client. Each DEALER sets its routing id to `client-0`, `client-1` and so on *before* it connects. Without a chosen id the ROUTER generates one for every connection, and a client that reconnects would be a different peer.
+Open `examples/08_dealer_router.cpp`. `parseArguments()` accepts no argument or `clients N`, with N from 1 to 16, and 3 clients are the default. Every other command line prints its reason and the usage text and ends with the exit code 64. Find `checkRequestsInFlight()`. It binds a ROUTER socket on inproc and connects one DEALER socket for each client. Each DEALER sets its routing id to `client-0`, `client-1` and so on *before* it connects. Without a chosen id the ROUTER generates one for every connection, and a client that reconnects would be a different peer.
 
 ## Step 2: Read the requests in flight
 
@@ -92,7 +92,7 @@ An unknown option or argument, such as `build/netcom_example_08_dealer_router --
 2. Use generated ids. Remove the line that sets `zmq::sockopt::routing_id` of a dealer. The router now sees a generated id of 5 bytes in front of the requests, the reply is still sent to it and everything works, because the example copies the id of the request. A client that wants the same identity after a reconnect must choose its id.
 3. Drop without a word. In `checkUnroutableStatus()` set `socketOptions.routerMandatory` to `false`. The send to `nobody` now reports `SENT`, the message is gone and nobody is told, the line `Socket reports UNROUTABLE` says `no` and the exit code is `1`. That is why netcom sets the option on every router.
 4. Make the order the same. Change the answer loop to count up instead of down. Each client now receives its answers in the order of its requests, so the check that expects the reverse order says `no` and the exit code is `1`.
-5. Try `clients 0` and `clients 17`. Both warn `The client count must be a number from 1 to 16`, print the usage text and end with the exit code `64`.
+5. Try `clients 0` and `clients 17`. Both print the reason `the client count must be a number from 1 to 16` and the usage text and end with the exit code `64`.
 
 ## Where this is used
 
