@@ -45,7 +45,7 @@ A send that returns `WOULD_BLOCK` means that the peer is not connected yet. `mai
 
 ## Step 3: Read the main thread
 
-Find `main`. It parses `--seconds` with `Utils::parseUint32()`, installs the stop handlers and creates the context and the clock. Find `// two workers that talk only over inproc`. Both workers get the same two endpoint names, and `start()` returns when the thread has opened its sockets. The main thread then waits for the run time in a loop that also reads `Utils::getRunning()`, so Ctrl-C ends the wait early.
+Find `main`. It reads `--seconds` through the `CommandLine` of `apps/common`, which refuses a value that is no number from 0 to 86400, installs the stop handlers and creates the context and the clock. Find `// two workers that talk only over inproc`. Both workers get the same two endpoint names, and `start()` returns when the thread has opened its sockets. The main thread then waits for the run time in a loop that also reads `Utils::getRunning()`, so Ctrl-C ends the wait early.
 
 Find `// stop the ticks`. `stopTicking()` asks the ticker to stop. The request is a flag, and the ticker may be inside `maintain()` at that very moment, about to send one more tick. So the ticker confirms the stop in its own thread, at its next `maintain()`, and `getTickingStopped()` tells main that no tick follows. Main waits up to two seconds until the ticker has confirmed and the number of acknowledgements equals the number of ticks, because the last tick may still be on its way. Only then `stop()` is called on both workers: it sends `STOP` through the thread pipe, and the worker thread leaves its loop, closes its sockets and ends. `stop()` joins the thread.
 
@@ -77,7 +77,7 @@ Run `echo $?`. It prints `0`. Without `--seconds` the program runs for three sec
 - The ticker sends four or five ticks per second, not five: a tick is due after 200 ms, but `maintain()` is called once per poll, every 100 ms when nothing arrives, so a tick waits for the next call after its due time.
 - `after 0 ms` is the round trip on inproc, measured on the millisecond clock of the library. It is below the resolution. Example 36 measures round trips in microseconds.
 - The last line has three equal numbers. The program ends with the exit code `1` when they differ, or when no tick was sent in a run that ended by time. After Ctrl-C one tick may be missing from the acknowledgements, and the program accepts that one.
-- A wrong value, such as `--seconds many`, prints the usage text and ends with the exit code `64`.
+- A wrong value, such as `--seconds many`, prints its reason, `option --seconds needs a number, got many`, and the usage text and ends with the exit code `64`.
 
 ## Step 6: Ask for the usage
 
@@ -85,8 +85,8 @@ Run `build/netcom_example_18_reactor --help`. It prints the usage on the standar
 
 ```
 usage: netcom_example_18_reactor [options]
-  --help             print this usage text and exit
-  --seconds SECONDS  run time, 0 seconds until Ctrl-C
+  --help       print this usage text and exit
+  --seconds N  run time in seconds, 0 runs until Ctrl-C (0 to 86400, default 3)
   It runs two workers on a reactor.
 ```
 
