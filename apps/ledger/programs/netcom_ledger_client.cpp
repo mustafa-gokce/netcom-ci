@@ -494,10 +494,33 @@ bool checkCommand(const std::vector<std::string> &words,
     // every command has its number of words, the command itself included
     const std::string &command = words.front();
     const size_t wordCount = words.size();
-    int64_t amount = 0;
-    if (command == "login" && wordCount == 2) {
+    if (((command == "login" || command == "balance") && wordCount == 2)
+        || (command == "shell" && wordCount == 1)) {
         return true;
     }
+    if (command == "statement" && (wordCount == 2 || wordCount == 3)) {
+        uint64_t afterEntryId = 0;
+        if (wordCount == 3 && !netcom::Utils::parseUint64(words.at(2), afterEntryId)) {
+            reason = "the entry id " + words.at(2) + " is not a number";
+            return false;
+        }
+        return true;
+    }
+    if (command == "send-bytes" && wordCount == 4) {
+        uint64_t shardIndex = 0;
+        uint16_t messageType = 0;
+        std::vector<uint8_t> body;
+        if (!netcom::Utils::parseUint64(words.at(1), shardIndex)
+            || !netcom::Utils::parseUint16(words.at(2), messageType)
+            || !parseHexBytes(words.at(3), body)) {
+            reason = "send-bytes takes a shard number, a message type and hexadecimal digits";
+            return false;
+        }
+        return true;
+    }
+
+    // the commands with an amount need a whole number of minor units
+    int64_t amount = 0;
     if (command == "open" && (wordCount == 2 || wordCount == 3)) {
         if (wordCount == 3 && !parseAmount(words.at(2), amount)) {
             reason = "the amount " + words.at(2) + " is not a whole number of minor units";
@@ -513,28 +536,6 @@ bool checkCommand(const std::vector<std::string> &words,
             reason = "the amount " + words.at(3) + " is not a whole number of minor units";
             return false;
         }
-    } else if (command == "balance" && wordCount == 2) {
-        return true;
-    } else if (command == "statement" && (wordCount == 2 || wordCount == 3)) {
-        uint64_t afterEntryId = 0;
-        if (wordCount == 3 && !netcom::Utils::parseUint64(words.at(2), afterEntryId)) {
-            reason = "the entry id " + words.at(2) + " is not a number";
-            return false;
-        }
-        return true;
-    } else if (command == "send-bytes" && wordCount == 4) {
-        uint64_t shardIndex = 0;
-        uint16_t messageType = 0;
-        std::vector<uint8_t> body;
-        if (!netcom::Utils::parseUint64(words.at(1), shardIndex)
-            || !netcom::Utils::parseUint16(words.at(2), messageType)
-            || !parseHexBytes(words.at(3), body)) {
-            reason = "send-bytes takes a shard number, a message type and hexadecimal digits";
-            return false;
-        }
-        return true;
-    } else if (command == "shell" && wordCount == 1) {
-        return true;
     } else {
         reason = "unknown command or wrong number of arguments: " + command;
         return false;
