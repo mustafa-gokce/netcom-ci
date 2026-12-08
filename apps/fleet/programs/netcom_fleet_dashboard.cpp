@@ -6,6 +6,7 @@
 #include "../../../transport/include/Context.h"
 #include "../../common/include/CommandLine.h"
 #include "../../common/include/CommonSettings.h"
+#include "../include/DashboardApplication.h"
 #include "../include/FleetSettings.h"
 
 /*
@@ -67,11 +68,27 @@ void addOptions(netcom::CommandLine::CommandLine &commandLine)
     commandLine.addNote("keys: q quits, up and down scroll the rows");
 }
 
-int run([[maybe_unused]] const netcom::CommandLine::CommandLine &commandLine)
+int run(const netcom::CommandLine::CommandLine &commandLine)
 {
     using namespace netcom;
 
-    // NETCOM_STUB
-    Utils::printErrorLine("netcom_fleet_dashboard: not built yet (NETCOM_STUB)");
-    return CommonSettings::FAILED_EXIT_CODE;
+    // the endpoints, the prefix and the choice between drawing and plain lines
+    DashboardApplication::DashboardConfiguration dashboardConfiguration;
+    dashboardConfiguration.valueEndpoint = commandLine.getText("--values");
+    dashboardConfiguration.snapshotEndpoint = commandLine.getText("--snapshot");
+    dashboardConfiguration.updateEndpoint = commandLine.getText("--updates");
+    dashboardConfiguration.prefix = commandLine.getArguments().empty()
+                                        ? std::string()
+                                        : commandLine.getArguments().at(0);
+    dashboardConfiguration.seed = static_cast<uint32_t>(commandLine.getNumber("--seed"));
+    dashboardConfiguration.drawing = !commandLine.getFlag("--plain");
+
+    // a Ctrl-C and a SIGTERM end the run, the terminal gets its modes back on the way out
+    Utils::installStopHandlers();
+    HostClock::HostClock hostClock;
+    Context::Context context;
+    DashboardApplication::DashboardApplication dashboardApplication(context,
+                                                                    hostClock,
+                                                                    dashboardConfiguration);
+    return dashboardApplication.run();
 }
