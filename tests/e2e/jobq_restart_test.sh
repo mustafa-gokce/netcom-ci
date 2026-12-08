@@ -119,7 +119,7 @@ readonly WORK_DIRECTORY
 readonly JOURNAL="${WORK_DIRECTORY}/jobq.journal"
 
 # kill every program that the script started and remove the work directory on exit
-# shellcheck disable=SC2329 # the EXIT trap calls it, shellcheck 0.11 misses that when the script ends with exit
+# shellcheck disable=SC2317,SC2329 # the EXIT trap calls it, shellcheck 0.9 and 0.11 do not see that
 clean_up() {
     local job
     for job in $(jobs -p); do
