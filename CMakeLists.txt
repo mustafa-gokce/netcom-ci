@@ -266,6 +266,14 @@ target_compile_features(${PROJECT_NAME}_settings INTERFACE cxx_std_17)
 # link the Windows executables without the DLLs of the MinGW runtime
 target_link_options(${PROJECT_NAME}_settings INTERFACE $<$<PLATFORM_ID:Windows>:-static>)
 
+# link the wrapper targets of the dependencies and the thread library with every target of the settings
+target_link_libraries(${PROJECT_NAME}_settings INTERFACE
+    ${PROJECT_NAME}_zeromq
+    ${PROJECT_NAME}_messagepack
+    ${PROJECT_NAME}_sodium
+    Threads::Threads
+)
+
 # version numbers of the application library only
 add_library(${PROJECT_NAME}_version INTERFACE)
 target_compile_definitions(${PROJECT_NAME}_version INTERFACE
@@ -310,7 +318,6 @@ add_library(${PROJECT_NAME}_message_lib
 target_link_libraries(${PROJECT_NAME}_message_lib PRIVATE
     ${PROJECT_NAME}_settings
     ${PROJECT_NAME}_core_lib
-    ${PROJECT_NAME}_messagepack
 )
 
 # create transport library
@@ -334,9 +341,6 @@ target_link_libraries(${PROJECT_NAME}_transport_lib PRIVATE
     ${PROJECT_NAME}_settings
     ${PROJECT_NAME}_core_lib
     ${PROJECT_NAME}_message_lib
-    ${PROJECT_NAME}_zeromq
-    ${PROJECT_NAME}_messagepack
-    Threads::Threads
 )
 
 # create security library
@@ -355,8 +359,6 @@ target_link_libraries(${PROJECT_NAME}_security_lib PRIVATE
     ${PROJECT_NAME}_settings
     ${PROJECT_NAME}_core_lib
     ${PROJECT_NAME}_transport_lib
-    ${PROJECT_NAME}_zeromq
-    ${PROJECT_NAME}_sodium
 )
 
 # create patterns library
@@ -388,8 +390,6 @@ target_link_libraries(${PROJECT_NAME}_patterns_lib PRIVATE
     ${PROJECT_NAME}_message_lib
     ${PROJECT_NAME}_transport_lib
     ${PROJECT_NAME}_security_lib
-    ${PROJECT_NAME}_zeromq
-    ${PROJECT_NAME}_messagepack
 )
 
 # namespaced aliases of the libraries for the consumers
@@ -429,10 +429,6 @@ if (NETCOM_BUILD_BINARIES OR NETCOM_BUILD_TESTS)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 endif()
 
@@ -467,11 +463,7 @@ if (NETCOM_BUILD_BINARIES OR NETCOM_BUILD_TESTS)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
         ${PROJECT_NAME}_sqlite_lib
-        Threads::Threads
     )
 endif()
 
@@ -501,10 +493,6 @@ if (NETCOM_BUILD_BINARIES OR NETCOM_BUILD_TESTS)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 endif()
 
@@ -544,10 +532,6 @@ if (NETCOM_BUILD_BINARIES OR NETCOM_BUILD_TESTS)
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
         ${PROJECT_NAME}_common_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 endif()
 
@@ -581,10 +565,6 @@ if (NETCOM_BUILD_BINARIES OR NETCOM_BUILD_TESTS)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 endif()
 
@@ -602,10 +582,6 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 
     # create hello cppzmq example executable
@@ -620,10 +596,6 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 
     # create context lifecycle example executable
@@ -638,10 +610,6 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 
     # create messages and buffers example executable
@@ -656,10 +624,6 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 
     # create transports example executable
@@ -674,10 +638,6 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 
     # create multipart envelopes example executable
@@ -692,10 +652,6 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 
     # create REQ and REP example executable
@@ -710,10 +666,6 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 
     # create DEALER and ROUTER example executable
@@ -728,10 +680,6 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 
     # create publish and subscribe example executable
@@ -746,10 +694,6 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 
     # create XPUB synchronized start example executable
@@ -764,10 +708,6 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 
     # create pipeline example executable
@@ -782,10 +722,6 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 
     # create PAIR threads example executable
@@ -800,10 +736,6 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 
     # create threaded server example executable
@@ -818,10 +750,6 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 
     # create STREAM HTTP example executable
@@ -836,10 +764,6 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 
     # create backpressure example executable
@@ -854,10 +778,6 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 
     # create heartbeats example executable
@@ -872,10 +792,6 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 
     # create poll and timers example executable
@@ -890,10 +806,6 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 
     # create reactor example executable
@@ -908,10 +820,6 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 
     # create monitor example executable
@@ -926,10 +834,6 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 
     # create MessagePack scalars example executable
@@ -944,10 +848,6 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 
     # create MessagePack containers example executable
@@ -962,10 +862,6 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 
     # create MessagePack pack example executable
@@ -980,10 +876,6 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 
     # create MessagePack unpack example executable
@@ -998,10 +890,6 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 
     # create MessagePack stream and visitor example executable
@@ -1016,10 +904,6 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 
     # create MessagePack define example executable
@@ -1034,10 +918,6 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 
     # create MessagePack standard adaptors example executable
@@ -1052,10 +932,6 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 
     # create MessagePack custom adaptor example executable
@@ -1070,10 +946,6 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 
     # create MessagePack dynamic example executable
@@ -1088,10 +960,6 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 
     # create message journal example executable
@@ -1106,10 +974,6 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 
     # create request client example executable
@@ -1124,10 +988,6 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 
     # create router server example executable
@@ -1142,10 +1002,6 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 
     # create publish-subscribe proxy example executable
@@ -1160,10 +1016,6 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 
     # create heartbeat and control example executable
@@ -1178,10 +1030,6 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 
     # create CURVE example executable
@@ -1196,10 +1044,6 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 
     # create ZAP example executable
@@ -1214,10 +1058,6 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 
     # create benchmarks example executable
@@ -1232,10 +1072,6 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 
     # create job pipeline example executable
@@ -1250,10 +1086,6 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 
     # create zero-copy decode example executable
@@ -1268,10 +1100,6 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 endif()
 
@@ -1290,10 +1118,6 @@ if (NETCOM_BUILD_BINARIES AND LET_USE_DRAFT_API)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 endif()
 
@@ -1312,10 +1136,6 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 
     # create server executable of a ledger shard
@@ -1332,11 +1152,7 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
         ${PROJECT_NAME}_sqlite_lib
-        Threads::Threads
     )
 
     # create client executable of the ledger
@@ -1353,11 +1169,7 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
         ${PROJECT_NAME}_sqlite_lib
-        Threads::Threads
     )
 
     # create audit follower executable of the ledger
@@ -1374,11 +1186,7 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
         ${PROJECT_NAME}_sqlite_lib
-        Threads::Threads
     )
 
     # create admin executable of the ledger
@@ -1395,11 +1203,7 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
         ${PROJECT_NAME}_sqlite_lib
-        Threads::Threads
     )
 
     # create clearing service executable of the ledger
@@ -1416,11 +1220,7 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
         ${PROJECT_NAME}_sqlite_lib
-        Threads::Threads
     )
 
     # create load driver executable of the ledger
@@ -1437,11 +1237,7 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
         ${PROJECT_NAME}_sqlite_lib
-        Threads::Threads
     )
 
     # create job broker executable
@@ -1458,10 +1254,6 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 
     # create job worker executable
@@ -1478,10 +1270,6 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 
     # create job client executable
@@ -1498,10 +1286,6 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 
     # create job monitor executable
@@ -1518,10 +1302,6 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 
     # create fleet devices simulator executable of the telemetry case study
@@ -1538,10 +1318,6 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 
     # create fleet ingest proxy executable of the telemetry case study
@@ -1558,10 +1334,6 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 
     # create fleet cache, registry and mirror executable of the telemetry case study
@@ -1578,10 +1350,6 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 
     # create fleet recorder and replayer executable of the telemetry case study
@@ -1598,10 +1366,6 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 
     # create fleet dashboard executable of the telemetry case study
@@ -1618,10 +1382,6 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 
     # create fleet alerter executable of the telemetry case study
@@ -1638,10 +1398,6 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 
     # create fleet administration tool executable of the telemetry case study
@@ -1658,10 +1414,6 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 
     # create fleet load driver executable of the telemetry case study
@@ -1678,10 +1430,6 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 
     # create arena room node program executable
@@ -1698,10 +1446,6 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 
     # create arena lobby program executable
@@ -1718,10 +1462,6 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 
     # create arena terminal player program executable
@@ -1738,10 +1478,6 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 
     # create arena bots program executable
@@ -1758,10 +1494,6 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 
     # create arena replay program executable
@@ -1778,10 +1510,6 @@ if (NETCOM_BUILD_BINARIES)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
-        Threads::Threads
     )
 endif()
 
@@ -1796,7 +1524,6 @@ if (NETCOM_IS_MAIN_PROJECT AND CMAKE_CXX_FLAGS MATCHES "fuzzer-no-link")
         ${PROJECT_NAME}_settings
         ${PROJECT_NAME}_core_lib
         ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_messagepack
     )
 
     # create envelope fuzz executable
@@ -1808,7 +1535,6 @@ if (NETCOM_IS_MAIN_PROJECT AND CMAKE_CXX_FLAGS MATCHES "fuzzer-no-link")
         ${PROJECT_NAME}_settings
         ${PROJECT_NAME}_core_lib
         ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_messagepack
     )
 
     # create message inspector fuzz executable
@@ -1820,7 +1546,6 @@ if (NETCOM_IS_MAIN_PROJECT AND CMAKE_CXX_FLAGS MATCHES "fuzzer-no-link")
         ${PROJECT_NAME}_settings
         ${PROJECT_NAME}_core_lib
         ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_messagepack
     )
 
     # create message stream reader fuzz executable
@@ -1832,7 +1557,6 @@ if (NETCOM_IS_MAIN_PROJECT AND CMAKE_CXX_FLAGS MATCHES "fuzzer-no-link")
         ${PROJECT_NAME}_settings
         ${PROJECT_NAME}_core_lib
         ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_messagepack
     )
 
     # create ledger messages fuzz executable from the protocol sources of the ledger, without SQLite
@@ -1849,7 +1573,6 @@ if (NETCOM_IS_MAIN_PROJECT AND CMAKE_CXX_FLAGS MATCHES "fuzzer-no-link")
         ${PROJECT_NAME}_settings
         ${PROJECT_NAME}_core_lib
         ${PROJECT_NAME}_message_lib
-        ${PROJECT_NAME}_messagepack
     )
 endif()
 
@@ -2033,11 +1756,7 @@ if (NETCOM_BUILD_TESTS)
         ${PROJECT_NAME}_transport_lib
         ${PROJECT_NAME}_security_lib
         ${PROJECT_NAME}_patterns_lib
-        ${PROJECT_NAME}_zeromq
-        ${PROJECT_NAME}_messagepack
-        ${PROJECT_NAME}_sodium
         ${PROJECT_NAME}_sqlite_lib
-        Threads::Threads
         Catch2::Catch2
     )
 
