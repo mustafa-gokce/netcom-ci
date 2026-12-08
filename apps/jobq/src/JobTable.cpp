@@ -10,12 +10,15 @@ bool isTransitionAllowed([[maybe_unused]] const JobqDefinitions::JobStateType cu
 }
 
 JobTable::JobTable(const size_t maximumRetainedJobCount,
-                   const std::chrono::milliseconds retentionPeriod)
+                   const std::chrono::milliseconds retentionPeriod,
+                   const uint64_t firstDispatchId)
     : maximumRetainedJobCount(maximumRetainedJobCount)
     , retentionPeriod(retentionPeriod)
     , jobs()
     , finishedJobs()
     , stateCounts()
+    , dispatchKeys()
+    , nextDispatchId(firstDispatchId)
 {
     // NETCOM_STUB
 }
@@ -79,6 +82,13 @@ JobqDefinitions::JobStateType JobTable::getJobStateType([[maybe_unused]] const J
 {
     // NETCOM_STUB
     return JobqDefinitions::JobStateType::UNKNOWN;
+}
+
+bool JobTable::getJobKeyWithDispatchId([[maybe_unused]] const uint64_t dispatchId,
+                                       [[maybe_unused]] JobKey &jobKey) const
+{
+    // NETCOM_STUB
+    return false;
 }
 
 std::vector<JobKey> JobTable::getWorkerJobs([[maybe_unused]] const std::string &workerName) const

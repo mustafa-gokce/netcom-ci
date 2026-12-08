@@ -30,6 +30,7 @@ struct Job
 {
     std::string clientName;            // identity of the client that submitted the job
     uint64_t jobId = 0;                // job id of the client
+    uint64_t dispatchId = 0;           // id of the job at the workers
     JobqMessages::JobHeader jobHeader; // header of the job as the client sent it
     std::vector<uint8_t> payload;      // opaque payload of the job
     JobqDefinitions::JobStateType jobStateType
@@ -63,8 +64,12 @@ public:
     /*
      * Jobs of a broker by client identity and job id, with the job state machine as the only way to change a state.
      * A finished job stays for the retention period to answer a duplicate submission, at most the retained count of them.
+     * Every job gets a dispatch id that names it to the workers, because two clients may choose the same job id.
+     * The dispatch ids count up from the first one, which the broker takes from its start time so that a restart never reuses one.
      */
-    explicit JobTable(size_t maximumRetainedJobCount, std::chrono::milliseconds retentionPeriod);
+    explicit JobTable(size_t maximumRetainedJobCount,
+                      std::chrono::milliseconds retentionPeriod,
+                      uint64_t firstDispatchId);
     ~JobTable() = default;
 
     // delete copy constructor and copy assignment operator
@@ -77,7 +82,7 @@ public:
 
 public:
     /*
-     * Add an accepted job in the state that it carries, QUEUED for a new one.
+     * Add an accepted job in the state that it carries, QUEUED for a new one, and give it the next dispatch id.
      * Get false when the client already has a job with the job id.
      */
     [[nodiscard]] bool addJob(const Job &job);
@@ -132,6 +137,11 @@ public:
     [[nodiscard]] JobqDefinitions::JobStateType getJobStateType(const JobKey &jobKey) const;
 
     /*
+     * Get the key of a job from the dispatch id that a worker sent, false when the table does not know it.
+     */
+    [[nodiscard]] bool getJobKeyWithDispatchId(uint64_t dispatchId, JobKey &jobKey) const;
+
+    /*
      * Get the keys of the jobs that run on a worker, in the order of their dispatch.
      */
     [[nodiscard]] std::vector<JobKey> getWorkerJobs(const std::string &workerName) const;
@@ -173,6 +183,8 @@ private:
     std::map<std::string, std::map<uint64_t, Job>> jobs; // jobs by client identity and job id
     std::deque<JobKey> finishedJobs;                     // finished jobs in the order of their end
     std::map<JobqDefinitions::JobStateType, size_t> stateCounts; // number of jobs in every state
+    std::map<uint64_t, JobKey> dispatchKeys;                     // job keys by dispatch id
+    uint64_t nextDispatchId; // dispatch id of the next added job
 };
 
 } // namespace netcom::JobTable
