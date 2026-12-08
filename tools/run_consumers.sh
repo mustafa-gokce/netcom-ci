@@ -29,12 +29,15 @@ readonly TIMEOUT_SECONDS="${TIMEOUT_SECONDS:-60}"
 readonly STANDARD_PROBE_PROJECT="consume_without_cxx_standard"
 readonly INSTALLED_PROBE_PROJECT="consume_installed_probe"
 
+readonly JOBS="${JOBS:-${CMAKE_BUILD_PARALLEL_LEVEL:-$(nproc)}}"
+
 # print the usage text
 print_usage() {
     echo "usage: tools/run_consumers.sh [--build-dir DIR]"
     echo "  --build-dir DIR  build directory of the projects and of the installed package (default ${BUILD_DIRECTORY})"
     echo "  BUILD_TYPE sets the build type (default ${BUILD_TYPE}), TIMEOUT_SECONDS stops a program after that"
     echo "  time (default ${TIMEOUT_SECONDS}), CC and CXX select the compilers"
+    echo "  JOBS sets the build jobs (default ${JOBS}: CMAKE_BUILD_PARALLEL_LEVEL, else the processor count)"
 }
 
 # parse the arguments
@@ -58,7 +61,7 @@ build_project() {
     echo "build    ${project}"
     cmake -S "${project_directory}" -B "${BUILD_DIRECTORY}/${project}" \
         -DCMAKE_BUILD_TYPE="${BUILD_TYPE}" -DCMAKE_EXPORT_COMPILE_COMMANDS=ON "$@"
-    cmake --build "${BUILD_DIRECTORY}/${project}" --parallel 2>&1 | tee "${BUILD_DIRECTORY}/${project}.build.log"
+    cmake --build "${BUILD_DIRECTORY}/${project}" --parallel "${JOBS}" 2>&1 | tee "${BUILD_DIRECTORY}/${project}.build.log"
 }
 
 # build the checkout without its tests and programs and install it into the prefix of the installed consumers
@@ -66,7 +69,7 @@ install_netcom() {
     echo "install  netcom into ${INSTALL_DIRECTORY}"
     cmake -S "${SOURCE_DIRECTORY}" -B "${BUILD_DIRECTORY}/netcom" -DCMAKE_BUILD_TYPE="${BUILD_TYPE}" \
         -DNETCOM_BUILD_BINARIES=OFF -DNETCOM_BUILD_TESTS=OFF
-    cmake --build "${BUILD_DIRECTORY}/netcom" --parallel
+    cmake --build "${BUILD_DIRECTORY}/netcom" --parallel "${JOBS}"
     cmake --install "${BUILD_DIRECTORY}/netcom" --prefix "${INSTALL_DIRECTORY}"
 }
 
