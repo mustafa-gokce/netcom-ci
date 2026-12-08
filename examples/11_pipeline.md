@@ -69,6 +69,18 @@ Run `echo $?`. It prints `0`.
 - `elapsed 25 ms` is the time from the first task to the last result. Tasks take 3 milliseconds each, so one worker needs about 72 milliseconds and three workers about a third of that.
 - A wrong command line, such as `workers 0`, prints the usage text and ends with the exit code `64`.
 
+## Step 7: Ask for the usage
+
+Run `build/netcom_example_11_pipeline --help`. It prints the usage on the standard output and ends with the exit code `0`:
+
+```
+usage: netcom_example_11_pipeline [options] [workers COUNT]
+  --help  print this usage text and exit
+  workers COUNT sets the number of workers of the pipeline.
+```
+
+An unknown option or argument, such as `build/netcom_example_11_pipeline --unknown-option`, prints its reason and the same usage on the standard error and ends with the exit code `64`.
+
 ## Try it yourself
 
 1. Compare the time of one worker and of four workers: `build/netcom_example_11_pipeline workers 1 2>/dev/null | tail -2` and `build/netcom_example_11_pipeline workers 4 2>/dev/null | tail -2`. The elapsed time drops from about 75 ms to about 20 ms, and with one worker the line `worker 0 processed 24 tasks` shows who did the work.

@@ -12,6 +12,7 @@
 
 #include <zmq.hpp>
 
+#include "../apps/common/include/CommandLine.h"
 #include "../core/include/Clock.h"
 #include "../core/include/Definitions.h"
 #include "../core/include/Endpoint.h"
@@ -21,14 +22,6 @@
 #include "../transport/include/Context.h"
 #include "../transport/include/Poller.h"
 #include "../transport/include/Socket.h"
-
-/*
- * Print the usage text.
- */
-void printUsage(std::string_view programName,
-                uint32_t defaultWorkerCount,
-                uint32_t maximumWorkerCount,
-                uint32_t taskCount);
 
 /*
  * Parse the command line, warn the user and get false on any error.
@@ -107,6 +100,15 @@ int main(int argc, char *argv[])
     using namespace netcom;
     using namespace std::chrono_literals;
 
+    // the command line answers --help and a wrong command line by itself
+    CommandLine::CommandLine commandLine("netcom_example_11_pipeline", "");
+    commandLine.setArguments("[workers COUNT]", 0, 2);
+    commandLine.addNote("workers COUNT sets the number of workers of the pipeline.");
+    int commandLineExitCode = 0;
+    if (!commandLine.parse(argc, argv, commandLineExitCode)) {
+        return commandLineExitCode;
+    }
+
     // settings of the pipeline
     static constexpr int invalidCommandLineExitCode = 64;
     static constexpr uint32_t defaultWorkerCount = 3;
@@ -118,7 +120,7 @@ int main(int argc, char *argv[])
     // command line must be valid
     uint32_t workerCount = defaultWorkerCount;
     if (!parseCommandLine(argc, argv, maximumWorkerCount, workerCount)) {
-        printUsage(argv[0], defaultWorkerCount, maximumWorkerCount, taskCount);
+        Utils::printErrorLine(commandLine.getUsageText());
         return invalidCommandLineExitCode;
     }
 
@@ -230,22 +232,6 @@ int main(int argc, char *argv[])
 
     // example finished successfully
     return 0;
-}
-
-void printUsage(const std::string_view programName,
-                const uint32_t defaultWorkerCount,
-                const uint32_t maximumWorkerCount,
-                const uint32_t taskCount)
-{
-    using namespace netcom;
-
-    // print the usage text
-    const std::string usage = std::string("Usage: ") + std::string(programName)
-                              + " [workers <count>]\nSends " + std::to_string(taskCount)
-                              + " tasks through a pipeline of 1 to "
-                              + std::to_string(maximumWorkerCount) + " workers, "
-                              + std::to_string(defaultWorkerCount) + " by default.";
-    Utils::printLine(usage);
 }
 
 bool parseCommandLine(const int argc,
