@@ -46,7 +46,7 @@ BOUNDARY_SOURCES = r'^(transport/src/Socket\.cpp|message/src/MessageReader\.cpp|
 PLATFORM_SOURCES = r'^apps/common/src/(posix|windows)/'
 
 # shared test helpers that the architecture asks for
-SHARED_TEST_HEADERS = ('MockClock.h', 'TestSupport.h')
+SHARED_TEST_HEADERS = ('MockClock.h', 'MockPlayer.h', 'TestSupport.h')
 
 # teaching exceptions of the examples, lines of path, rule and reason
 STYLE_EXCEPTIONS_FILE = 'tools/analysis/style_exceptions.txt'
