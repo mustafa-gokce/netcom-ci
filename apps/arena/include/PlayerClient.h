@@ -143,13 +143,13 @@ public:
     /*
      * Hold the input flags for the next ticks, the input of the tests and the bots.
      */
-    void setInputFlags(uint8_t inputFlags);
+    void setInputFlags(uint8_t newInputFlags);
 
     /*
      * Send one input for any tick with the next sequence, the path of a cheating bot.
      * Get false when the client is not playing or the send failed.
      */
-    [[nodiscard]] bool sendInputForTick(uint64_t tick, uint8_t inputFlags);
+    [[nodiscard]] bool sendInputForTick(uint64_t tick, uint8_t tickInputFlags);
 
     /*
      * Send LEAVE to the room and end the session.
@@ -180,7 +180,7 @@ public:
     /*
      * Get the retry report of the latest give-up or failed request, false for none.
      */
-    [[nodiscard]] bool getRetryReport(RetryReport::RetryReport &retryReport) const;
+    [[nodiscard]] bool getRetryReport(RetryReport::RetryReport &latestRetryReport) const;
 
     /*
      * Get the tick that the room is at by the estimate of the client.
@@ -304,7 +304,7 @@ private:
     /*
      * Send one input with the next sequence and keep it until the room acknowledges it.
      */
-    [[nodiscard]] bool sendInput(uint64_t tick, uint8_t inputFlags, bool predicted);
+    [[nodiscard]] bool sendInput(uint64_t tick, uint8_t tickInputFlags, bool predicted);
 
     /*
      * Send a NACK for the channel unless one went out within the keyframe interval.

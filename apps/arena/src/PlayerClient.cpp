@@ -544,13 +544,13 @@ Poller::PollStatusType PlayerClient::runOnce(const std::chrono::milliseconds tim
     return this->reactor.runOnce(timeout);
 }
 
-void PlayerClient::setInputFlags(const uint8_t inputFlags)
+void PlayerClient::setInputFlags(const uint8_t newInputFlags)
 {
     // hold the flags until they change
-    this->inputFlags = static_cast<uint8_t>(inputFlags & ArenaDefinitions::INPUT_FLAG_MASK);
+    this->inputFlags = static_cast<uint8_t>(newInputFlags & ArenaDefinitions::INPUT_FLAG_MASK);
 }
 
-bool PlayerClient::sendInputForTick(const uint64_t tick, const uint8_t inputFlags)
+bool PlayerClient::sendInputForTick(const uint64_t tick, const uint8_t tickInputFlags)
 {
     // client must play
     if (this->playerStatistics.clientStateType != ArenaDefinitions::ClientStateType::PLAYING) {
@@ -558,7 +558,7 @@ bool PlayerClient::sendInputForTick(const uint64_t tick, const uint8_t inputFlag
     }
 
     // the room checks the flags, a cheat sends them as they are
-    return this->sendInput(tick, inputFlags, false);
+    return this->sendInput(tick, tickInputFlags, false);
 }
 
 void PlayerClient::leave()
@@ -633,7 +633,7 @@ PlayerStatistics PlayerClient::getPlayerStatistics() const
     return this->playerStatistics;
 }
 
-bool PlayerClient::getRetryReport(RetryReport::RetryReport &retryReport) const
+bool PlayerClient::getRetryReport(RetryReport::RetryReport &latestRetryReport) const
 {
     // report must exist
     if (!this->retryReportSet) {
@@ -641,7 +641,7 @@ bool PlayerClient::getRetryReport(RetryReport::RetryReport &retryReport) const
     }
 
     // expose the report
-    retryReport = this->retryReport;
+    latestRetryReport = this->retryReport;
     return true;
 }
 
@@ -1589,10 +1589,10 @@ bool PlayerClient::sendJoin(const std::chrono::milliseconds currentTime)
     return true;
 }
 
-bool PlayerClient::sendInput(const uint64_t tick, const uint8_t inputFlags, const bool predicted)
+bool PlayerClient::sendInput(const uint64_t tick, const uint8_t tickInputFlags, const bool predicted)
 {
     // the room knows the input by its sequence
-    const ArenaMessages::InputMessage inputMessage(this->nextSequence, tick, inputFlags);
+    const ArenaMessages::InputMessage inputMessage(this->nextSequence, tick, tickInputFlags);
     if (!this->sendEnvelope(ArenaDefinitions::fromArenaMessageType(
                                 ArenaDefinitions::ArenaMessageType::INPUT),
                             inputMessage.getBytes())) {
@@ -1604,7 +1604,7 @@ bool PlayerClient::sendInput(const uint64_t tick, const uint8_t inputFlags, cons
     InputQueue::QueuedInput queuedInput;
     queuedInput.sequence = this->nextSequence;
     queuedInput.tick = tick;
-    queuedInput.inputFlags = inputFlags;
+    queuedInput.inputFlags = tickInputFlags;
     this->pendingInputs.push_back(queuedInput);
     this->pendingSentTimes.push_back(currentTime);
     while (this->pendingInputs.size() > ArenaSettings::PREDICTION_BUFFER_SIZE) {
@@ -1617,7 +1617,7 @@ bool PlayerClient::sendInput(const uint64_t tick, const uint8_t inputFlags, cons
 
     // the own player moves at once
     if (predicted && this->playerConfiguration.prediction && this->predictedEntity.entityId != 0) {
-        this->predictedEntity = this->world.getMovedPlayer(this->predictedEntity, inputFlags);
+        this->predictedEntity = this->world.getMovedPlayer(this->predictedEntity, tickInputFlags);
     }
     return true;
 }
