@@ -145,3 +145,31 @@ version, the request id, a status code, a status text, the user id and the metad
 6. Restrict the topics in the application, never through a subscription.
 7. Read the denial log after every deployment.
 8. Reload the policy to revoke a key, and close the connections of the revoked key.
+
+## 7. The ledger
+
+The threat model of the banking ledger is section 3 of `docs/LEDGER.md`; this chapter lists the keys and the rules.
+
+- Key directory (`--keys`, default `build/keys`): `server.key` and `server.key_secret` of the shards, `clearing.*` of
+  the clearing service, `auditor.*` of the audit follower, one public key per client, the allow-list `ledger.access`
+  and the session key `session.secret`. `netcom_ledger_admin keygen` writes a key pair and, when it is missing, the
+  session key, with the permissions of the secret key files; it never overwrites a file.
+- The allow-list has one line per peer, `<role> <name>`, with the roles `client`, `auditor` and `clearing`, and
+  `NAME.key` holds the public key of the name. `add-client-key` checks the key before it adds the line, `revoke`
+  removes it; the file is written to a temporary file and renamed. The servers read it at the start, so a revoked key
+  is refused from the next start on.
+- The shard servers and the clearing service serve the ZAP domain `ledger` to every role; the audit feed is the domain
+  `ledger-audit` and admits auditors only. A secured program starts its ZapHandler before its first bind, one per
+  context. The ZAP user id is the name of the key and is the idempotency scope of every request.
+- Users and passwords: `add-user` stores the `crypto_pwhash` hash of a password read from a file or the standard input,
+  never from the command line. A login of an unknown user verifies a dummy hash, so the time of the answer does not
+  tell which users exist. After five failed logins within ten minutes the user is locked for fifteen minutes; the lock
+  is checked before the hash, so a locked user costs no hash time.
+- A session token is a `TokenAuthority` token for the audience `ledger`, signed with the session key, valid for fifteen
+  minutes and bound to the ZAP user id of the connection that logged in: the same token from another key is
+  NOT_AUTHENTICATED. Tokens and passwords are never logged and never part of an audit entry or a stored response.
+- Roles: a client acts on the accounts that its user owns; the clearing service sends holds, credits, settlements and
+  reversals and may name the owner in a hold; an auditor asks for audit ranges. Any other combination is
+  NOT_AUTHORISED and counted.
+- `--insecure` turns CURVE, ZAP and the sessions off for the lab; the scope is then `insecure` for every peer. Every
+  program prints it in its start line, it is never a default and never used by the CI fault scripts.
