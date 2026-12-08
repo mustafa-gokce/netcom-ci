@@ -29,6 +29,7 @@
 #include "../../../transport/include/Capability.h"
 #include "../../../transport/include/Poller.h"
 #include "../../../transport/include/Socket.h"
+#include "../../../transport/include/SocketOptions.h"
 #include "../include/CommonSettings.h"
 #include "../include/TextTable.h"
 
@@ -867,12 +868,20 @@ int CliApplication::runListen(const ListenOptions &listenOptions)
         return CommonSettings::FAILED_EXIT_CODE;
     }
 
+    // a slow listener has no heartbeats of its own, it stalls on purpose (see the note of SocketOptions)
+    SocketOptions::SocketOptions listenSocketOptions;
+    if (listenOptions.delay.count() > 0) {
+        listenSocketOptions.heartbeatPeriod = std::chrono::milliseconds(0);
+        listenSocketOptions.tcpKeepalive = true;
+    }
+
     // a subscriber connects and a puller binds
     Subscriber::Subscriber subscriber(this->context, *this, "cli subscriber", false);
     Socket::Socket pullSocket(this->context, Definitions::SocketType::PULL, "cli puller");
     Socket::Socket *socket = &pullSocket;
     if (subscribing) {
-        if (subscriber.open(listenOptions.endpoint) != Definitions::SocketStatusType::CONNECTED
+        if (subscriber.open(listenOptions.endpoint, listenSocketOptions)
+                != Definitions::SocketStatusType::CONNECTED
             || subscriber.subscribe(listenOptions.prefix) != Definitions::SocketStatusType::OPENED) {
             const std::string warningMessage = "The endpoint " + listenOptions.endpoint
                                                + " can not be connected";
@@ -883,7 +892,7 @@ int CliApplication::runListen(const ListenOptions &listenOptions)
         this->addOutputLine(std::string(CommonSettings::STARTED_PREFIX) + "Subscriber on "
                             + listenOptions.endpoint);
     } else {
-        if (pullSocket.open() != Definitions::SocketStatusType::OPENED
+        if (pullSocket.open(listenSocketOptions) != Definitions::SocketStatusType::OPENED
             || pullSocket.bind(listenOptions.endpoint) != Definitions::SocketStatusType::BOUND) {
             const std::string warningMessage = "The endpoint " + listenOptions.endpoint
                                                + " can not be bound";
@@ -894,15 +903,19 @@ int CliApplication::runListen(const ListenOptions &listenOptions)
                             + pullSocket.getLastEndpoint());
     }
 
-    // receive until the limit, the time or a stop
+    // receive until the limit, the time or a stop, checked before every message, so a slow listener stops too
     Poller::Poller poller;
     const size_t socketIndex = poller.add(*socket, Poller::PollEventType::READABLE);
     this->listenStartTime = this->clock.getTime();
     const std::chrono::milliseconds listenTime = std::chrono::seconds(listenOptions.seconds);
-    while (Utils::getRunning()
-           && (listenOptions.limitCount == 0 || this->receivedCount < listenOptions.limitCount)
-           && (listenOptions.seconds == 0
-               || this->clock.getTime() - this->listenStartTime < listenTime)) {
+    const auto getListening = [this, &listenOptions, listenTime]() {
+        // no stop, the limit and the time not reached
+        return Utils::getRunning()
+               && (listenOptions.limitCount == 0 || this->receivedCount < listenOptions.limitCount)
+               && (listenOptions.seconds == 0
+                   || this->clock.getTime() - this->listenStartTime < listenTime);
+    };
+    while (getListening()) {
         // wait for a message for one poll period
         [[maybe_unused]] const Poller::PollStatusType pollStatusType = poller.poll(
             Settings::POLL_PERIOD_MSEC);
@@ -912,7 +925,8 @@ int CliApplication::runListen(const ListenOptions &listenOptions)
 
         // hand the waiting messages over
         std::vector<zmq::message_t> frames;
-        while (socket->receive(frames, true) == Definitions::SocketStatusType::RECEIVED) {
+        while (getListening()
+               && socket->receive(frames, true) == Definitions::SocketStatusType::RECEIVED) {
             if (subscribing) {
                 [[maybe_unused]] const Definitions::MessageStatusType messageStatusType
                     = subscriber.onReceivedMessage(frames);
@@ -1045,11 +1059,16 @@ void CliApplication::addOutputLine(const std::string &line)
 
 void CliApplication::addEnvelopeLines(const std::string &prefix, const Envelope::Envelope &envelope)
 {
-    // print the fields of the envelope
+    // print the fields of the envelope, a type of a case study by its number
+    static constexpr size_t messageTypeDigitCount = 4;
+    const Definitions::MessageType messageType = Definitions::toMessageType(
+        envelope.getMessageType());
+    const std::string messageTypeText
+        = messageType == Definitions::MessageType::UNKNOWN && envelope.getMessageType() != 0
+              ? "0x" + Utils::getHexText(envelope.getMessageType(), messageTypeDigitCount)
+              : std::string(Definitions::getMessageTypeText(messageType));
     this->addOutputLine(prefix + "version=" + std::to_string(envelope.getVersion()) + " type="
-                        + std::string(Definitions::getMessageTypeText(
-                            Definitions::toMessageType(envelope.getMessageType())))
-                        + " request=" + std::to_string(envelope.getRequestId())
+                        + messageTypeText + " request=" + std::to_string(envelope.getRequestId())
                         + " sent=" + std::to_string(envelope.getSentTime().count())
                         + " bytes=" + std::to_string(envelope.getBody().size()));
 
