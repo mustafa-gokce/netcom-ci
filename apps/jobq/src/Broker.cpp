@@ -140,7 +140,7 @@ Broker::Broker(Context::Context &context,
     , outstandingDispatchIds()
     , workerSeenTimes()
     , runningDeadlines()
-    , contestedClients()
+    , connectionClients()
     , userClients()
     , pendingResponses()
     , heldJobIds()
@@ -539,15 +539,49 @@ void Broker::onClientMessage(std::vector<zmq::message_t> &frames)
                   });
     const std::vector<uint8_t> &clientId = routingFrames.back();
 
-    // the identity names the client in the table, the journal and the logs, it must fit a peer name
-    const std::string clientName = getClientIdentity(clientId);
-    if (clientId.empty() || clientName.size() > JobqSettings::MAXIMUM_PEER_NAME_SIZE) {
-        this->brokerStatistics.addCount(BrokerStatistics::CounterType::MALFORMED, 1);
-        return;
-    }
+    // envelope is read first, a SUBMIT and a HEARTBEAT name their client
     const zmq::message_t &envelopeFrame = frames.back();
     const std::string userId = Socket::getMessageProperty(envelopeFrame,
                                                           Definitions::USER_ID_PROPERTY);
+    Envelope::Envelope envelope;
+    const Definitions::MessageStatusType messageStatusType
+        = Envelope::readEnvelope(static_cast<const uint8_t *>(envelopeFrame.data()),
+                                 envelopeFrame.size(),
+                                 envelope);
+    const bool decoded = messageStatusType == Definitions::MessageStatusType::DECODED;
+    const uint16_t messageType = envelope.getMessageType();
+    const bool submit = decoded
+                        && messageType
+                               == JobqDefinitions::fromMessageType(
+                                   JobqDefinitions::MessageType::SUBMIT);
+    const JobqMessages::SubmitRequest submitRequest
+        = submit ? JobqMessages::SubmitRequest(envelope.getBody().data(), envelope.getBody().size())
+                 : JobqMessages::SubmitRequest(nullptr, 0);
+    std::string claimedName = submitRequest.getClientName();
+    if (decoded
+        && messageType == Definitions::fromMessageType(Definitions::MessageType::HEARTBEAT)) {
+        const ControlMessages::HeartbeatMessage heartbeatMessage(envelope.getBody().data(),
+                                                                 envelope.getBody().size());
+        claimedName = heartbeatMessage.getName();
+    }
+
+    // a claimed name, else the client of the connection, else the routing id names the client
+    const std::map<std::vector<uint8_t>, std::string>::const_iterator connectionIterator
+        = this->connectionClients.find(clientId);
+    std::string clientName = getClientIdentity(clientId);
+    if (!claimedName.empty()) {
+        clientName = getClientIdentity(
+            std::vector<uint8_t>(claimedName.cbegin(), claimedName.cend()));
+    } else if (connectionIterator != this->connectionClients.cend()) {
+        clientName = connectionIterator->second;
+    }
+
+    // the identity names the client everywhere and must fit a peer name, a claimed one is never a hex identity
+    if (clientId.empty() || clientName.size() > JobqSettings::MAXIMUM_PEER_NAME_SIZE
+        || (!claimedName.empty() && clientName != claimedName)) {
+        this->brokerStatistics.addCount(BrokerStatistics::CounterType::MALFORMED, 1);
+        return;
+    }
 
     // a client is bound to the user id of its first message
     static constexpr size_t maximumClientRecordCount = 65536;
@@ -561,7 +595,6 @@ void Broker::onClientMessage(std::vector<zmq::message_t> &frames)
 
         // keep track of the new client
         ClientRecord clientRecord;
-        clientRecord.routingFrames = routingFrames;
         clientRecord.userId = userId;
         clientRecord.seenTime = currentTime;
         iterator = this->clientRecords.emplace(clientName, clientRecord).first;
@@ -569,33 +602,28 @@ void Broker::onClientMessage(std::vector<zmq::message_t> &frames)
             this->userClients[userId].insert(clientName);
         }
     } else if (iterator->second.userId != userId) {
-        // another key took the routing id with ROUTER_HANDOVER, nothing goes back to that connection
-        this->contestedClients.insert(clientName);
+        // another key claims the name, the connection of the owner keeps the results
         this->brokerStatistics.addCount(BrokerStatistics::CounterType::REJECTED, 1);
 
         // warn the user
         const std::string warningMessage = "Broker " + this->brokerConfiguration.brokerName
                                            + " dropped a message of the client " + clientName
-                                           + " from a key that does not own the routing id";
+                                           + " from a key that does not own the client name";
         Utils::logWarning(warningMessage);
         return;
     } else {
-        // the owner is back, the path of its connection may have changed
-        this->contestedClients.erase(clientName);
-        iterator->second.routingFrames = routingFrames;
+        // the owner is back
         iterator->second.seenTime = currentTime;
     }
+
+    // the latest connection of the client gets its messages, the path of its connection may have changed
+    this->setClientConnection(clientName, routingFrames);
 
     // the results that did not reach the client go out now that it can be reached
     this->sendHeldResults(clientName);
 
     // envelope must decode
-    Envelope::Envelope envelope;
-    const Definitions::MessageStatusType messageStatusType
-        = Envelope::readEnvelope(static_cast<const uint8_t *>(envelopeFrame.data()),
-                                 envelopeFrame.size(),
-                                 envelope);
-    if (messageStatusType != Definitions::MessageStatusType::DECODED) {
+    if (!decoded) {
         this->brokerStatistics.addCount(BrokerStatistics::CounterType::MALFORMED, 1);
         const ControlMessages::ErrorResponse errorResponse(messageStatusType, 0);
         [[maybe_unused]] const bool sent
@@ -608,7 +636,6 @@ void Broker::onClientMessage(std::vector<zmq::message_t> &frames)
     }
 
     // a heartbeat request is answered at once
-    const uint16_t messageType = envelope.getMessageType();
     if (messageType == Definitions::fromMessageType(Definitions::MessageType::HEARTBEAT)) {
         this->onHeartbeatRequest(clientName, envelope);
         return;
@@ -617,7 +644,7 @@ void Broker::onClientMessage(std::vector<zmq::message_t> &frames)
     // jobq messages of a client
     switch (JobqDefinitions::toMessageType(messageType)) {
     case JobqDefinitions::MessageType::SUBMIT: {
-        this->onSubmitRequest(clientName, envelope, currentTime);
+        this->onSubmitRequest(clientName, envelope, submitRequest, currentTime);
         break;
     }
     case JobqDefinitions::MessageType::CREDIT: {
@@ -753,12 +780,11 @@ void Broker::onWorkerMessage(std::vector<zmq::message_t> &frames)
 
 void Broker::onSubmitRequest(const std::string &clientName,
                              const Envelope::Envelope &envelope,
+                             const JobqMessages::SubmitRequest &submitRequest,
                              const std::chrono::milliseconds currentTime)
 {
     // submission must decode, a refusal can name the job only when it does
     const uint64_t requestId = envelope.getRequestId();
-    const JobqMessages::SubmitRequest submitRequest(envelope.getBody().data(),
-                                                    envelope.getBody().size());
     if (!submitRequest.getValid()) {
         this->brokerStatistics.addCount(BrokerStatistics::CounterType::MALFORMED, 1);
         const ControlMessages::ErrorResponse
@@ -979,6 +1005,31 @@ void Broker::onSubmitRequest(const std::string &clientName,
 
     // hand the job to a worker
     this->dispatchJobs(currentTime);
+}
+
+void Broker::setClientConnection(const std::string &clientName,
+                                 const std::vector<std::vector<uint8_t>> &routingFrames)
+{
+    // client must not have the connection already
+    ClientRecord &clientRecord = this->clientRecords.at(clientName);
+    if (clientRecord.routingFrames == routingFrames) {
+        this->connectionClients[routingFrames.back()] = clientName;
+        return;
+    }
+
+    // the old connection of the client speaks for it no more
+    if (!clientRecord.routingFrames.empty()) {
+        const std::map<std::vector<uint8_t>, std::string>::iterator connectionIterator
+            = this->connectionClients.find(clientRecord.routingFrames.back());
+        if (connectionIterator != this->connectionClients.end()
+            && connectionIterator->second == clientName) {
+            this->connectionClients.erase(connectionIterator);
+        }
+    }
+
+    // the new connection speaks for this client from now on
+    clientRecord.routingFrames = routingFrames;
+    this->connectionClients[routingFrames.back()] = clientName;
 }
 
 void Broker::onReadyMessage(const std::vector<uint8_t> &routingId,
@@ -1477,10 +1528,10 @@ void Broker::expireJobs(const std::chrono::milliseconds currentTime)
 
 bool Broker::sendToClient(const std::string &clientName, std::vector<zmq::message_t> &frames)
 {
-    // client must be known and its routing id must not be contested
+    // client must be known
     const std::map<std::string, ClientRecord>::const_iterator iterator = this->clientRecords.find(
         clientName);
-    if (iterator == this->clientRecords.cend() || this->contestedClients.count(clientName) > 0) {
+    if (iterator == this->clientRecords.cend()) {
         this->brokerStatistics.addCount(BrokerStatistics::CounterType::UNROUTABLE, 1);
         return false;
     }
@@ -1608,7 +1659,6 @@ bool Broker::openSockets(Reactor::Reactor &reactor, const CurveKeyPair::CurveKey
     SocketOptions::SocketOptions clientOptions
         = this->getServerOptions(std::string(JobqSettings::CLIENT_ZAP_DOMAIN), brokerKeys);
     clientOptions.routerMandatory = true;
-    clientOptions.routerHandover = true;
     if (this->clientSocket.open(clientOptions) != Definitions::SocketStatusType::OPENED) {
         return false;
     }
@@ -1624,7 +1674,6 @@ bool Broker::openSockets(Reactor::Reactor &reactor, const CurveKeyPair::CurveKey
     SocketOptions::SocketOptions workerOptions
         = this->getServerOptions(std::string(JobqSettings::WORKER_ZAP_DOMAIN), brokerKeys);
     workerOptions.routerMandatory = true;
-    workerOptions.routerHandover = true;
     if (this->workerSocket.open(workerOptions) != Definitions::SocketStatusType::OPENED
         || this->workerSocket.bind(this->brokerConfiguration.workerEndpoint)
                != Definitions::SocketStatusType::BOUND) {
@@ -2493,7 +2542,15 @@ void Broker::maintainTables(const std::chrono::milliseconds currentTime)
                 this->userClients.erase(users);
             }
         }
-        this->contestedClients.erase(clientName);
+        const std::vector<std::vector<uint8_t>> &routingFrames = this->clientRecords.at(clientName)
+                                                                     .routingFrames;
+        const std::map<std::vector<uint8_t>, std::string>::iterator connectionIterator
+            = routingFrames.empty() ? this->connectionClients.end()
+                                    : this->connectionClients.find(routingFrames.back());
+        if (connectionIterator != this->connectionClients.end()
+            && connectionIterator->second == clientName) {
+            this->connectionClients.erase(connectionIterator);
+        }
         this->clientRecords.erase(clientName);
     });
 

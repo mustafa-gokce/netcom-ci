@@ -104,6 +104,9 @@ public:
      * Every service has a bounded queue and a worker selector, workers register for one service with READY.
      * A job is journaled before its ACCEPTED, dispatched by the selector and requeued when its worker is lost.
      * A job is quarantined after its maximum attempts, its result goes only to the client identity that submitted it.
+     * Both ROUTERs keep the routing ids of libzmq: a SUBMIT or a HEARTBEAT names its client, a READY its worker.
+     * Every other message speaks for the client or the worker of its connection, the latest named one.
+     * NOTE: The broker never sets router_handover, libzmq 4.3.5 aborts when a takeover meets a full pipe.
      * Workers are expired after the liveness count of silent heartbeat periods.
      * A drain refuses new jobs with DRAINING, finishes the running ones and flushes the journal.
      */
@@ -224,7 +227,14 @@ private:
      */
     void onSubmitRequest(const std::string &clientName,
                          const Envelope::Envelope &envelope,
+                         const JobqMessages::SubmitRequest &submitRequest,
                          std::chrono::milliseconds currentTime);
+
+    /*
+     * Give a client the connection of its latest message, an old connection of the client speaks for it no more.
+     */
+    void setClientConnection(const std::string &clientName,
+                             const std::vector<std::vector<uint8_t>> &routingFrames);
 
     /*
      * Register a worker for its service after the version, the policy and the service count are checked.
@@ -517,8 +527,9 @@ private:
     std::map<std::string, std::chrono::milliseconds>
         workerSeenTimes; // steady time of the last message of every worker
     std::multimap<std::chrono::milliseconds, JobTable::JobKey>
-        runningDeadlines;                   // running jobs by their deadline
-    std::set<std::string> contestedClients; // clients whose routing id another key tried to take
+        runningDeadlines; // running jobs by their deadline
+    std::map<std::vector<uint8_t>, std::string>
+        connectionClients; // client identity of every connection by its routing id
     std::map<std::string, std::set<std::string>> userClients; // client identities of every user id
     std::vector<PendingResponse> pendingResponses; // responses that wait for the journal flush
     std::map<std::string, std::set<uint64_t>>
