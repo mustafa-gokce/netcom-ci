@@ -15,8 +15,8 @@ class Terminal final
 {
 public:
     /*
-     * Terminal of the program with raw keys and ANSI drawing, the one class of the library that has a source file for each platform.
-     * It reads keys without echo and without waiting, and a Windows console is switched to the virtual terminal mode.
+     * Terminal of a program with raw keys and ANSI drawing, the one class of the repository with a source file per platform.
+     * It reads keys without echo and without waiting, a Windows console is switched to the virtual terminal mode and UTF-8.
      * Read the keys from the maintain() of the owner of the sockets, never as an item of a poll: Windows polls sockets only.
      */
     Terminal();
@@ -32,7 +32,7 @@ public:
 
 public:
     /*
-     * Switch the terminal to raw keys without echo and to the ANSI mode.
+     * Switch the terminal to raw keys without echo and to the ANSI mode, a Windows console also to the UTF-8 output.
      * Get false with a warning when the standard input or the standard output is no terminal.
      */
     [[nodiscard]] bool open();
@@ -50,7 +50,7 @@ public:
     [[nodiscard]] bool write(std::string_view text);
 
     /*
-     * Give the terminal back its modes and show the cursor.
+     * Give the terminal back its modes, the code page of a Windows console included, and show the cursor.
      */
     void close();
 
@@ -73,10 +73,9 @@ private:
     void receiveBytes();
 
 private:
-    bool opened; // terminal is switched to raw keys
-    std::vector<uint8_t>
-        savedModes; // modes of the terminal before the switch, written by the platform source
-    std::string pendingBytes; // received bytes that are not a decoded key yet
+    bool opened;                     // terminal is switched to raw keys
+    std::vector<uint8_t> savedModes; // modes before the switch, laid out by the platform source
+    std::string pendingBytes;        // received bytes that are not a decoded key yet
 };
 
 } // namespace netcom::Terminal

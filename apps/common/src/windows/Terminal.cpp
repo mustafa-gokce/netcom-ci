@@ -1,6 +1,7 @@
 #include "../../include/Terminal.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -57,6 +58,17 @@ namespace {
     return GetConsoleMode(handle, &modes) != 0;
 }
 
+/*
+ * Get the saved value at a position of the saved modes, the input modes, the output modes and the code page in turn.
+ */
+[[nodiscard]] DWORD getSavedValue(const std::vector<uint8_t> &savedModes, const size_t position)
+{
+    // the saved modes hold the values one after another
+    DWORD savedValue = 0;
+    std::memcpy(&savedValue, savedModes.data() + position * sizeof(DWORD), sizeof(DWORD));
+    return savedValue;
+}
+
 } // namespace
 
 Terminal::Terminal()
@@ -89,10 +101,10 @@ bool Terminal::open()
         return false;
     }
 
-    // keep the modes to give them back
-    this->savedModes.resize(sizeof(DWORD) * 2);
-    std::memcpy(this->savedModes.data(), &inputModes, sizeof(DWORD));
-    std::memcpy(this->savedModes.data() + sizeof(DWORD), &outputModes, sizeof(DWORD));
+    // keep the modes and the code page of the output one after another to give them back
+    const std::vector<DWORD> savedValues = {inputModes, outputModes, GetConsoleOutputCP()};
+    const uint8_t *savedBytes = reinterpret_cast<const uint8_t *>(savedValues.data());
+    this->savedModes.assign(savedBytes, savedBytes + savedValues.size() * sizeof(DWORD));
 
     // name the modes of Windows 10 that the headers of MinGW 7.3 lack
     static constexpr DWORD virtualTerminalProcessingMode = 0x0004;
@@ -116,6 +128,12 @@ bool Terminal::open()
         Utils::logWarning("The modes of the console can not be set");
         this->savedModes.clear();
         return false;
+    }
+
+    // the drawing is UTF-8 text, the code page of a new console is an OEM page that shows it wrongly
+    if (SetConsoleOutputCP(CP_UTF8) == 0) {
+        Utils::logWarning(
+            "The console does not take the UTF-8 code page, other than ASCII text shows wrongly");
     }
 
     // terminal opened successfully
@@ -174,16 +192,19 @@ void Terminal::close()
         return;
     }
 
-    // show the cursor again and restore the modes
+    // show the cursor again and restore the modes and the code page
     [[maybe_unused]] const bool shown = this->write(TerminalSequence::getShowCursorText());
-    DWORD inputModes = 0;
-    DWORD outputModes = 0;
-    std::memcpy(&inputModes, this->savedModes.data(), sizeof(DWORD));
-    std::memcpy(&outputModes, this->savedModes.data() + sizeof(DWORD), sizeof(DWORD));
+    static constexpr size_t inputModesPosition = 0;
+    static constexpr size_t outputModesPosition = 1;
+    static constexpr size_t codePagePosition = 2;
     [[maybe_unused]] const BOOL inputRestored = SetConsoleMode(GetStdHandle(STD_INPUT_HANDLE),
-                                                               inputModes);
+                                                               getSavedValue(this->savedModes,
+                                                                             inputModesPosition));
     [[maybe_unused]] const BOOL outputRestored = SetConsoleMode(GetStdHandle(STD_OUTPUT_HANDLE),
-                                                                outputModes);
+                                                                getSavedValue(this->savedModes,
+                                                                              outputModesPosition));
+    [[maybe_unused]] const BOOL codePageRestored = SetConsoleOutputCP(
+        getSavedValue(this->savedModes, codePagePosition));
     this->savedModes.clear();
     this->pendingBytes.clear();
     this->opened = false;
@@ -234,19 +255,25 @@ void Terminal::receiveBytes()
         return;
     }
 
-    // keep the characters of the key presses, the keys without a character are named by their key code
-    for (DWORD recordIndex = 0; recordIndex < readCount; ++recordIndex) {
-        const INPUT_RECORD &record = records[recordIndex];
-        if (record.EventType != KEY_EVENT || record.Event.KeyEvent.bKeyDown == 0) {
-            continue;
-        }
-        const char keyCharacter = record.Event.KeyEvent.uChar.AsciiChar;
-        if (keyCharacter != 0) {
-            this->pendingBytes.push_back(keyCharacter);
-            continue;
-        }
-        this->pendingBytes += getKeySequence(record.Event.KeyEvent.wVirtualKeyCode);
-    }
+    // keep the characters of the key presses as often as a held key repeated them
+    std::for_each(records.cbegin(),
+                  records.cbegin() + static_cast<std::ptrdiff_t>(readCount),
+                  [this](const INPUT_RECORD &record) {
+                      // a key release and the mouse, focus and size events hold no key
+                      if (record.EventType != KEY_EVENT || record.Event.KeyEvent.bKeyDown == 0) {
+                          return;
+                      }
+
+                      // a key without a character is named by its key code
+                      const KEY_EVENT_RECORD &keyEvent = record.Event.KeyEvent;
+                      const std::string keyText = keyEvent.uChar.AsciiChar != 0
+                                                      ? std::string(1, keyEvent.uChar.AsciiChar)
+                                                      : getKeySequence(keyEvent.wVirtualKeyCode);
+                      for (WORD repeatIndex = 0; repeatIndex < keyEvent.wRepeatCount;
+                           ++repeatIndex) {
+                          this->pendingBytes += keyText;
+                      }
+                  });
 }
 
 } // namespace netcom::Terminal
