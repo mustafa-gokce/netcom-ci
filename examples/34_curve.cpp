@@ -9,6 +9,7 @@
 
 #include <zmq.hpp>
 
+#include "../apps/common/include/CommandLine.h"
 #include "../core/include/Definitions.h"
 #include "../core/include/Endpoint.h"
 #include "../core/include/HostClock.h"
@@ -99,11 +100,6 @@ private:
 [[nodiscard]] bool parseCommandLine(int argc, char *argv[], bool &keepFiles);
 
 /*
- * Print the usage text.
- */
-void printUsage(std::string_view programName);
-
-/*
  * Print what the key functions give for a generated pair and check the derivation and the Z85 text.
  */
 [[nodiscard]] bool printKeys(const netcom::CurveKeyPair::CurveKeyPair &curveKeyPair);
@@ -159,11 +155,19 @@ int main(int argc, char *argv[])
 {
     using namespace netcom;
 
+    // the command line answers --help and a wrong command line by itself
+    CommandLine::CommandLine commandLine("netcom_example_34_curve", "");
+    commandLine.addFlag("--keep", "keep the key files of the run");
+    int commandLineExitCode = 0;
+    if (!commandLine.parse(argc, argv, commandLineExitCode)) {
+        return commandLineExitCode;
+    }
+
     // command line must be empty or "--keep"
     static constexpr int invalidCommandLineExitCode = 64;
     bool keepFiles = false;
     if (!parseCommandLine(argc, argv, keepFiles)) {
-        printUsage(argc > 0 && argv[0] != nullptr ? argv[0] : "netcom_example_34_curve");
+        Utils::printErrorLine(commandLine.getUsageText());
         return invalidCommandLineExitCode;
     }
 
@@ -300,12 +304,6 @@ bool parseCommandLine(const int argc, char *argv[], bool &keepFiles)
 
     // anything else is wrong
     return false;
-}
-
-void printUsage(const std::string_view programName)
-{
-    // print the usage on the standard error stream
-    netcom::Utils::logWarning("usage: " + std::string(programName) + " [--keep]");
 }
 
 bool printKeys(const netcom::CurveKeyPair::CurveKeyPair &curveKeyPair)

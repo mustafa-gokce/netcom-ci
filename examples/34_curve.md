@@ -87,6 +87,18 @@ Then run `echo $?`. It prints `0`. With `--keep` the files stay, and `cat exampl
 - The last check is the pitfall of the key file: a text file ends with a newline, and a key of 41 characters is no key. `getKeyStatusType()` says `WRONG_SIZE`, and `KeyStore` cuts the line ending of its own files, so a file that you edit by hand with an editor still loads.
 - A wrong command line, such as `--keeep`, prints the usage text and ends with the exit code `64`.
 
+## Step 7: Ask for the usage
+
+Run `build/netcom_example_34_curve --help`. It prints the usage on the standard output and ends with the exit code `0`:
+
+```
+usage: netcom_example_34_curve [options]
+  --help  print this usage text and exit
+  --keep  keep the key files of the run
+```
+
+An unknown option or argument, such as `build/netcom_example_34_curve --unknown-option`, prints its reason and the same usage on the standard error and ends with the exit code `64`.
+
 ## Try it yourself
 
 1. Run with `--keep` and open `example34-server.key_secret` with a text editor. It holds the public and the secret key, which is why the permissions of this file matter and the public file is safe to hand out. Delete the files afterwards.
