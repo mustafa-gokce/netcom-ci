@@ -94,8 +94,7 @@ run_cli() {
 wait_for_line() {
     local file="$1"
     local pattern="$2"
-    local attempt
-    for attempt in $(seq 1 100); do
+    for _ in $(seq 1 100); do
         if grep -E -q "${pattern}" "${file}" 2>/dev/null; then
             grep -E -m 1 "${pattern}" "${file}"
             return 0
