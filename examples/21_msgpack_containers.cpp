@@ -9,6 +9,7 @@
 
 #include <msgpack.hpp>
 
+#include "../apps/common/include/CommandLine.h"
 #include "../core/include/Utils.h"
 
 /*
@@ -35,9 +36,16 @@ void printRefused(const std::string &label, const std::string &bytes, size_t &mi
  */
 int main(int argc, char *argv[]);
 
-int main([[maybe_unused]] int argc, [[maybe_unused]] char *argv[])
+int main(int argc, char *argv[])
 {
     using namespace netcom;
+
+    // the command line answers --help and a wrong command line by itself
+    CommandLine::CommandLine commandLine("netcom_example_21_msgpack_containers", "");
+    int commandLineExitCode = 0;
+    if (!commandLine.parse(argc, argv, commandLineExitCode)) {
+        return commandLineExitCode;
+    }
 
     // pack every value into one buffer, print its first bytes and compare them with the specification
     size_t mismatchCount = 0;

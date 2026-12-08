@@ -90,6 +90,17 @@ Then run `echo $?` to see the exit code. It prints `0`.
 - `byte C1  refused` and `truncated 92 01  refused`: the parser did not accept either.
 - The last line says that every value matched the specification.
 
+## Step 8: Ask for the usage
+
+Run `build/netcom_example_21_msgpack_containers --help`. It prints the usage on the standard output and ends with the exit code `0`:
+
+```
+usage: netcom_example_21_msgpack_containers [options]
+  --help  print this usage text and exit
+```
+
+An unknown option or argument, such as `build/netcom_example_21_msgpack_containers --unknown-option`, prints its reason and the same usage on the standard error and ends with the exit code `64`.
+
 ## Try it yourself
 
 1. Pack a string of 65535 bytes. `std::string(65535, 'x')` has the header `DA FF FF`, the last length of str 16; one byte more needs `DB 00 01 00 00`.
