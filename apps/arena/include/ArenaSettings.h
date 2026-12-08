@@ -64,14 +64,15 @@ constexpr uint32_t MAXIMUM_INPUT_LEAD_TICKS = 10; // ticks that an input may lie
 constexpr uint32_t MAXIMUM_INPUT_LAG_TICKS = 4;   // ticks that a late input may lie behind the room
 constexpr size_t INPUT_BURST_COUNT = 10;          // messages of a session in one burst
 constexpr std::chrono::milliseconds INPUT_REFILL_PERIOD_MSEC
-    = 25ms;                                        // time that allows one more message of a session
-constexpr uint32_t KICK_REJECTED_INPUT_COUNT = 50; // rejected inputs that kick a session
+    = 25ms; // time that allows one more message of a session
+constexpr uint32_t KICK_REJECTED_INPUT_COUNT
+    = 50; // refused inputs that kick a session, the late ones not counted
 
 constexpr size_t SESSION_ID_SIZE = 16; // random bytes of a session id, the routing id of the player
-constexpr size_t MAXIMUM_NAME_SIZE = 16;      // bytes of a player name
-constexpr size_t MAXIMUM_SESSION_COUNT = 512; // sessions of a room node
-constexpr size_t MAXIMUM_ROOM_COUNT = 32;     // rooms of a room node
-constexpr size_t MAXIMUM_BAN_COUNT = 1024;    // banned names and sessions of a room node
+constexpr size_t MAXIMUM_NAME_SIZE = 16;       // bytes of a player name
+constexpr size_t MAXIMUM_SESSION_COUNT = 2048; // sessions of a room node, a seat of every room
+constexpr size_t MAXIMUM_ROOM_COUNT = 32;      // rooms of a room node
+constexpr size_t MAXIMUM_BAN_COUNT = 1024;     // banned names and sessions of a room node
 constexpr std::chrono::milliseconds SESSION_HEARTBEAT_PERIOD_MSEC
     = 500ms; // heartbeat period of a client without input
 constexpr std::chrono::milliseconds SESSION_TIMEOUT_MSEC
@@ -95,6 +96,10 @@ constexpr std::chrono::milliseconds RESERVATION_TIMEOUT_MSEC
 constexpr std::chrono::milliseconds INTERPOLATION_DELAY_MSEC = 100ms; // age of the drawn others
 constexpr std::chrono::milliseconds RENDER_PERIOD_MSEC = 50ms;        // time between two frames
 constexpr std::chrono::milliseconds CLIENT_POLL_PERIOD_MSEC = 10ms;   // longest poll of a client
+constexpr std::chrono::milliseconds BYTE_RATE_PERIOD_MSEC
+    = 1000ms; // window of the received bytes per second of a client
+constexpr std::chrono::milliseconds STATE_PERIOD_MSEC
+    = 1000ms; // period of the state lines and statistics of the programs
 constexpr std::chrono::milliseconds KEY_HOLD_MSEC
     = 200ms; // time that a key counts as held, terminals report no release
 constexpr size_t SNAPSHOT_BUFFER_SIZE = 32;   // snapshots that a client keeps for interpolation
@@ -169,6 +174,10 @@ static_assert(netcom::ArenaSettings::NODE_TIMEOUT_MSEC
 static_assert(netcom::ArenaSettings::ROOM_PLAYER_COUNT
                   <= netcom::ArenaSettings::MAXIMUM_PLAYERS_PER_ROOM,
               "Room player count must fit into a room");
+static_assert(netcom::ArenaSettings::MAXIMUM_SESSION_COUNT
+                  >= netcom::ArenaSettings::MAXIMUM_ROOM_COUNT
+                         * netcom::ArenaSettings::MAXIMUM_PLAYERS_PER_ROOM,
+              "Room node must take a session for every seat of its rooms");
 static_assert(netcom::ArenaSettings::MAXIMUM_NAME_SIZE < netcom::Settings::MaximumStringSize,
               "Maximum name size must be below the maximum string size");
 static_assert(netcom::ArenaSettings::TICKET_LIFETIME_MSEC > netcom::Settings::REQUEST_TIMEOUT_MSEC,
