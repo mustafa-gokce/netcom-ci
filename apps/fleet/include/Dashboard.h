@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <deque>
 #include <map>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -99,6 +100,7 @@ public:
 
     /*
      * Get the number of topics beyond the maximum row count.
+     * The count stops at the maximum row count, so the memory of the dashboard stays bounded.
      */
     [[nodiscard]] uint64_t getOverflowCount() const;
 
@@ -108,13 +110,32 @@ public:
     [[nodiscard]] uint64_t getSkippedCount() const;
 
 private:
+    /*
+     * Get the line of a row in the order of the columns of the table.
+     */
+    [[nodiscard]] static std::vector<std::string> getRowCells(const DashboardRow &dashboardRow,
+                                                              std::chrono::milliseconds wallTime);
+
+    /*
+     * Get the title line with the prefix, the time, the device count and the row count.
+     */
+    [[nodiscard]] std::string getTitleLine(std::chrono::milliseconds wallTime) const;
+
+    /*
+     * Get the status line with the status text and the counters.
+     */
+    [[nodiscard]] std::string getStatusLine() const;
+
+private:
     const std::string prefix;                          // prefix of the topics
     const size_t maximumRowCount;                      // most rows
     std::map<std::string, DashboardRow> dashboardRows; // rows by topic
-    std::string statusText;                            // status line
-    size_t deviceCount;                                // devices of the registry
-    uint64_t overflowCount;                            // topics beyond the maximum
-    uint64_t skippedCount;                             // messages not shown
+    std::set<std::string> overflowTopics; // topics beyond the maximum, at most the maximum row count
+    std::string statusText;               // status line
+    size_t deviceCount;                   // devices of the registry
+    bool deviceCountKnown;                // a device count was set
+    uint64_t skippedCount;                // messages not shown
+    uint64_t gapCount;                    // samples missed by the dashboard
 };
 
 } // namespace netcom::Dashboard
