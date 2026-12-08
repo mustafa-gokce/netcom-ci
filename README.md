@@ -67,7 +67,7 @@ Packet Based Networking Library in Plain C++17 with ZeroMQ and MessagePack for L
 14. Run the tests with AddressSanitizer and UndefinedBehaviorSanitizer in `build-sanitizers`: `tools/run_sanitizer_test.sh`
 15. Run the tests three times with ThreadSanitizer in `build-thread-sanitizer`: `tools/run_thread_sanitizer_test.sh --repeat 3`
 16. Measure the line coverage of every library directory in `build-coverage`: `tools/run_coverage.sh`
-17. Fuzz every fuzz target for one minute each in `build-fuzz`: `fuzz/run_fuzzers.sh`
+17. Fuzz every fuzz target for one minute each in `build-fuzz`: `fuzz/run_fuzzers.sh`, or one target alone: `fuzz/run_fuzzers.sh --seconds 30 fuzz_LedgerMessages`
 18. Build and run the consumer projects against this checkout, without the warning flags of netcom: `tools/run_consumers.sh`
 
 ### Windows
