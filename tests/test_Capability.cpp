@@ -212,3 +212,15 @@ TEST_CASE_METHOD(TestCapability,
             != std::string::npos);
     REQUIRE_FALSE(capabilityText.find(" pgm=0 norm=0 gssapi=0") == std::string::npos);
 }
+
+TEST_CASE_METHOD(TestCapability,
+                 "Linked libzmq has the transports of its transport test build and no other",
+                 "[Capability][testTransportBuilds]")
+{
+    // check each transport against its build switch, libzmq names the WebSocket transports in upper case
+    REQUIRE(getCapability("WS") == static_cast<bool>(NETCOM_TEST_EXPECTED_WS));
+    REQUIRE(getCapability("WSS") == static_cast<bool>(NETCOM_TEST_EXPECTED_WSS));
+    REQUIRE(getCapability("pgm") == static_cast<bool>(NETCOM_TEST_EXPECTED_PGM));
+    REQUIRE(getCapability("norm") == static_cast<bool>(NETCOM_TEST_EXPECTED_NORM));
+    REQUIRE(getCapability("vmci") == static_cast<bool>(NETCOM_TEST_EXPECTED_VMCI));
+}
