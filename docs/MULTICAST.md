@@ -1,0 +1,111 @@
+# Multicast
+
+This document describes how netcom sends one datagram to every interested host: the groups and ports of the
+repository, IGMP and the reach of a datagram, the endpoint forms of the multicast transports of libzmq 4.3.5 and the
+lab that tests all of them without a real network. It is the source of the lectures L110 to L117.
+
+## 1. Groups, IGMP and TTL
+
+A multicast sender sends one datagram to a group address, and the network copies it to every host that joined the
+group. A stadium with a wall of 400 screens sends a game snapshot once, not 400 times: the cost of the sender and of
+its link stays the cost of one receiver.
+
+| Range | Scope | Use in netcom |
+|---|---|---|
+| `224.0.0.0/24` | link-local, never routed: `224.0.0.1` all hosts, `224.0.0.22` the IGMPv3 reports | none, the kernel sends the reports |
+| `239.0.0.0/8` | administratively scoped (RFC 2365), the private range of multicast | the route of the lab |
+| `239.192.0.0/14` | organisation-local scope inside `239.0.0.0/8` | the groups `239.192.20.0/24` of the table in section 2 |
+
+- **Joining** a group is a local decision of a receiver. The kernel sends an IGMP membership report (IGMPv3 type
+  `0x22` to `224.0.0.22`, TTL 1, ToS `0xC0`) and lists the group in `/proc/net/igmp`, in host byte order:
+  `239.192.20.1` is `0114C0EF` there.
+- **Snooping switches** read the reports and send a group only to the ports with members. A switch without snooping
+  floods every group to every port, so a busy group loads every host of the segment.
+- **TTL** is the reach of a datagram: every router decrements it and drops the datagram at zero. TTL 1, the default of
+  the kernel and of `ZMQ_MULTICAST_HOPS`, keeps a datagram on its own segment. The site router keeps `239.192.x.y`
+  inside the site whatever the TTL.
+- **No delivery promise.** UDP multicast loses what the network drops, and nothing tells the sender or the receiver.
+  PGM and NORM repair losses with NAKs, the lectures L114 to L116 build them.
+
+## 2. Ports and groups
+
+The data ports 5540 to 5555 and the control ports 5650 to 5656 were free in netcom 1.4.0. `Settings.h` holds every
+value of the table, and `tests/test_Settings.cpp` checks that each is unique and in its range.
+
+| Port | Group | User | Lecture |
+|---|---|---|---|
+| 5540 | `239.192.20.1` | example 43, RADIO and DISH | L111 |
+| 5541 | | example 44, DGRAM gateway, unicast | L112 |
+| 5542 to 5545 | `239.192.20.2` | `netcom_arena_lanfeed`, one port per room node, `--node N` uses 5541 + N | L113 |
+| 5546 | `239.192.20.3` | example 45, epgm | L114 |
+| 5547 | `239.192.20.4` | example 46, norm | L116 |
+| 5548 | `239.192.20.5` | `netcom_fleet_floor`, epgm | L117 |
+| 5549 to 5554 | | the WebSocket, VMCI, TIPC and multi-homed examples and programs of S22 and S23 | L118 to L123 |
+| 5555 | | spare | |
+| 5650 | | control of `netcom_arena_lanfeed` | L113 |
+| 5651 | | control of `netcom_fleet_floor` | L117 |
+| 5652 to 5656 | | control of the programs of S22 and later, 5656 spare | |
+
+The groups never leave the host or the lab: the organisation-local scope keeps them inside a site, and TTL 1 keeps
+them on their segment.
+
+## 3. Endpoint forms and socket types
+
+| Transport | Endpoint | Built by | Socket types |
+|---|---|---|---|
+| udp | `udp://127.0.0.1;239.192.20.1:5540`, `udp://239.192.20.1:5540` without an interface | `Endpoint::getMulticastEndpoint(TransportType::UDP, ...)` | `DISH` and `DGRAM` bind, only `RADIO` connects (draft API) |
+| udp, unicast | `udp://127.0.0.1:5541`, `udp://*:5541` binds every interface | `Endpoint::getUdpEndpoint` | the same |
+| epgm | `epgm://127.0.0.1;239.192.20.3:5546` | `Endpoint::getMulticastEndpoint(TransportType::EPGM, ...)` | `PUB`, `XPUB`, `SUB`, `XSUB` |
+| pgm | `pgm://10.9.0.1;239.192.20.3:5546` | `Endpoint::getMulticastEndpoint(TransportType::PGM, ...)` | the same, and `CAP_NET_RAW` |
+| norm | `norm://7,lo;239.192.20.4:5547`, node id 7 | `Endpoint::getNormEndpoint` | the same (draft options) |
+
+- Every other socket type fails the bind and the connect with `ENOCOMPATPROTO`: a `PUB` on udp, a `RADIO` that binds,
+  a `DISH` that connects, a `REP` or a `PULL` on pgm, epgm or norm.
+- On pgm, epgm and norm a bind is a connect: both join the group, there is no listener and no peer.
+- The interface of udp is an address, a name such as `lo` or nothing; without one the kernel follows its multicast
+  route. OpenPGM needs the IPv4 address of the interface: `lo` by name fails with `EINVAL`, so
+  `getMulticastEndpoint` returns an empty text for a name or an empty interface of pgm and epgm. NORM takes a name.
+- `Endpoint::isMulticastEndpoint` accepts udp, pgm, epgm and norm with a group of `224.0.0.0/4` and a port, and
+  `Endpoint::getTransportType` names the transport of any scheme of libzmq 4.3.5 (`tcp`, `inproc`, `ipc`, `udp`,
+  `pgm`, `epgm`, `norm`, `ws`, `wss`, `tipc`, `vmci`).
+
+## 4. The lab
+
+`tools/multicast_lab.sh` runs a command in an unprivileged user and network namespace that never touches a real NIC:
+
+- `lo` is up, and the dummy device `d0` has the multicast flag and the address `10.9.0.1/24`.
+- The route `239.0.0.0/8 dev d0` sends a group without an interface to `d0`, as the default route of a host sends it to
+  its NIC. `--no-route` leaves it out, then a send to a group without an interface fails in silence.
+- `d0` stands for the NIC of a real host and drops what it sends; a receiver of the same host gets the copy that the
+  kernel loops back. `--loss PERCENT` drops packets of `lo` with netem.
+- The user who starts the lab is the root of the namespace, with `CAP_NET_ADMIN` and `CAP_NET_RAW` over its own
+  devices only: `tc`, raw pgm and the sniffer work inside, the devices and routes of the host stay as they are.
+
+The lab never uses the real NIC: a group that leaves the host reaches every host of the segment, a snooping switch
+learns it, and a test would depend on the network it runs in. Every run of the script makes a new namespace that
+disappears with its command.
+
+```
+$ tools/multicast_lab.sh show
+devices:
+lo               UNKNOWN        127.0.0.1/8 ::1/128
+d0               UNKNOWN        10.9.0.1/24 fe80::f004:3fff:fe5b:353c/64
+routes:
+10.9.0.0/24 dev d0 proto kernel scope link src 10.9.0.1
+239.0.0.0/8 dev d0 scope link
+```
+
+`tools/multicast_lab.sh sniff DEVICE -- COMMAND` prints the IPv4 headers that the device sends while the command runs,
+with `tools/lab_sniffer.py`: an `AF_PACKET` socket of the Python standard library that decodes the ToS, the TTL, IGMP,
+UDP and PGM. tcpdump does not work in the namespace, it cannot drop its privileges to its own user there.
+
+```
+IGMP 0.0.0.0 -> 224.0.0.22 tos 0xC0 (DSCP 48) ttl 1 IGMP type 0x22 v3 report: 239.192.20.1 join
+UDP 127.0.0.1 -> 239.192.20.1 tos 0x00 (DSCP 0) ttl 3 ports 48221 -> 5540 bytes 5
+IGMP 0.0.0.0 -> 224.0.0.22 tos 0xC0 (DSCP 48) ttl 1 IGMP type 0x22 v3 report: 239.192.20.1 leave
+```
+
+The lab needs Linux with unprivileged user namespaces and the modules `dummy` and `sch_netem`, which root loads once
+with `sudo modprobe dummy sch_netem`. Ubuntu 24.04 restricts unprivileged user namespaces with AppArmor;
+`sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0` allows them. Windows has no such lab, see
+docs/PLATFORMS.md.
