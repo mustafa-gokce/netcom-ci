@@ -63,6 +63,37 @@ constexpr std::chrono::milliseconds PEER_REFILL_PERIOD_MSEC
 constexpr std::chrono::milliseconds TEST_WAIT_TIMEOUT_MSEC
     = 10 * 1000ms; // wait of a test for a condition
 
+constexpr uint16_t RADIO_DISH_PORT = 5540;                    // port of the RADIO and DISH example
+constexpr std::string_view RADIO_DISH_GROUP = "239.192.20.1"; // group of the RADIO and DISH example
+constexpr uint16_t DATAGRAM_GATEWAY_PORT = 5541;              // port of the DGRAM gateway example
+constexpr uint16_t LAN_FEED_FIRST_PORT = 5542; // datagram port of the LAN feed of room node 1
+constexpr uint16_t LAN_FEED_LAST_PORT = 5545;  // datagram port of the LAN feed of room node 4
+constexpr std::string_view LAN_FEED_GROUP = "239.192.20.2";   // group of the LAN feed of the arena
+constexpr uint16_t PGM_FEED_PORT = 5546;                      // port of the epgm feed example
+constexpr std::string_view PGM_FEED_GROUP = "239.192.20.3";   // group of the epgm feed example
+constexpr uint16_t NORM_FEED_PORT = 5547;                     // port of the NORM feed example
+constexpr std::string_view NORM_FEED_GROUP = "239.192.20.4";  // group of the NORM feed example
+constexpr uint16_t FLOOR_FEED_PORT = 5548;                    // epgm port of the fleet floor relay
+constexpr std::string_view FLOOR_FEED_GROUP = "239.192.20.5"; // group of the fleet floor relay
+constexpr uint16_t WEBSOCKET_PORT = 5549;                     // port of the WebSocket example
+constexpr std::string_view WEBSOCKET_PATH = "/netcom";        // path of the WebSocket example
+constexpr uint16_t FLEET_WEB_PORT = 5550;             // WebSocket port of the fleet web relay
+constexpr std::string_view FLEET_WEB_PATH = "/fleet"; // WebSocket path of the fleet web relay
+constexpr uint16_t SECURE_WEBSOCKET_PORT = 5551;      // port of the secure WebSocket example
+constexpr uint16_t VM_TRANSPORT_PORT = 5552; // vmci port and TIPC service type of the VM example
+constexpr uint16_t MULTI_HOMED_PORT = 5553;  // port of the multi-homed REP example
+constexpr uint16_t SOCKS_PROXY_PORT = 5554;  // port of the SOCKS5 proxy of the tools
+constexpr uint16_t LAN_FEED_CONTROL_PORT = 5650;  // control port of the LAN feed of the arena
+constexpr uint16_t FLOOR_CONTROL_PORT = 5651;     // control port of the fleet floor relay
+constexpr uint16_t FLEET_WEB_CONTROL_PORT = 5652; // control port of the fleet web relay
+constexpr uint16_t LAST_VALUE_CACHE_CONTROL_PORT = 5653; // control port of the manual last value cache
+constexpr uint16_t FORWARDER_CONTROL_PORT = 5654;        // control port of the ledger forwarder
+constexpr uint16_t EDITOR_RPC_PORT = 5655; // listen port of the editor of the RPC example
+constexpr uint16_t FLUENTD_FORWARD_PORT
+    = 24224; // port of the Forward protocol of Fluentd, its default
+constexpr std::string_view MULTICAST_GROUP_PREFIX
+    = "239.192.20."; // organisation-local groups, they stay on the host and in the lab
+
 } // namespace netcom::Settings
 
 // check settings
@@ -112,5 +143,13 @@ static_assert(netcom::Settings::PEER_REFILL_PERIOD_MSEC > std::chrono::milliseco
               "Peer refill period must be positive");
 static_assert(netcom::Settings::WORKER_CREDIT_COUNT >= 1,
               "Worker credit count must be at least 1 request");
+static_assert(netcom::Settings::RADIO_DISH_PORT >= 5540
+                  && netcom::Settings::SOCKS_PROXY_PORT <= 5555,
+              "Data ports of the transport lectures must stay in 5540..5555");
+static_assert(netcom::Settings::LAN_FEED_LAST_PORT - netcom::Settings::LAN_FEED_FIRST_PORT == 3,
+              "LAN feed must have one datagram port per room node of the arena");
+static_assert(netcom::Settings::LAN_FEED_CONTROL_PORT >= 5650
+                  && netcom::Settings::EDITOR_RPC_PORT <= 5656,
+              "Control ports of the transport lectures must stay in 5650..5656");
 
 #endif // NETCOM_SETTINGS_H
