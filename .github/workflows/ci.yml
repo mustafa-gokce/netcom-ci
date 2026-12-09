@@ -382,6 +382,21 @@ jobs:
           }
           pwsh -NoProfile -File tools/run_examples.ps1 build-draft-api
           if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: WebSocket test build with its tests and examples
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: |
+          if (-not (Test-Path tools/run_websocket_test.ps1)) {
+            Write-Output 'skipped: tools/run_websocket_test.ps1 does not exist yet'
+            exit 0
+          }
+          $bin = "$env:IQTA_TOOLS/mingw730_64/bin"
+          $env:CC = "$bin/gcc.exe"
+          $env:CXX = "$bin/g++.exe"
+          pwsh -NoProfile -File tools/run_websocket_test.ps1 --build-dir build-ws 2>&1 | Tee-Object -Variable output
+          if ($LASTEXITCODE -ne 0) {
+            $output | Select-Object -Last 30 | ForEach-Object { Write-Output "::error::$_" }
+            exit 1
+          }
       - name: Build Release
         run: |
           $bin = "$env:IQTA_TOOLS/mingw730_64/bin"
