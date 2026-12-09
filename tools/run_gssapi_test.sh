@@ -11,6 +11,9 @@
 # kdb5_util, the service principal zmqtest2/<host> that the test expects with a random key in a keytab, and a KDC of
 # the current user on 127.0.0.1 and KDC_PORT. KRB5_CONFIG points the test at that realm, so the system configuration
 # and its keytabs stay untouched; the KDC is stopped on exit. The counts of the test end the output.
+# The script expects the result of the pinned libzmq: four cases pass and test_unauth_creds fails, because the GSSAPI
+# server of libzmq 4.3.5 reads the ZAP reply but never acts on a denial (src/gssapi_server.cpp), so the message of an
+# unauthorised peer arrives. Any other result, the fix of a newer pin included, fails the script.
 # It needs the Kerberos KDC and admin tools (krb5kdc, kdb5_util, kadmin.local), the krb5-gssapi development files,
 # autoconf, automake, libtool, pkg-config and make; CI installs them, and the gssapi job runs this script.
 #
@@ -172,7 +175,26 @@ for _ in $(seq 1 50); do
     sleep 0.1
 done
 
-# run the GSSAPI test of libzmq with the keytab for the server and the client role
+# run the GSSAPI test of libzmq with the keytab for the server and the client role, it fails while the fault is there
 export KRB5_KTNAME="FILE:${KEYTAB_FILE}"
 export KRB5_CLIENT_KTNAME="FILE:${KEYTAB_FILE}"
-./tests/test_security_gssapi
+TEST_STATUS=0
+TEST_OUTPUT="$(./tests/test_security_gssapi 2>&1)" || TEST_STATUS=$?
+readonly TEST_OUTPUT TEST_STATUS
+echo "${TEST_OUTPUT}"
+
+# compare each case and the counts with the result of the pinned libzmq
+EXPECTED_RESULTS=(test_valid_creds:PASS test_null_creds:PASS test_plain_creds:PASS test_vanilla_socket:PASS
+    test_unauth_creds:FAIL)
+readonly EXPECTED_RESULTS
+for result in "${EXPECTED_RESULTS[@]}"; do
+    if ! grep -q ":${result}" <<< "${TEST_OUTPUT}"; then
+        echo "unexpected result of the GSSAPI test of libzmq: no ${result}" >&2
+        exit 1
+    fi
+done
+if [[ "${TEST_STATUS}" -eq 0 ]] || ! grep -q '^5 Tests 1 Failures 0 Ignored' <<< "${TEST_OUTPUT}"; then
+    echo "unexpected counts of the GSSAPI test of libzmq: not 5 tests with the 1 known failure" >&2
+    exit 1
+fi
+echo "GSSAPI test of libzmq: 4 cases pass, test_unauth_creds fails as expected: a ZAP denial does not stop the peer"
