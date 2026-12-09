@@ -97,6 +97,31 @@ if (DEFINED ENV{NETCOM_TEST_DRAFT_API})
     set(LET_USE_DRAFT_API "$ENV{NETCOM_TEST_DRAFT_API}")
 endif()
 
+# function to get the switch of a transport test build from its environment variable, OFF when it is not set
+function(get_test_build_switch NAME OUTPUT)
+    set(${OUTPUT} OFF PARENT_SCOPE)
+    if (DEFINED ENV{${NAME}} AND "$ENV{${NAME}}")
+        set(${OUTPUT} ON PARENT_SCOPE)
+    endif()
+endfunction()
+
+# get the switches of the transport test builds
+get_test_build_switch(NETCOM_TEST_WEBSOCKET NETCOM_HAVE_WS)
+get_test_build_switch(NETCOM_TEST_TLS NETCOM_HAVE_WSS)
+get_test_build_switch(NETCOM_TEST_PGM NETCOM_HAVE_PGM)
+get_test_build_switch(NETCOM_TEST_NORM NETCOM_HAVE_NORM)
+get_test_build_switch(NETCOM_TEST_VMCI NETCOM_HAVE_VMCI)
+
+# let the TLS test build include the WebSocket transport
+if (NETCOM_HAVE_WSS)
+    set(NETCOM_HAVE_WS ON)
+endif()
+
+# let the TLS and NORM test builds use the draft API, their socket options are draft names
+if (NETCOM_HAVE_WSS OR NETCOM_HAVE_NORM)
+    set(LET_USE_DRAFT_API ON)
+endif()
+
 # find the install directories and the thread library
 include(GNUInstallDirs)
 find_package(Threads REQUIRED)
@@ -148,6 +173,50 @@ set(WITH_PERF_TOOL OFF)
 set(ENABLE_CPACK OFF)
 set(ENABLE_PRECOMPILED OFF)
 
+# build libzmq with the WebSocket transport of the WebSocket test build and its builtin SHA1
+if (NETCOM_HAVE_WS)
+    set(ENABLE_WS ON)
+    set(WITH_NSS OFF)
+endif()
+
+# build libzmq with the secure WebSocket transport of the TLS test build, libzmq leaves it out when GnuTLS is missing
+if (NETCOM_HAVE_WSS)
+    set(WITH_TLS ON)
+endif()
+
+# build libzmq with the OpenPGM that tools/build_openpgm.sh installed into the build directory of the PGM test build
+if (NETCOM_HAVE_PGM)
+    set(OPENPGM_PREFIX ${PROJECT_BINARY_DIR}/openpgm)
+    if (NOT EXISTS ${OPENPGM_PREFIX}/lib/pkgconfig/openpgm-5.3.pc)
+        message(FATAL_ERROR "OpenPGM is missing, run tools/build_openpgm.sh --build-dir ${PROJECT_BINARY_DIR}")
+    endif()
+    set(WITH_OPENPGM ON)
+    set(OPENPGM_PKGCONFIG_NAME openpgm-5.3)
+    set(ENV{PKG_CONFIG_PATH} ${OPENPGM_PREFIX}/lib/pkgconfig)
+endif()
+
+# build NORM and its protolib of the NORM test build and let libzmq find the NORM target without a search
+if (NETCOM_HAVE_NORM)
+    set(NORM_CUSTOM_PROTOLIB_VERSION ./protolib CACHE STRING "Use the protolib submodule of NORM" FORCE)
+    set(CMAKE_POLICY_DEFAULT_CMP0090 NEW)
+    add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/dep/norm)
+    add_library(norm::norm ALIAS norm)
+    file(WRITE ${PROJECT_BINARY_DIR}/modules/Findnorm.cmake
+        "set(norm_FOUND TRUE)\n"
+    )
+    set(WITH_NORM ON)
+endif()
+
+# build libzmq with the VMCI header that tools/fetch_vmci_headers.sh wrote into the build directory of the VMCI build
+if (NETCOM_HAVE_VMCI)
+    set(VMCI_INCLUDE_DIRS ${PROJECT_BINARY_DIR}/vmci)
+    if (NOT EXISTS ${VMCI_INCLUDE_DIRS}/vmci_sockets.h)
+        message(FATAL_ERROR "The VMCI header is missing, run tools/fetch_vmci_headers.sh --build-dir ${PROJECT_BINARY_DIR}")
+    endif()
+    set(WITH_VMCI ON)
+    set(LIBZMQ_PEDANTIC OFF)
+endif()
+
 # let the feature checks of libzmq, which run as strict C11, see the Linux socket options of the system headers
 if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set(NETCOM_REQUIRED_DEFINITIONS ${CMAKE_REQUIRED_DEFINITIONS})
@@ -172,6 +241,26 @@ endif()
 get_directory_property(LIBZMQ_VERSION_MAJOR DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/dep/libzmq DEFINITION ZMQ_VERSION_MAJOR)
 get_directory_property(LIBZMQ_VERSION_MINOR DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/dep/libzmq DEFINITION ZMQ_VERSION_MINOR)
 get_directory_property(LIBZMQ_VERSION_PATCH DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/dep/libzmq DEFINITION ZMQ_VERSION_PATCH)
+
+# check the secure WebSocket transport of libzmq, it exists only when the TLS test build found GnuTLS
+get_directory_property(LIBZMQ_HAVE_WSS DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/dep/libzmq DEFINITION ZMQ_HAVE_WSS)
+if (LIBZMQ_HAVE_WSS)
+    set(LIBZMQ_HAVE_WSS ON)
+else()
+    set(LIBZMQ_HAVE_WSS OFF)
+endif()
+
+# let the consumers of libzmq find the OpenPGM library, pkg-config names it without its directory
+if (NETCOM_HAVE_PGM)
+    target_link_directories(libzmq-static INTERFACE $<BUILD_INTERFACE:${OPENPGM_PREFIX}/lib>)
+endif()
+
+# give the object library of libzmq the NORM headers through the NORM target, WITH_NORM links only the libraries
+if (NETCOM_HAVE_NORM AND TARGET objects)
+    target_link_libraries(objects PRIVATE
+        norm
+    )
+endif()
 
 # disable the tests of cppzmq
 set(CPPZMQ_BUILD_TESTS OFF)
@@ -1007,6 +1096,50 @@ if (NETCOM_BUILD_TESTS)
             tests/test_DraftApi.cpp
         )
     endif()
+
+    # the transport test builds expect their transports, the default build expects none of them
+    target_compile_definitions(${PROJECT_NAME}_test PRIVATE
+        NETCOM_TEST_EXPECTED_WS=$<BOOL:${NETCOM_HAVE_WS}>
+        NETCOM_TEST_EXPECTED_WSS=$<BOOL:${LIBZMQ_HAVE_WSS}>
+        NETCOM_TEST_EXPECTED_PGM=$<BOOL:${NETCOM_HAVE_PGM}>
+        NETCOM_TEST_EXPECTED_NORM=$<BOOL:${NETCOM_HAVE_NORM}>
+        NETCOM_TEST_EXPECTED_VMCI=$<BOOL:${NETCOM_HAVE_VMCI}>
+    )
+
+    # the WebSocket tests are built only in the WebSocket and TLS test builds
+    if (NETCOM_HAVE_WS)
+        target_sources(${PROJECT_NAME}_test PRIVATE
+            tests/test_TransportWebSocket.cpp
+        )
+    endif()
+
+    # the secure WebSocket tests are built only in the TLS test build
+    if (NETCOM_HAVE_WSS)
+        target_sources(${PROJECT_NAME}_test PRIVATE
+            tests/test_DraftSecureWebSocket.cpp
+        )
+    endif()
+
+    # the PGM tests are built only in the PGM test build
+    if (NETCOM_HAVE_PGM)
+        target_sources(${PROJECT_NAME}_test PRIVATE
+            tests/test_TransportPgm.cpp
+        )
+    endif()
+
+    # the NORM tests are built only in the NORM test build
+    if (NETCOM_HAVE_NORM)
+        target_sources(${PROJECT_NAME}_test PRIVATE
+            tests/test_DraftNorm.cpp
+        )
+    endif()
+
+    # the VMCI and TIPC tests are built only in the VMCI test build
+    if (NETCOM_HAVE_VMCI)
+        target_sources(${PROJECT_NAME}_test PRIVATE
+            tests/test_TransportVm.cpp
+        )
+    endif()
 endif()
 
 # copy the golden files of the tests next to the test executable
@@ -1191,4 +1324,6 @@ message(STATUS ">>> CXX_COMPILER        : ${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_C
 message(STATUS ">>> LIBZMQ_VERSION      : ${LIBZMQ_VERSION_MAJOR}.${LIBZMQ_VERSION_MINOR}.${LIBZMQ_VERSION_PATCH}")
 message(STATUS ">>> LIBZMQ_CURVE        : ${LIBZMQ_HAVE_CURVE}    ")
 message(STATUS ">>> LET_USE_DRAFT_API   : ${LET_USE_DRAFT_API}    ")
+message(STATUS ">>> TEST_TRANSPORTS     : ws=${NETCOM_HAVE_WS} wss=${LIBZMQ_HAVE_WSS} pgm=${NETCOM_HAVE_PGM}")
+message(STATUS ">>> TEST_TRANSPORTS     : norm=${NETCOM_HAVE_NORM} vmci=${NETCOM_HAVE_VMCI}")
 message(STATUS "###################################################")
