@@ -61,6 +61,63 @@ namespace {
     return std::string(address);
 }
 
+/*
+ * Check whether a text is an IPv4 address of four decimal parts from 0 to 255 and get its first part.
+ */
+[[nodiscard]] bool getIpv4FirstPart(const std::string_view text, uint32_t &firstPart)
+{
+    // address must have four parts of one to three digits
+    static constexpr size_t partCount = 4;
+    static constexpr size_t maximumPartSize = 3;
+    static constexpr uint32_t maximumPartValue = 255;
+    static constexpr std::string_view decimalDigits = "0123456789";
+    std::string_view rest = text;
+    for (size_t partIndex = 0; partIndex < partCount; ++partIndex) {
+        // part ends at the next dot, the last one at the end of the text
+        const bool lastPart = partIndex + 1 == partCount;
+        const size_t separatorIndex = lastPart ? rest.size() : rest.find('.');
+        if (separatorIndex == std::string_view::npos || separatorIndex == 0
+            || separatorIndex > maximumPartSize) {
+            return false;
+        }
+
+        // part must be decimal and fit a byte
+        const std::string_view part = rest.substr(0, separatorIndex);
+        uint32_t partAsNumber = 0;
+        if (part.find_first_not_of(decimalDigits) != std::string_view::npos
+            || !Utils::parseUint32(part, partAsNumber) || partAsNumber > maximumPartValue) {
+            return false;
+        }
+
+        // keep the first part and go on behind the dot
+        if (partIndex == 0) {
+            firstPart = partAsNumber;
+        }
+        rest = lastPart ? std::string_view() : rest.substr(separatorIndex + 1);
+    }
+
+    // address parsed successfully
+    return true;
+}
+
+/*
+ * Get the multicast endpoint of a scheme, an optional interface, a group and a port.
+ */
+[[nodiscard]] std::string getGroupEndpoint(const std::string_view scheme,
+                                           const std::string_view interface,
+                                           const std::string_view group,
+                                           const uint16_t port)
+{
+    // an empty interface stays out
+    std::string endpoint(scheme);
+    if (!interface.empty()) {
+        endpoint += std::string(interface) + std::string(Definitions::INTERFACE_SEPARATOR);
+    }
+
+    // expose the endpoint with the group and the port
+    return endpoint + std::string(group) + ":" + std::to_string(port);
+}
+
 } // namespace
 
 std::string getTcpEndpoint(const std::string_view address, const uint16_t port)
@@ -131,6 +188,141 @@ bool isInprocEndpoint(const std::string_view text)
     // expose whether the text holds a name behind the in-process scheme
     return isPrefixed(text, Definitions::INPROC_ENDPOINT_PREFIX)
            && text.size() > Definitions::INPROC_ENDPOINT_PREFIX.size();
+}
+
+std::string getUdpEndpoint(const std::string_view address, const uint16_t port)
+{
+    // expose the endpoint of the address and the port
+    return std::string(Definitions::UDP_ENDPOINT_PREFIX) + std::string(address) + ":"
+           + std::to_string(port);
+}
+
+std::string getMulticastEndpoint(const Definitions::TransportType transportType,
+                                 const std::string_view interface,
+                                 const std::string_view group,
+                                 const uint16_t port)
+{
+    // UDP takes an interface by name, by address or none
+    if (transportType == Definitions::TransportType::UDP) {
+        return getGroupEndpoint(Definitions::UDP_ENDPOINT_PREFIX, interface, group, port);
+    }
+
+    // transport must be one of the two forms of PGM
+    if (transportType != Definitions::TransportType::PGM
+        && transportType != Definitions::TransportType::EPGM) {
+        return {};
+    }
+
+    // OpenPGM needs the IPv4 address of the interface
+    uint32_t firstPart = 0;
+    if (!getIpv4FirstPart(interface, firstPart)) {
+        return {};
+    }
+
+    // expose the endpoint of the scheme of the transport
+    const std::string_view scheme = transportType == Definitions::TransportType::PGM
+                                        ? Definitions::PGM_ENDPOINT_PREFIX
+                                        : Definitions::EPGM_ENDPOINT_PREFIX;
+    return getGroupEndpoint(scheme, interface, group, port);
+}
+
+std::string getNormEndpoint(const uint32_t nodeId,
+                            const std::string_view interface,
+                            const std::string_view group,
+                            const uint16_t port)
+{
+    // node id zero leaves the choice to NORM
+    if (nodeId == 0) {
+        return getGroupEndpoint(Definitions::NORM_ENDPOINT_PREFIX, interface, group, port);
+    }
+
+    // expose the endpoint with the node id before the interface
+    const std::string scheme = std::string(Definitions::NORM_ENDPOINT_PREFIX)
+                               + std::to_string(nodeId)
+                               + std::string(Definitions::NODE_ID_SEPARATOR);
+    return getGroupEndpoint(scheme, interface, group, port);
+}
+
+bool isMulticastEndpoint(const std::string_view text)
+{
+    // transport must be one that multicasts
+    const Definitions::TransportType transportType = getTransportType(text);
+    if (transportType != Definitions::TransportType::UDP
+        && transportType != Definitions::TransportType::PGM
+        && transportType != Definitions::TransportType::EPGM
+        && transportType != Definitions::TransportType::NORM) {
+        return false;
+    }
+
+    // drop the scheme, the interface and the node id of NORM
+    static constexpr std::string_view schemeSeparator = "://";
+    std::string_view address = text.substr(text.find(schemeSeparator) + schemeSeparator.size());
+    const size_t interfaceSeparatorIndex = address.rfind(Definitions::INTERFACE_SEPARATOR);
+    if (interfaceSeparatorIndex != std::string_view::npos) {
+        address = address.substr(interfaceSeparatorIndex + 1);
+    }
+    if (transportType == Definitions::TransportType::NORM
+        && address.find(Definitions::NODE_ID_SEPARATOR) != std::string_view::npos) {
+        address = address.substr(address.find(Definitions::NODE_ID_SEPARATOR) + 1);
+    }
+
+    // group must stand before a port of 1 to 65535
+    static constexpr std::string_view decimalDigits = "0123456789";
+    const size_t portSeparatorIndex = address.rfind(':');
+    uint16_t portAsNumber = 0;
+    if (portSeparatorIndex == std::string_view::npos
+        || address.substr(portSeparatorIndex + 1).find_first_not_of(decimalDigits)
+               != std::string_view::npos
+        || !Utils::parseUint16(address.substr(portSeparatorIndex + 1), portAsNumber)
+        || portAsNumber == 0) {
+        return false;
+    }
+
+    // expose whether the group is an IPv4 address of 224.0.0.0/4
+    static constexpr uint32_t firstMulticastPart = 224;
+    static constexpr uint32_t lastMulticastPart = 239;
+    uint32_t firstPart = 0;
+    return getIpv4FirstPart(address.substr(0, portSeparatorIndex), firstPart)
+           && firstPart >= firstMulticastPart && firstPart <= lastMulticastPart;
+}
+
+Definitions::TransportType getTransportType(const std::string_view text)
+{
+    // compare the text with the scheme of every transport of libzmq 4.3.5
+    if (isPrefixed(text, Definitions::TCP_ENDPOINT_PREFIX)) {
+        return Definitions::TransportType::TCP;
+    }
+    if (isPrefixed(text, Definitions::INPROC_ENDPOINT_PREFIX)) {
+        return Definitions::TransportType::INPROC;
+    }
+    if (isPrefixed(text, Definitions::IPC_ENDPOINT_PREFIX)) {
+        return Definitions::TransportType::IPC;
+    }
+    if (isPrefixed(text, Definitions::UDP_ENDPOINT_PREFIX)) {
+        return Definitions::TransportType::UDP;
+    }
+    if (isPrefixed(text, Definitions::EPGM_ENDPOINT_PREFIX)) {
+        return Definitions::TransportType::EPGM;
+    }
+    if (isPrefixed(text, Definitions::PGM_ENDPOINT_PREFIX)) {
+        return Definitions::TransportType::PGM;
+    }
+    if (isPrefixed(text, Definitions::NORM_ENDPOINT_PREFIX)) {
+        return Definitions::TransportType::NORM;
+    }
+    if (isPrefixed(text, Definitions::WSS_ENDPOINT_PREFIX)) {
+        return Definitions::TransportType::WSS;
+    }
+    if (isPrefixed(text, Definitions::WS_ENDPOINT_PREFIX)) {
+        return Definitions::TransportType::WS;
+    }
+    if (isPrefixed(text, Definitions::TIPC_ENDPOINT_PREFIX)) {
+        return Definitions::TransportType::TIPC;
+    }
+    if (isPrefixed(text, Definitions::VMCI_ENDPOINT_PREFIX)) {
+        return Definitions::TransportType::VMCI;
+    }
+    return Definitions::TransportType::UNKNOWN;
 }
 
 } // namespace netcom::Endpoint

@@ -3,6 +3,7 @@
 
 #include <catch2/catch_all.hpp>
 
+#include "../core/include/Definitions.h"
 #include "../core/include/Endpoint.h"
 
 using namespace netcom;
@@ -130,4 +131,159 @@ TEST_CASE_METHOD(TestEndpoint,
     REQUIRE_FALSE(Endpoint::isInprocEndpoint("inproc:/workers"));
     REQUIRE_FALSE(Endpoint::isInprocEndpoint("tcp://127.0.0.1:5555"));
     REQUIRE_FALSE(Endpoint::isInprocEndpoint("ipc://workers"));
+}
+
+TEST_CASE_METHOD(TestEndpoint,
+                 "UDP endpoints join the address and the port",
+                 "[Endpoint][getUdpEndpoint]")
+{
+    // check an address, a name and the wildcard address
+    REQUIRE(Endpoint::getUdpEndpoint("127.0.0.1", 5541) == "udp://127.0.0.1:5541");
+    REQUIRE(Endpoint::getUdpEndpoint("lo", 5541) == "udp://lo:5541");
+    REQUIRE(Endpoint::getUdpEndpoint("*", 5541) == "udp://*:5541");
+}
+
+TEST_CASE_METHOD(TestEndpoint,
+                 "Multicast endpoints put the interface before the group",
+                 "[Endpoint][getMulticastEndpoint]")
+{
+    // check UDP with an address, a name and without an interface
+    REQUIRE(Endpoint::getMulticastEndpoint(Definitions::TransportType::UDP,
+                                           "127.0.0.1",
+                                           "239.192.20.1",
+                                           5540)
+            == "udp://127.0.0.1;239.192.20.1:5540");
+    REQUIRE(
+        Endpoint::getMulticastEndpoint(Definitions::TransportType::UDP, "lo", "239.192.20.1", 5540)
+        == "udp://lo;239.192.20.1:5540");
+    REQUIRE(Endpoint::getMulticastEndpoint(Definitions::TransportType::UDP, "", "239.192.20.1", 5540)
+            == "udp://239.192.20.1:5540");
+
+    // check PGM and EPGM with the address of the interface
+    REQUIRE(Endpoint::getMulticastEndpoint(Definitions::TransportType::EPGM,
+                                           "127.0.0.1",
+                                           "239.192.20.3",
+                                           5546)
+            == "epgm://127.0.0.1;239.192.20.3:5546");
+    REQUIRE(Endpoint::getMulticastEndpoint(Definitions::TransportType::PGM,
+                                           "10.9.0.1",
+                                           "239.192.20.3",
+                                           5546)
+            == "pgm://10.9.0.1;239.192.20.3:5546");
+}
+
+TEST_CASE_METHOD(TestEndpoint,
+                 "Multicast endpoints of PGM refuse an interface name and other transports",
+                 "[Endpoint][getMulticastEndpoint]")
+{
+    // check the interfaces that OpenPGM refuses
+    REQUIRE(
+        Endpoint::getMulticastEndpoint(Definitions::TransportType::EPGM, "lo", "239.192.20.3", 5546)
+            .empty());
+    REQUIRE(Endpoint::getMulticastEndpoint(Definitions::TransportType::PGM, "", "239.192.20.3", 5546)
+                .empty());
+    REQUIRE(Endpoint::getMulticastEndpoint(Definitions::TransportType::EPGM,
+                                           "127.0.0.256",
+                                           "239.192.20.3",
+                                           5546)
+                .empty());
+
+    // check the transports that have no such endpoint
+    REQUIRE(Endpoint::getMulticastEndpoint(Definitions::TransportType::TCP,
+                                           "127.0.0.1",
+                                           "239.192.20.1",
+                                           5540)
+                .empty());
+    REQUIRE(
+        Endpoint::getMulticastEndpoint(Definitions::TransportType::NORM, "lo", "239.192.20.4", 5547)
+            .empty());
+}
+
+TEST_CASE_METHOD(TestEndpoint,
+                 "NORM endpoints put the node id before the interface",
+                 "[Endpoint][getNormEndpoint]")
+{
+    // check a node id, node id zero and an endpoint without an interface
+    REQUIRE(Endpoint::getNormEndpoint(7, "lo", "239.192.20.4", 5547)
+            == "norm://7,lo;239.192.20.4:5547");
+    REQUIRE(Endpoint::getNormEndpoint(0, "lo", "239.192.20.4", 5547)
+            == "norm://lo;239.192.20.4:5547");
+    REQUIRE(Endpoint::getNormEndpoint(0, "", "239.192.20.4", 5547) == "norm://239.192.20.4:5547");
+}
+
+TEST_CASE_METHOD(TestEndpoint,
+                 "Multicast endpoint check accepts every multicast transport with a group",
+                 "[Endpoint][isMulticastEndpoint]")
+{
+    // check the built endpoints
+    REQUIRE(Endpoint::isMulticastEndpoint(
+        Endpoint::getMulticastEndpoint(Definitions::TransportType::UDP,
+                                       "127.0.0.1",
+                                       "239.192.20.1",
+                                       5540)));
+    REQUIRE(Endpoint::isMulticastEndpoint(
+        Endpoint::getMulticastEndpoint(Definitions::TransportType::EPGM,
+                                       "127.0.0.1",
+                                       "239.192.20.3",
+                                       5546)));
+    REQUIRE(Endpoint::isMulticastEndpoint(Endpoint::getNormEndpoint(7, "lo", "239.192.20.4", 5547)));
+
+    // check the edges of 224.0.0.0/4 and the forms without an interface
+    REQUIRE(Endpoint::isMulticastEndpoint("udp://224.0.0.1:5540"));
+    REQUIRE(Endpoint::isMulticastEndpoint("udp://239.255.255.255:5540"));
+    REQUIRE(Endpoint::isMulticastEndpoint("norm://7,239.192.20.4:5547"));
+    REQUIRE(Endpoint::isMulticastEndpoint("pgm://10.9.0.1;239.192.20.3:65535"));
+}
+
+TEST_CASE_METHOD(TestEndpoint,
+                 "Multicast endpoint check rejects unicast and broken endpoints",
+                 "[Endpoint][isMulticastEndpoint]")
+{
+    // check unicast groups and the edges outside 224.0.0.0/4
+    REQUIRE_FALSE(Endpoint::isMulticastEndpoint("udp://127.0.0.1:5541"));
+    REQUIRE_FALSE(Endpoint::isMulticastEndpoint("udp://223.255.255.255:5540"));
+    REQUIRE_FALSE(Endpoint::isMulticastEndpoint("udp://240.0.0.1:5540"));
+    REQUIRE_FALSE(Endpoint::isMulticastEndpoint("udp://*:5540"));
+
+    // check broken groups and ports
+    REQUIRE_FALSE(Endpoint::isMulticastEndpoint("udp://239.192.20:5540"));
+    REQUIRE_FALSE(Endpoint::isMulticastEndpoint("udp://239.192.20.1.1:5540"));
+    REQUIRE_FALSE(Endpoint::isMulticastEndpoint("udp://239.192.20.256:5540"));
+    REQUIRE_FALSE(Endpoint::isMulticastEndpoint("udp://239.192.20.1:0"));
+    REQUIRE_FALSE(Endpoint::isMulticastEndpoint("udp://239.192.20.1:65536"));
+    REQUIRE_FALSE(Endpoint::isMulticastEndpoint("udp://239.192.20.1"));
+
+    // check the transports that do not multicast
+    REQUIRE_FALSE(Endpoint::isMulticastEndpoint("tcp://239.192.20.1:5540"));
+    REQUIRE_FALSE(Endpoint::isMulticastEndpoint("ws://239.192.20.1:5540"));
+    REQUIRE_FALSE(Endpoint::isMulticastEndpoint(""));
+}
+
+TEST_CASE_METHOD(TestEndpoint,
+                 "Transport of an endpoint follows its scheme",
+                 "[Endpoint][getTransportType]")
+{
+    // check every scheme of libzmq 4.3.5
+    REQUIRE(Endpoint::getTransportType("tcp://127.0.0.1:5555") == Definitions::TransportType::TCP);
+    REQUIRE(Endpoint::getTransportType("inproc://workers") == Definitions::TransportType::INPROC);
+    REQUIRE(Endpoint::getTransportType("ipc:///tmp/netcom.ipc") == Definitions::TransportType::IPC);
+    REQUIRE(Endpoint::getTransportType("udp://127.0.0.1:5541") == Definitions::TransportType::UDP);
+    REQUIRE(Endpoint::getTransportType("pgm://10.9.0.1;239.192.20.3:5546")
+            == Definitions::TransportType::PGM);
+    REQUIRE(Endpoint::getTransportType("epgm://127.0.0.1;239.192.20.3:5546")
+            == Definitions::TransportType::EPGM);
+    REQUIRE(Endpoint::getTransportType("norm://7,lo;239.192.20.4:5547")
+            == Definitions::TransportType::NORM);
+    REQUIRE(Endpoint::getTransportType("ws://127.0.0.1:5549/netcom")
+            == Definitions::TransportType::WS);
+    REQUIRE(Endpoint::getTransportType("wss://localhost:5551/netcom")
+            == Definitions::TransportType::WSS);
+    REQUIRE(Endpoint::getTransportType("tipc://{5552,0,0}") == Definitions::TransportType::TIPC);
+    REQUIRE(Endpoint::getTransportType("vmci://1:5552") == Definitions::TransportType::VMCI);
+
+    // check schemes that libzmq 4.3.5 does not know
+    REQUIRE(Endpoint::getTransportType("vsock://1:5552") == Definitions::TransportType::UNKNOWN);
+    REQUIRE(Endpoint::getTransportType("TCP://127.0.0.1:5555")
+            == Definitions::TransportType::UNKNOWN);
+    REQUIRE(Endpoint::getTransportType("127.0.0.1:5555") == Definitions::TransportType::UNKNOWN);
 }
