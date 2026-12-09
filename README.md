@@ -91,6 +91,7 @@ Packet Based Networking Library in Plain C++17 with ZeroMQ and MessagePack for L
 5. Run the load driver of a case study at its smoke size: `tools/run_load_test.sh ledger --size smoke --build-dir build`
 6. Run a case study by its run book with its start order, metrics, alerts and procedures: [docs/LEDGER.md](docs/LEDGER.md) section 6, [docs/JOBQ.md](docs/JOBQ.md) section 8, [docs/FLEETSCOPE.md](docs/FLEETSCOPE.md) section 15 and [docs/ARENA.md](docs/ARENA.md) section 6
 7. Install the key files of a service with owner-only permissions: `tools/deploy_keys.sh STAGING_DIRECTORY KEY_DIRECTORY`
+8. Show the multicast lab, a user and network namespace with a dummy NIC, and what its devices send: `tools/multicast_lab.sh show`, `tools/multicast_lab.sh sniff lo -- COMMAND` ([docs/MULTICAST.md](docs/MULTICAST.md))
 
 ### Windows
 1. Open PowerShell 7 with the path of the build steps.
