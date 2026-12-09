@@ -26,8 +26,18 @@ constexpr uint16_t MAXIMUM_GENERIC_MESSAGE_TYPE = 0x00FF; // highest message typ
 
 constexpr std::string_view TCP_ENDPOINT_PREFIX = "tcp://";       // scheme of a TCP endpoint
 constexpr std::string_view INPROC_ENDPOINT_PREFIX = "inproc://"; // scheme of an in-process endpoint
-constexpr std::string_view IPC_ENDPOINT_PREFIX = "ipc://"; // scheme of an inter-process endpoint
-constexpr std::string_view WILDCARD_PORT = "*";            // port that the system picks on bind
+constexpr std::string_view IPC_ENDPOINT_PREFIX = "ipc://";   // scheme of an inter-process endpoint
+constexpr std::string_view WILDCARD_PORT = "*";              // port that the system picks on bind
+constexpr std::string_view UDP_ENDPOINT_PREFIX = "udp://";   // scheme of a UDP endpoint
+constexpr std::string_view PGM_ENDPOINT_PREFIX = "pgm://";   // scheme of a PGM endpoint over raw IP
+constexpr std::string_view EPGM_ENDPOINT_PREFIX = "epgm://"; // scheme of a PGM endpoint inside UDP
+constexpr std::string_view NORM_ENDPOINT_PREFIX = "norm://"; // scheme of a NORM endpoint
+constexpr std::string_view WS_ENDPOINT_PREFIX = "ws://";     // scheme of a WebSocket endpoint
+constexpr std::string_view WSS_ENDPOINT_PREFIX = "wss://"; // scheme of a WebSocket endpoint with TLS
+constexpr std::string_view TIPC_ENDPOINT_PREFIX = "tipc://"; // scheme of a TIPC endpoint
+constexpr std::string_view VMCI_ENDPOINT_PREFIX = "vmci://"; // scheme of a VMCI endpoint
+constexpr std::string_view INTERFACE_SEPARATOR = ";"; // ends the interface of a multicast endpoint
+constexpr std::string_view NODE_ID_SEPARATOR = ",";   // ends the node id of a NORM endpoint
 
 constexpr size_t CURVE_KEY_TEXT_SIZE = 40; // Z85 text of a CURVE key in characters
 constexpr size_t CURVE_KEY_SIZE = 32;      // CURVE key in bytes
@@ -85,6 +95,14 @@ enum class TransportType : uint8_t {
     INPROC = 1,  // messages between threads of one process
     TCP = 2,     // messages over TCP between hosts
     IPC = 3,     // messages between processes of one host
+    UDP = 4,     // datagrams of RADIO, DISH and DGRAM, unicast or multicast, nothing repaired
+    PGM = 5,     // reliable multicast of PGM over raw IP, needs the right of raw sockets
+    EPGM = 6,    // reliable multicast of PGM inside UDP
+    NORM = 7,    // reliable multicast of NORM with NACKs and forward error correction
+    WS = 8,      // messages over WebSocket for browsers
+    WSS = 9,     // messages over WebSocket with TLS
+    TIPC = 10,   // messages over TIPC between the nodes of a cluster
+    VMCI = 11,   // messages between a virtual machine and its host over VMCI or vsock
 };
 
 /*

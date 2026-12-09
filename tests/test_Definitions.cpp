@@ -79,6 +79,14 @@ TEST_CASE_METHOD(TestDefinitions,
     REQUIRE(Definitions::fromTransportType(Definitions::TransportType::INPROC) == "INPROC");
     REQUIRE(Definitions::fromTransportType(Definitions::TransportType::TCP) == "TCP");
     REQUIRE(Definitions::fromTransportType(Definitions::TransportType::IPC) == "IPC");
+    REQUIRE(Definitions::fromTransportType(Definitions::TransportType::UDP) == "UDP");
+    REQUIRE(Definitions::fromTransportType(Definitions::TransportType::PGM) == "PGM");
+    REQUIRE(Definitions::fromTransportType(Definitions::TransportType::EPGM) == "EPGM");
+    REQUIRE(Definitions::fromTransportType(Definitions::TransportType::NORM) == "NORM");
+    REQUIRE(Definitions::fromTransportType(Definitions::TransportType::WS) == "WS");
+    REQUIRE(Definitions::fromTransportType(Definitions::TransportType::WSS) == "WSS");
+    REQUIRE(Definitions::fromTransportType(Definitions::TransportType::TIPC) == "TIPC");
+    REQUIRE(Definitions::fromTransportType(Definitions::TransportType::VMCI) == "VMCI");
 
     // check a value outside the enum
     REQUIRE(Definitions::fromTransportType(static_cast<Definitions::TransportType>(0xFF))
@@ -94,11 +102,35 @@ TEST_CASE_METHOD(TestDefinitions,
     REQUIRE(Definitions::toTransportType("INPROC") == Definitions::TransportType::INPROC);
     REQUIRE(Definitions::toTransportType("TCP") == Definitions::TransportType::TCP);
     REQUIRE(Definitions::toTransportType("IPC") == Definitions::TransportType::IPC);
+    REQUIRE(Definitions::toTransportType("UDP") == Definitions::TransportType::UDP);
+    REQUIRE(Definitions::toTransportType("PGM") == Definitions::TransportType::PGM);
+    REQUIRE(Definitions::toTransportType("EPGM") == Definitions::TransportType::EPGM);
+    REQUIRE(Definitions::toTransportType("NORM") == Definitions::TransportType::NORM);
+    REQUIRE(Definitions::toTransportType("WS") == Definitions::TransportType::WS);
+    REQUIRE(Definitions::toTransportType("WSS") == Definitions::TransportType::WSS);
+    REQUIRE(Definitions::toTransportType("TIPC") == Definitions::TransportType::TIPC);
+    REQUIRE(Definitions::toTransportType("VMCI") == Definitions::TransportType::VMCI);
 
     // check texts that name no value
     REQUIRE(Definitions::toTransportType("") == Definitions::TransportType::UNKNOWN);
     REQUIRE(Definitions::toTransportType("inproc") == Definitions::TransportType::UNKNOWN);
     REQUIRE(Definitions::toTransportType("INPROC ") == Definitions::TransportType::UNKNOWN);
+}
+
+TEST_CASE_METHOD(TestDefinitions,
+                 "Transport types of every libzmq transport follow the first three in order",
+                 "[Definitions][testTransportTypeValues]")
+{
+    // check that the values of the first three stay and the others follow them
+    REQUIRE(static_cast<uint8_t>(Definitions::TransportType::IPC) == 3);
+    REQUIRE(static_cast<uint8_t>(Definitions::TransportType::UDP) == 4);
+    REQUIRE(static_cast<uint8_t>(Definitions::TransportType::PGM) == 5);
+    REQUIRE(static_cast<uint8_t>(Definitions::TransportType::EPGM) == 6);
+    REQUIRE(static_cast<uint8_t>(Definitions::TransportType::NORM) == 7);
+    REQUIRE(static_cast<uint8_t>(Definitions::TransportType::WS) == 8);
+    REQUIRE(static_cast<uint8_t>(Definitions::TransportType::WSS) == 9);
+    REQUIRE(static_cast<uint8_t>(Definitions::TransportType::TIPC) == 10);
+    REQUIRE(static_cast<uint8_t>(Definitions::TransportType::VMCI) == 11);
 }
 
 TEST_CASE_METHOD(TestDefinitions,
