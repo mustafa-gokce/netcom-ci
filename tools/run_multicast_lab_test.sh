@@ -19,8 +19,8 @@
 # The exit code is 1 when an invariant failed. Linux only, the lab needs unprivileged user namespaces and the modules
 # dummy and sch_netem (docs/MULTICAST.md).
 #
-# usage: tools/run_multicast_lab_test.sh [build directory] [--build-dir DIR] [--loss PERCENT] [--autoparity N]
-#                                        [--csv FILE]
+# usage: tools/run_multicast_lab_test.sh [build directory] [--build-dir DIR] [--loss PERCENT] [--csv FILE]
+#                                        [--autoparity N]
 #
 
 set -euo pipefail
@@ -38,8 +38,8 @@ readonly HOST_NAME
 
 # print the usage text
 print_usage() {
-    echo "usage: tools/run_multicast_lab_test.sh [build directory] [--build-dir DIR] [--loss PERCENT] [--autoparity N]"
-    echo "                                        [--csv FILE]"
+    echo "usage: tools/run_multicast_lab_test.sh [build directory] [--build-dir DIR] [--loss PERCENT] [--csv FILE]"
+    echo "                                        [--autoparity N]"
     echo "  build directory  CMake build directory with the multicast examples (default ${BUILD_DIRECTORY})"
     echo "  --build-dir DIR  the same as the build directory"
     echo "  --loss PERCENT   packets of lo that netem drops in the loss cases, 1 to 90 (default 10)"
@@ -83,7 +83,8 @@ if [[ ! -d "${BUILD_DIRECTORY}" ]]; then
     exit 66
 fi
 BUILD_DIRECTORY="$(cd "${BUILD_DIRECTORY}" && pwd)"
-readonly BUILD_DIRECTORY LOSS_PERCENT AUTOPARITY CSV_FILE
+readonly BUILD_DIRECTORY LOSS_PERCENT CSV_FILE
+readonly AUTOPARITY
 
 # the log of every case stays in a work directory that the script removes on exit
 WORK_DIRECTORY="$(mktemp -d)"
