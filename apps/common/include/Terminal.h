@@ -15,7 +15,7 @@ class Terminal final
 {
 public:
     /*
-     * Terminal of a program with raw keys and ANSI drawing, the one class of the repository with a source file per platform.
+     * Terminal of a program with raw keys and ANSI drawing, a class of the repository with a source file per platform.
      * It reads keys without echo and without waiting, a Windows console is switched to the virtual terminal mode and UTF-8.
      * Read the keys from the maintain() of the owner of the sockets, never as an item of a poll: Windows polls sockets only.
      */
