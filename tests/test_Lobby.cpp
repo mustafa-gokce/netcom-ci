@@ -952,12 +952,12 @@ TEST_CASE_METHOD(TestLobby,
     REQUIRE(tokenAuthority.verify(token, audience, nameBytes)
             == TokenAuthority::TokenStatusType::EXPIRED);
 
-    // a second ticket of the same name has another nonce
+    // a second ticket of the same name has another nonce, in parentheses: Catch2 stops at a printed byte 0xFF
     ArenaMessages::MatchResult second;
     REQUIRE(player.match("ada", second));
     TokenAuthority::Token secondToken;
     REQUIRE(TokenAuthority::readToken(second.ticket.data(), second.ticket.size(), secondToken));
-    REQUIRE_FALSE(secondToken.nonce == token.nonce);
+    REQUIRE_FALSE((secondToken.nonce == token.nonce));
 }
 
 TEST_CASE_METHOD(
