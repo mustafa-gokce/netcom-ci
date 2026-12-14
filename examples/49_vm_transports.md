@@ -24,7 +24,8 @@ behaved as expected, a `FAIL` line is one that did not, and the exit code is `1`
 2. Install the build tools once: `sudo apt install build-essential cmake ninja-build python3 git curl`.
 3. Open a terminal and go to the source directory of netcom, the directory that holds `CMakeLists.txt`.
 4. If you cloned the repository just now, fetch its submodules once: `git submodule update --init --recursive`
-5. Load the kernel modules once as root: `sudo modprobe vsock_loopback tipc`. A plain user can bind both afterwards.
+5. Load the kernel modules once as root: `sudo modprobe vsock_loopback tipc`. A plain user can bind both afterwards;
+   the vmci steps also need a datagram vsock transport, Step 2 tells why.
 6. Build libzmq with VMCI and every test and example, and run them: `tools/run_vmci_test.sh --build-dir build-vmci`.
    The script fetches VMware's header into the build directory by a pinned commit and its hash first.
 7. The program of this example is `build-vmci/netcom_example_49_vm_transports`.
@@ -60,6 +61,11 @@ Open `examples/49_vm_transports.cpp` and find `// the REP binds every context, t
 that the hypervisor gave it; context id 1 stays on the machine, which the module `vsock_loopback` carries. The port is
 a number of 32 bits: a bind of `vmci://*:*` gets a port such as `2647526474`. A message over vmci carries no
 `Peer-Address` property, `zmq_msg_gets()` returns `NULL` for it.
+
+The VMware header finds the address family by opening a datagram `AF_VSOCK` socket. `vsock_loopback` carries streams
+only; the datagram socket needs a transport such as `vmw_vsock_vmci_transport`, which a VMware host or guest loads.
+Without one the header returns -1, the bind fails with `errno 97 Address family not supported by protocol` and the
+example prints `skip vmci: ...` and passes. The runner of the VMCI job in CI measured exactly that.
 
 ## Step 3: Set the VMCI options
 
