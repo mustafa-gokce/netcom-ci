@@ -42,6 +42,9 @@ CapabilityReport getCapabilityReport()
     capabilityReport.pgmAvailable = getBuiltIn("pgm");
     capabilityReport.normAvailable = getBuiltIn("norm");
     capabilityReport.gssapiAvailable = getBuiltIn("gssapi");
+    capabilityReport.wsAvailable = getBuiltIn("WS");
+    capabilityReport.wssAvailable = getBuiltIn("WSS");
+    capabilityReport.vmciAvailable = getBuiltIn("vmci");
 
     // expose the report
     return capabilityReport;
@@ -78,8 +81,17 @@ std::string getTransportText(const CapabilityReport &capabilityReport)
     if (capabilityReport.normAvailable) {
         transportText += " norm";
     }
+    if (capabilityReport.wsAvailable) {
+        transportText += " ws";
+    }
+    if (capabilityReport.wssAvailable) {
+        transportText += " wss";
+    }
     if (capabilityReport.tipcAvailable) {
         transportText += " tipc";
+    }
+    if (capabilityReport.vmciAvailable) {
+        transportText += " vmci";
     }
 
     // expose the text
