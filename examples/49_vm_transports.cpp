@@ -194,6 +194,15 @@ void runVmci(zmq::context_t &context, const uint32_t port, size_t &mismatchCount
                                                                port);
     if (zmq_bind(server.handle(), bindEndpoint.c_str()) != 0) {
         const int bindError = zmq_errno();
+
+        // the VMware header finds the family with a datagram socket, vsock_loopback carries streams only
+        if (bindError == EAFNOSUPPORT) {
+            Utils::printLine("skip vmci: bind " + bindEndpoint + " failed with errno "
+                             + std::to_string(bindError) + " " + zmq_strerror(bindError)
+                             + ", the kernel needs a datagram vsock transport such as"
+                             + " vmw_vsock_vmci_transport");
+            return;
+        }
         printCheck("bind " + bindEndpoint + " failed with errno " + std::to_string(bindError) + " "
                        + zmq_strerror(bindError),
                    false,
