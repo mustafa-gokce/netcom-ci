@@ -5,7 +5,8 @@
 #
 # The PowerShell twin of tools/run_examples.sh for Windows, it builds nothing either.
 # Every example ends by itself in its default mode, a long-running one gets the arguments that examples/README.md lists
-# for the runner, so its output stays deterministic. The draft example is skipped with a line when it is not built.
+# for the runner, so its output stays deterministic. An example that only a build with the draft API, PGM or NORM has is
+# skipped with a line when it is not built.
 # Every example must also answer --help with its usage on the standard output and exit code 0, and an unknown option with its
 # usage on the standard error and exit code 64.
 # Exit code 0 of an example is the expected result, 1 is not, 64 is a wrong command line.
@@ -67,6 +68,20 @@ function get_example_arguments([string] $exampleName) {
         }
     }
     return @()
+}
+
+# get the part of libzmq that a build needs for an example, empty for an example of every build
+function get_example_build_part([string] $exampleName) {
+    if ($exampleName -like '*draft*' -or $exampleName -eq '43_multicast_radio_dish' -or $exampleName -eq '44_dgram_gateway') {
+        return 'the draft API'
+    }
+    if ($exampleName -eq '45_pgm_feed') {
+        return 'PGM'
+    }
+    if ($exampleName -eq '46_norm_feed') {
+        return 'NORM'
+    }
+    return ''
 }
 
 # run an example with its runner arguments, stop it after the timeout and expose its exit code
@@ -138,9 +153,10 @@ try {
         $program = Join-Path $BUILD_DIRECTORY "$programName$EXECUTABLE_SUFFIX"
         $logFile = Join-Path $WORK_DIRECTORY "$programName.log"
 
-        # program must be built, the draft example only in the draft build
-        if (-not (Test-Path $program) -and $exampleName -like '*draft*') {
-            Write-Output "skipped  $programName (not built without the draft API)"
+        # program must be built, an example of a part of libzmq only in a build with that part
+        $buildPart = get_example_build_part $exampleName
+        if (-not (Test-Path $program) -and $buildPart -ne '') {
+            Write-Output "skipped  $programName (not built without $buildPart)"
             $skippedExamples += $programName
             continue
         }
