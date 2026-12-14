@@ -159,3 +159,9 @@ repaired 1000 of 1000 quotes under 10 % loss in nine runs of nine; at `--rate 10
 the probes ended before the subscriber heard the start of the stream. NORM on one host under netem either received every
 sample or stopped early: under 10 % loss four runs of six were complete with and without autoparity 2, under 20 % one
 run of six.
+
+Under the sanitizers the third-party code reports findings of its own, measured with GCC and AddressSanitizer for the
+PGM build and Clang 18 for the NORM build: libzmq 4.3.5 never frees the address of a refused pgm or epgm endpoint
+(`socket_base.cpp:1003`, 103 bytes for the name case of `tests/test_TransportPgm.cpp`), NORM 1.5.9 passes `memcpy` a
+null buffer with a zero count (`normObject.cpp:4189`) and reads `cc_tolerate_loss` before it sets it
+(`normSession.h:254`). The netcom sources of both builds run clean once these three are suppressed.
