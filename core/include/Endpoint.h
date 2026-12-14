@@ -78,6 +78,63 @@ namespace netcom::Endpoint {
  */
 [[nodiscard]] Definitions::TransportType getTransportType(std::string_view text);
 
+/*
+ * Get the WebSocket endpoint of an address, a port and a path, a browser asks for the path in its upgrade request.
+ * An IPv6 address stands in brackets, an empty path leaves the path out and libzmq reports it as /.
+ * Get an empty text for a path that does not start with a slash.
+ */
+[[nodiscard]] std::string getWebSocketEndpoint(std::string_view address,
+                                               uint16_t port,
+                                               std::string_view path);
+
+/*
+ * Get the WebSocket endpoint over TLS of a host, a port and a path.
+ * The client checks the certificate of the server against the host, so a client names the host as the certificate does.
+ * Get an empty text for a path that does not start with a slash.
+ */
+[[nodiscard]] std::string getSecureWebSocketEndpoint(std::string_view host,
+                                                     uint16_t port,
+                                                     std::string_view path);
+
+/*
+ * Get the TCP endpoint that connects from a source address and port to an address and port.
+ * The source port 0 lets the system pick it, libzmq writes source and target separated by a semicolon.
+ */
+[[nodiscard]] std::string getSourceTcpEndpoint(std::string_view sourceAddress,
+                                               uint16_t sourcePort,
+                                               std::string_view address,
+                                               uint16_t port);
+
+/*
+ * Get the ipc endpoint of a name in the abstract namespace of Linux, which no file stands for.
+ */
+[[nodiscard]] std::string getAbstractIpcEndpoint(std::string_view name);
+
+/*
+ * Get the VMCI endpoint of a context id and a port, VMCI_ANY_CONTEXT_ID is written * for a bind on every context.
+ * On Linux libzmq opens an AF_VSOCK socket, the context id 1 is the local host and 2 the host of a guest.
+ */
+[[nodiscard]] std::string getVmciEndpoint(uint32_t contextId, uint32_t port);
+
+/*
+ * Get the TIPC endpoint of a service range, which a server binds: tipc://{type,lower,upper}.
+ * Get an empty text for a reserved service type or a range whose upper bound is below its lower one.
+ */
+[[nodiscard]] std::string getTipcEndpoint(uint32_t serviceType, uint32_t lower, uint32_t upper);
+
+/*
+ * Get the TIPC endpoint of a service instance, which a client connects: tipc://{type,instance}@0.0.0.
+ * The domain 0.0.0 looks the name up on any node, libzmq 4.3.5 looks it up in 1.0.0 without it and finds nothing.
+ * Get an empty text for a reserved service type.
+ */
+[[nodiscard]] std::string getTipcEndpoint(uint32_t serviceType, uint32_t instance);
+
+/*
+ * Check whether a text is a ws or wss endpoint with a host, a port from 1 to 65535 or the wildcard port and a path.
+ * The path is optional and starts with a slash.
+ */
+[[nodiscard]] bool isWebSocketEndpoint(std::string_view text);
+
 } // namespace netcom::Endpoint
 
 #endif // NETCOM_ENDPOINT_H
