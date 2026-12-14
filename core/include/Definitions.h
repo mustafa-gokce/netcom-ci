@@ -75,6 +75,9 @@ enum class SocketType : uint8_t {
     XPUB = 10,   // publisher that receives the subscriptions
     XSUB = 11,   // subscriber that sends its subscriptions as messages
     STREAM = 12, // raw TCP peer without ZMTP
+    RADIO = 13,  // sender of datagrams to groups over udp, draft API
+    DISH = 14,   // receiver of the datagrams of the groups that it joined, draft API
+    DGRAM = 15,  // plain UDP datagrams with an address frame, draft API
 };
 
 /*

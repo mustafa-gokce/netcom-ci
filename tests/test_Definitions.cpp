@@ -40,6 +40,9 @@ TEST_CASE_METHOD(TestDefinitions,
     REQUIRE(Definitions::fromSocketType(Definitions::SocketType::XPUB) == "XPUB");
     REQUIRE(Definitions::fromSocketType(Definitions::SocketType::XSUB) == "XSUB");
     REQUIRE(Definitions::fromSocketType(Definitions::SocketType::STREAM) == "STREAM");
+    REQUIRE(Definitions::fromSocketType(Definitions::SocketType::RADIO) == "RADIO");
+    REQUIRE(Definitions::fromSocketType(Definitions::SocketType::DISH) == "DISH");
+    REQUIRE(Definitions::fromSocketType(Definitions::SocketType::DGRAM) == "DGRAM");
 
     // check a value outside the enum
     REQUIRE(Definitions::fromSocketType(static_cast<Definitions::SocketType>(0xFF)) == "UNKNOWN");
@@ -63,6 +66,9 @@ TEST_CASE_METHOD(TestDefinitions,
     REQUIRE(Definitions::toSocketType("XPUB") == Definitions::SocketType::XPUB);
     REQUIRE(Definitions::toSocketType("XSUB") == Definitions::SocketType::XSUB);
     REQUIRE(Definitions::toSocketType("STREAM") == Definitions::SocketType::STREAM);
+    REQUIRE(Definitions::toSocketType("RADIO") == Definitions::SocketType::RADIO);
+    REQUIRE(Definitions::toSocketType("DISH") == Definitions::SocketType::DISH);
+    REQUIRE(Definitions::toSocketType("DGRAM") == Definitions::SocketType::DGRAM);
 
     // check texts that name no value
     REQUIRE(Definitions::toSocketType("") == Definitions::SocketType::UNKNOWN);
@@ -131,6 +137,17 @@ TEST_CASE_METHOD(TestDefinitions,
     REQUIRE(static_cast<uint8_t>(Definitions::TransportType::WSS) == 9);
     REQUIRE(static_cast<uint8_t>(Definitions::TransportType::TIPC) == 10);
     REQUIRE(static_cast<uint8_t>(Definitions::TransportType::VMCI) == 11);
+}
+
+TEST_CASE_METHOD(TestDefinitions,
+                 "Socket types of the draft sockets of udp follow the stable socket types in order",
+                 "[Definitions][testSocketTypeValues]")
+{
+    // check that the last stable value stays and the draft sockets of udp follow it
+    REQUIRE(static_cast<uint8_t>(Definitions::SocketType::STREAM) == 12);
+    REQUIRE(static_cast<uint8_t>(Definitions::SocketType::RADIO) == 13);
+    REQUIRE(static_cast<uint8_t>(Definitions::SocketType::DISH) == 14);
+    REQUIRE(static_cast<uint8_t>(Definitions::SocketType::DGRAM) == 15);
 }
 
 TEST_CASE_METHOD(TestDefinitions,

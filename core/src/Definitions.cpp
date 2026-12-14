@@ -41,6 +41,15 @@ std::string_view fromSocketType(const SocketType socketType)
     case SocketType::STREAM: {
         return {"STREAM"};
     }
+    case SocketType::RADIO: {
+        return {"RADIO"};
+    }
+    case SocketType::DISH: {
+        return {"DISH"};
+    }
+    case SocketType::DGRAM: {
+        return {"DGRAM"};
+    }
     case SocketType::UNKNOWN:
     default: {
         return {"UNKNOWN"};
@@ -85,6 +94,15 @@ SocketType toSocketType(const std::string_view socketType)
     }
     if (socketType == std::string_view("STREAM")) {
         return SocketType::STREAM;
+    }
+    if (socketType == std::string_view("RADIO")) {
+        return SocketType::RADIO;
+    }
+    if (socketType == std::string_view("DISH")) {
+        return SocketType::DISH;
+    }
+    if (socketType == std::string_view("DGRAM")) {
+        return SocketType::DGRAM;
     }
     return SocketType::UNKNOWN;
 }
