@@ -14,7 +14,7 @@ The server of this example runs without a ZAP handler, so CURVE encrypts and pin
 
 ## Before you start
 
-1. Watch lecture L053 "CURVE in practice: key pairs, Z85, key files and server key pinning" (section S13).
+1. Watch lecture L053 "CURVE in practice: key pairs, Z85, key files and server key pinning" (section S013).
 2. Install the build tools once: `sudo apt install build-essential cmake ninja-build python3 git`. The steps of README.md, section "Building the project", also cover Windows with MinGW.
 3. Open a terminal and go to the source directory of netcom, the directory that holds `CMakeLists.txt`.
 4. If you cloned the repository just now, fetch its submodules once: `git submodule update --init --recursive`
