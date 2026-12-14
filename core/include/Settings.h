@@ -55,6 +55,12 @@ constexpr std::chrono::milliseconds TCP_KEEPALIVE_INTERVAL_PERIOD_MSEC
     = 10 * 1000ms;                     // time between two keepalive probes
 constexpr int TCP_KEEPALIVE_COUNT = 3; // unanswered keepalive probes that drop a connection
 
+constexpr int MULTICAST_HOPS = 1; // routers that a multicast datagram crosses, the default of libzmq
+constexpr bool MULTICAST_LOOP
+    = true; // multicast datagrams reach the sending host, the default of libzmq
+constexpr std::string_view MULTICAST_LAB_ADDRESS
+    = "10.9.0.1"; // address of the dummy NIC d0 of tools/multicast_lab.sh
+
 constexpr size_t MAXIMUM_PEER_BURST_COUNT = 100; // requests of a peer in one burst
 constexpr uint32_t WORKER_CREDIT_COUNT = 1;      // requests that a pool worker takes at once
 constexpr std::chrono::milliseconds PEER_REFILL_PERIOD_MSEC
@@ -137,6 +143,8 @@ static_assert(netcom::Settings::HANDSHAKE_TIMEOUT_MSEC > std::chrono::millisecon
               "Handshake timeout must be positive");
 static_assert(netcom::Settings::TCP_KEEPALIVE_COUNT >= 1,
               "TCP keepalive count must be at least 1 probe");
+static_assert(netcom::Settings::MULTICAST_HOPS >= 1 && netcom::Settings::MULTICAST_HOPS <= 255,
+              "Multicast hops must be a TTL of 1 to 255");
 static_assert(netcom::Settings::MAXIMUM_PEER_BURST_COUNT >= 1,
               "Maximum peer burst count must be at least 1 request");
 static_assert(netcom::Settings::PEER_REFILL_PERIOD_MSEC > std::chrono::milliseconds::zero(),
