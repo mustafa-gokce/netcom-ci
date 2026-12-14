@@ -133,5 +133,4 @@ An unknown option or argument prints its reason and the same usage on the standa
   and the refused name, and the rate, recovery window and maximum TPDU of `SocketOptions`.
 - `tools/run_multicast_lab_test.sh`: the pgm cases of this example, raw pgm outside and inside the lab, the loop on
   `d0` and the repair under netem.
-- `apps/fleet`: the plant floor relay sends public telemetry over epgm (L117).
-- Lectures: L114 (the build and the endpoint), L115 (the options, the traps and the repair) and L117.
+- Lectures: L114 (the build and the endpoint) and L115 (the options, the traps and the repair).
