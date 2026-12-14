@@ -7,8 +7,8 @@
 #
 # The script builds nothing, the build directory must hold every example program.
 # Every example ends by itself in its default mode, a long-running one gets the arguments that examples/README.md lists
-# for the runner, so its output stays deterministic. An example that only a build with the draft API, PGM or NORM has is
-# skipped with a line when it is not built.
+# for the runner, so its output stays deterministic. The draft example is skipped with a line when it is not built.
+# So is every other example that only a build with the draft API, PGM or NORM has.
 # Exit code 0 of an example is the expected result, 1 is not, 64 is a wrong command line.
 # Every example must also answer --help with its usage on the standard output and exit code 0, and an unknown option with
 # its usage on the standard error and exit code 64.
@@ -130,7 +130,14 @@ for source_file in "${SOURCE_DIRECTORY}"/examples/[0-9][0-9]_*.cpp; do
     program="${BUILD_DIRECTORY}/${program_name}"
     log_file="${WORK_DIRECTORY}/${program_name}.log"
 
-    # program must be built, an example of a part of libzmq only in a build with that part
+    # program must be built, the draft example only in the draft build
+    if [[ ! -x "${program}" && "${example_name}" == *draft* ]]; then
+        echo "skipped  ${program_name} (not built without the draft API)"
+        skipped_examples+=("${program_name}")
+        continue
+    fi
+
+    # an example of another part of libzmq only in a build with that part
     build_part="$(get_example_build_part "${example_name}")"
     if [[ ! -x "${program}" && -n "${build_part}" ]]; then
         echo "skipped  ${program_name} (not built without ${build_part})"
