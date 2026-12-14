@@ -854,6 +854,9 @@ jobs:
           fi
           tools/run_draft_api_test.sh --build-dir build-draft-api
           tools/run_multicast_lab_test.sh --build-dir build-draft-api
+      - name: Multicast lab with the PGM or the NORM build
+        if: matrix.transport == 'pgm' || matrix.transport == 'norm'
+        run: tools/run_multicast_lab_test.sh --build-dir build-${{ matrix.transport }}
 
   gssapi:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
