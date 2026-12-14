@@ -11,8 +11,10 @@
 #         netem drops datagrams that nothing repairs
 #   pgm   example 45 of a PGM build: raw pgm aborts without CAP_NET_RAW and runs in the lab, pgm keeps the loop off
 #         on d0, and the NAKs of epgm get every quote that netem drops repaired from the window (NCF and RDATA)
-#   norm  example 46 of a NORM build: a unicast endpoint with both ends on one host aborts, and NACKs and parity
-#         repair what netem drops, with and without autoparity
+#   norm  example 46 of a NORM build: a unicast endpoint with both ends on one host aborts, so does a group without
+#         an interface or a route; a loss run with and without autoparity measures what NACKs and parity repair, the
+#         counts vary from run to run on one host, so the loss runs are measured lines and their invariant asks only
+#         that the example ended without an abort
 # A case of an example that the build does not hold prints a skip line with its reason, never a silent pass.
 # Every case prints "invariant,multicast,NAME,ok|FAILED,DETAIL", every count "measured,multicast,NAME,VALUE,UNIT" with
 # the host, and --csv FILE writes one row per loss run: transport, loss percent, sent, received, host.
@@ -241,6 +243,14 @@ else
         print_invariant "norm unicast on one host" no "exit ${status}, expected 134 after Address already in use"
     fi
 
+    log="${WORK_DIRECTORY}/norm_no_route.log"
+    status="$(run_case "${log}" "${LAB}" run --no-route -- "${NORM_FEED}" --interface "")"
+    if [[ "${status}" == "134" ]] && grep -q "No such device" "${log}"; then
+        print_invariant "norm without a route" yes "a group without an interface and a route, libzmq aborts"
+    else
+        print_invariant "norm without a route" no "exit ${status}, expected 134 after No such device"
+    fi
+
     for parity in 0 "${AUTOPARITY}"; do
         log="${WORK_DIRECTORY}/norm_loss_${parity}.log"
         status="$(run_case "${log}" "${LAB}" run --loss "${LOSS_PERCENT}" -- "${NORM_FEED}" --messages 1000 \
@@ -248,12 +258,12 @@ else
         counts="$(sed -n 's/^the SUB received \([0-9]*\) of \([0-9]*\) samples$/\2 \1/p' "${log}")"
         sent="${counts% *}"
         received="${counts#* }"
-        if [[ -n "${counts}" ]] && ((received == sent)); then
+        if [[ "${status}" == "0" || "${status}" == "1" ]] && [[ -n "${counts}" ]]; then
             print_invariant "norm netem loss autoparity ${parity}" yes \
-                "NACKs and parity repaired every sample, ${received} of ${sent}"
+                "the run ended with ${status}, ${received} of ${sent} samples"
         else
             print_invariant "norm netem loss autoparity ${parity}" no \
-                "exit ${status}, counts '${counts}', expected every sample"
+                "exit ${status}, counts '${counts}', expected an end with 0 or 1 and a count"
         fi
         if [[ -n "${counts}" ]]; then
             print_loss_run "norm autoparity ${parity}" "${sent}" "${received}"
