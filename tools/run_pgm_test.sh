@@ -9,6 +9,7 @@
 # links it for pgm:// and epgm://. Raw pgm needs CAP_NET_RAW, the tests use epgm on 127.0.0.1.
 # tools/run_transport_test.sh does the work.
 # CC and CXX select the compilers as CMake reads them.
+# The headers of OpenPGM 5.3.128 leave restrict undefined for clang++, so the PGM build needs GCC.
 #
 # usage: tools/run_pgm_test.sh [--build-dir DIR]
 #
