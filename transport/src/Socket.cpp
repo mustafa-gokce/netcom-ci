@@ -955,6 +955,25 @@ Definitions::SocketStatusType Socket::applyOptions(const SocketOptions::SocketOp
         if (socketOptions.multicastMaximumTpdu != Settings::MULTICAST_MAXIMUM_TPDU) {
             this->socket->set(zmq::sockopt::multicast_maxtpdu, socketOptions.multicastMaximumTpdu);
         }
+
+        // type of service and device only when given, a device needs SO_BINDTODEVICE in libzmq
+        if (socketOptions.typeOfService != Settings::TYPE_OF_SERVICE) {
+            this->socket->set(zmq::sockopt::tos, socketOptions.typeOfService);
+        }
+        if (!socketOptions.bindToDevice.empty()) {
+            this->socket->set(zmq::sockopt::bindtodevice, socketOptions.bindToDevice);
+        }
+
+        // an inherited listener, a backlog and a proxy only when given
+        if (socketOptions.useFd != Definitions::NO_FILE_DESCRIPTOR) {
+            this->socket->set(zmq::sockopt::use_fd, socketOptions.useFd);
+        }
+        if (socketOptions.backlog != Settings::LISTEN_BACKLOG) {
+            this->socket->set(zmq::sockopt::backlog, socketOptions.backlog);
+        }
+        if (!socketOptions.socksProxy.empty()) {
+            this->socket->set(zmq::sockopt::socks_proxy, socketOptions.socksProxy);
+        }
     }
 
     // option can not be applied, the socket type does not know it or libzmq refuses the value
