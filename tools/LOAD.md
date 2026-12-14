@@ -78,3 +78,21 @@ are never compared across machines, and a report with two machines is refused. T
 `shards`, `workers`, `p99_latency` and `throughput` for the charts of lecture L067. A build with
 `-DCMAKE_BUILD_TYPE=Debug` and the sanitizers is measured for its invariants only: its throughput says nothing about
 the library.
+
+## libzmq perf tools
+
+`tools/run_libzmq_perf.sh` (L124) measures the baseline of a host with libzmq's own tools before netcom or a tuning
+knob is blamed: `local_lat` and `remote_lat`, `local_thr` and `remote_thr` in two processes for tcp and ipc, and
+`inproc_lat` and `inproc_thr` in one process for inproc. It prints one CSV line per run with the host and the load
+average, then the medians. The latency is half a round trip, as libzmq prints it. One host measured, 64 bytes, 10,000
+round trips and 1,000,000 messages, three runs each:
+
+| transport | ENDPOINT | load average | median latency | median throughput |
+|-----------|----------|--------------|----------------|-------------------|
+| tcp | `tcp://127.0.0.1:5555` | 1.37 | 17.789 us | 5,800,968 msg/s |
+| ipc | `ipc://BUILD/netcom-perf.ipc` | 1.26 | 9.004 us | 5,456,698 msg/s |
+| inproc | `inproc://netcom-perf` | 1.24 | 2.546 us | 5,602,931 msg/s |
+
+Example 36 (L055) measures whole round trips of netcom's sockets in one process; its Debug build on the same host
+printed a p50 of 19.8 us for tcp, 18.3 us for ipc and 7.0 us for inproc with 64 bytes and 10,000 round trips. Compare
+a Release build of the example with these medians, and only numbers of one host at a similar load.
