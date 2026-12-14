@@ -7,6 +7,7 @@
 # Every example ends by itself in its default mode, a long-running one gets the arguments that examples/README.md lists
 # for the runner, so its output stays deterministic. The draft example is skipped with a line when it is not built.
 # So is every other example that only a build with the draft API, PGM or NORM has.
+# So is an example of the WebSocket, TLS or VMCI test build in every build without that transport.
 # Every example must also answer --help with its usage on the standard output and exit code 0, and an unknown option with its
 # usage on the standard error and exit code 64.
 # Exit code 0 of an example is the expected result, 1 is not, 64 is a wrong command line.
@@ -80,6 +81,15 @@ function get_example_build_part([string] $exampleName) {
     }
     if ($exampleName -eq '46_norm_feed') {
         return 'NORM'
+    }
+    if ($exampleName -eq '47_websocket') {
+        return 'WebSocket'
+    }
+    if ($exampleName -eq '48_secure_websocket') {
+        return 'TLS'
+    }
+    if ($exampleName -eq '49_vm_transports') {
+        return 'VMCI'
     }
     return ''
 }
