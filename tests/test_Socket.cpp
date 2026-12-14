@@ -1685,3 +1685,20 @@ TEST_CASE_METHOD(TestSocket,
               : Definitions::SocketStatusType::OPTION_FAILED;
     REQUIRE(loopSocket.open(socketOptions) == expectedStatusType);
 }
+
+TEST_CASE_METHOD(
+    TestSocket,
+    "Draft socket types of udp open in a draft API build and are refused in a stable build",
+    "[Socket][testDraftSocketTypes]")
+{
+    // a stable libzmq 4.3.5 creates them all the same, so netcom refuses them as an unknown socket type
+    const Definitions::SocketStatusType expectedStatusType
+        = static_cast<bool>(NETCOM_TEST_EXPECTED_DRAFT) ? Definitions::SocketStatusType::OPENED
+                                                        : Definitions::SocketStatusType::UNKNOWN;
+    Socket::Socket radioSocket(*context, Definitions::SocketType::RADIO, "radio");
+    Socket::Socket dishSocket(*context, Definitions::SocketType::DISH, "dish");
+    Socket::Socket datagramSocket(*context, Definitions::SocketType::DGRAM, "datagram");
+    REQUIRE(radioSocket.open(SocketOptions::SocketOptions()) == expectedStatusType);
+    REQUIRE(dishSocket.open(SocketOptions::SocketOptions()) == expectedStatusType);
+    REQUIRE(datagramSocket.open(SocketOptions::SocketOptions()) == expectedStatusType);
+}

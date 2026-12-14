@@ -19,6 +19,10 @@ namespace {
 [[nodiscard]] bool getZmqSocketType(const Definitions::SocketType socketType,
                                     zmq::socket_type &zmqSocketType)
 {
+    // values of the draft sockets of udp in zmq.h, whose stable build hides them
+    static constexpr int radioSocketType = 14;
+    static constexpr int dishSocketType = 15;
+    static constexpr int datagramSocketType = 18;
     switch (socketType) {
     case Definitions::SocketType::PAIR: {
         zmqSocketType = zmq::socket_type::pair;
@@ -68,6 +72,18 @@ namespace {
         zmqSocketType = zmq::socket_type::stream;
         break;
     }
+    case Definitions::SocketType::RADIO: {
+        zmqSocketType = static_cast<zmq::socket_type>(radioSocketType);
+        break;
+    }
+    case Definitions::SocketType::DISH: {
+        zmqSocketType = static_cast<zmq::socket_type>(dishSocketType);
+        break;
+    }
+    case Definitions::SocketType::DGRAM: {
+        zmqSocketType = static_cast<zmq::socket_type>(datagramSocketType);
+        break;
+    }
     case Definitions::SocketType::UNKNOWN:
     default: {
         return false;
@@ -76,6 +92,17 @@ namespace {
 
     // socket type converted successfully
     return true;
+}
+
+/*
+ * Check whether a socket type is one of the draft sockets of udp.
+ */
+[[nodiscard]] bool getDraftSocketType(const Definitions::SocketType socketType)
+{
+    // expose whether the socket type is RADIO, DISH or DGRAM
+    return socketType == Definitions::SocketType::RADIO
+           || socketType == Definitions::SocketType::DISH
+           || socketType == Definitions::SocketType::DGRAM;
 }
 
 /*
@@ -241,6 +268,18 @@ Definitions::SocketStatusType Socket::open(const SocketOptions::SocketOptions &s
         // warn the user
         const std::string warningMessage = "Socket " + this->name
                                            + " can not open with an unknown socket type";
+        Utils::logWarning(warningMessage);
+
+        // do not proceed further
+        return Definitions::SocketStatusType::UNKNOWN;
+    }
+
+    // draft socket type needs the draft API, a stable libzmq 4.3.5 would create it all the same
+    if (getDraftSocketType(this->socketType) && zmq_has("draft") == 0) {
+        // warn the user
+        const std::string warningMessage
+            = "Socket " + this->name
+              + " can not open a draft socket type without the draft API of libzmq";
         Utils::logWarning(warningMessage);
 
         // do not proceed further
