@@ -12,7 +12,7 @@ This example shows the STREAM socket, the one ZeroMQ socket that speaks plain TC
 
 ## Before you start
 
-1. Watch lecture L019 "STREAM sockets: raw TCP peers, an HTTP reply to a web client, stream notify" (section S05).
+1. Watch lecture L019 "STREAM sockets: raw TCP peers, an HTTP reply to a web client, stream notify" (section S005).
 2. Install the build tools once: `sudo apt install build-essential cmake ninja-build python3 git`. The steps of README.md, section "Building the project", also cover Windows with MinGW.
 3. Open a terminal and go to the source directory of netcom, the directory that holds `CMakeLists.txt`.
 4. If you cloned the repository just now, fetch its submodules once: `git submodule update --init --recursive`
