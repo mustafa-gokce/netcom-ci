@@ -790,6 +790,9 @@ endif()
 if (NETCOM_BUILD_BINARIES AND LET_USE_DRAFT_API)
     # create RADIO and DISH example executable with the arena library
     add_example(42_draft_radio_dish ${PROJECT_NAME}_arena_lib)
+
+    # create multicast RADIO and DISH example executable with the arena library
+    add_example(43_multicast_radio_dish ${PROJECT_NAME}_arena_lib)
 endif()
 
 # function to create a program executable from apps/FOLDER/programs/netcom_NAME.cpp and extra libraries
@@ -1104,6 +1107,7 @@ if (NETCOM_BUILD_TESTS)
     if (LET_USE_DRAFT_API)
         target_sources(${PROJECT_NAME}_test PRIVATE
             tests/test_DraftApi.cpp
+            tests/test_DraftMulticast.cpp
         )
     endif()
 
