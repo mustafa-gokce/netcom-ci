@@ -12,7 +12,7 @@ This example takes a ZeroMQ message apart: how a `zmq::message_t` is built and w
 
 ## Before you start
 
-1. Watch lecture L012 "Messages and buffers: message_t, results, zero-copy and the Socket boundary" (section S04).
+1. Watch lecture L012 "Messages and buffers: message_t, results, zero-copy and the Socket boundary" (section S004).
 2. Install the build tools once: `sudo apt install build-essential cmake ninja-build python3 git`. The steps of README.md, section "Building the project", also cover Windows with MinGW.
 3. Open a terminal and go to the source directory of netcom, the directory that holds `CMakeLists.txt`.
 4. If you cloned the repository just now, fetch its submodules once: `git submodule update --init --recursive`
