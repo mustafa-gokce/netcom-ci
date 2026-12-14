@@ -1,4 +1,4 @@
-"""Print the IPv4 headers that a device of the multicast lab sends: ToS, TTL, IGMP, UDP and PGM, one line per packet.
+"""Print the IPv4 headers that a device of the multicast lab sends: ToS, TTL, IGMP, TCP, UDP and PGM, one per line.
 
     python3 tools/lab_sniffer.py [--device NAME] [--seconds N] [--count N] [--pgm-port PORT] [--both-directions]
     python3 tools/lab_sniffer.py --self-test
@@ -11,10 +11,12 @@ own user inside the namespace. Linux only.
 Every line starts with the protocol, the addresses, the ToS byte with its DSCP and the TTL:
 
     IGMP 0.0.0.0 -> 224.0.0.22 tos 0xC0 (DSCP 48) ttl 1 IGMP type 0x22 v3 report: 239.192.20.1 join
+    TCP 127.0.0.1 -> 127.0.0.1 tos 0xB8 (DSCP 46) ttl 64 ports 39274 -> 5554 flags PSH,ACK bytes 10
     UDP 127.0.0.1 -> 239.192.20.1 tos 0x00 (DSCP 0) ttl 3 ports 40001 -> 5540 bytes 21
     PGM 10.9.0.1 -> 239.192.20.3 tos 0x00 (DSCP 0) ttl 1 PGM type ODATA sqn 7 bytes 30
 
-An IGMPv3 report names each group with join (CHANGE_TO_EXCLUDE_MODE) or leave (CHANGE_TO_INCLUDE_MODE). PGM is the IP
+A TCP line names the flags of the segment and the bytes of its payload, after the options of the TCP header. An IGMPv3
+report names each group with join (CHANGE_TO_EXCLUDE_MODE) or leave (CHANGE_TO_INCLUDE_MODE). PGM is the IP
 protocol 113 of raw pgm://; epgm:// carries the same PGM header inside UDP, so --pgm-port names the UDP ports whose
 payload is decoded as PGM too (the port of the endpoint, libzmq uses it for the encapsulation). The PGM types of
 RFC 3208 are SPM, POLL, POLR, ODATA, RDATA, NAK, NNAK, NCF, SPMR and ACK: ODATA is original data, a receiver that
@@ -34,6 +36,7 @@ import time
 
 # protocol numbers of the IPv4 header
 PROTOCOL_IGMP = 2
+PROTOCOL_TCP = 6
 PROTOCOL_UDP = 17
 PROTOCOL_PGM = 113
 
@@ -46,9 +49,13 @@ PACKET_OUTGOING = 4
 # sizes of the fixed headers
 IPV4_MINIMUM_HEADER_SIZE = 20
 UDP_HEADER_SIZE = 8
+TCP_MINIMUM_HEADER_SIZE = 20
 PGM_HEADER_SIZE = 16
 IGMP_V3_REPORT_HEADER_SIZE = 8
 IGMP_V3_RECORD_HEADER_SIZE = 8
+
+# TCP flags of the 13th byte of the header in the order that tcpdump prints them (RFC 9293)
+TCP_FLAGS = ((0x02, 'SYN'), (0x01, 'FIN'), (0x04, 'RST'), (0x08, 'PSH'), (0x10, 'ACK'), (0x20, 'URG'))
 
 # IGMP message types and the record types of an IGMPv3 report (RFC 3376)
 IGMP_TYPES = {0x11: 'query', 0x12: 'v1 report', 0x16: 'v2 report', 0x17: 'v2 leave', 0x22: 'v3 report'}
@@ -109,6 +116,17 @@ def describe_igmp(data):
     return text + ': ' + ', '.join(records)
 
 
+def describe_tcp(payload):
+    """Return the ports, the flags and the payload size of a TCP segment."""
+    if len(payload) < TCP_MINIMUM_HEADER_SIZE:
+        return 'TCP broken header of %d bytes' % len(payload)
+    source_port, destination_port = struct.unpack('!HH', bytes(payload[0:4]))
+    header_size = (payload[12] >> 4) * 4
+    flags = ','.join(name for bit, name in TCP_FLAGS if payload[13] & bit) or 'none'
+    return 'ports %d -> %d flags %s bytes %d' % (source_port, destination_port, flags,
+                                                 max(len(payload) - header_size, 0))
+
+
 def describe_packet(packet, pgm_ports=()):
     """Return the line of an IPv4 packet, None for a packet that is no IPv4."""
     if len(packet) < IPV4_MINIMUM_HEADER_SIZE or packet[0] >> 4 != 4:
@@ -122,13 +140,15 @@ def describe_packet(packet, pgm_ports=()):
     source = get_address(packet[12:16])
     destination = get_address(packet[16:20])
     payload = packet[header_size:]
-    names = {PROTOCOL_IGMP: 'IGMP', PROTOCOL_UDP: 'UDP', PROTOCOL_PGM: 'PGM'}
+    names = {PROTOCOL_IGMP: 'IGMP', PROTOCOL_TCP: 'TCP', PROTOCOL_UDP: 'UDP', PROTOCOL_PGM: 'PGM'}
     text = '%s %s -> %s tos 0x%02X (DSCP %d) ttl %d' % (names.get(protocol, 'IP%d' % protocol), source,
                                                         destination, tos, tos >> 2, ttl)
     if protocol == PROTOCOL_IGMP:
         return text + ' ' + describe_igmp(payload)
     if protocol == PROTOCOL_PGM:
         return text + ' ' + describe_pgm(payload)
+    if protocol == PROTOCOL_TCP:
+        return text + ' ' + describe_tcp(payload)
     if protocol != PROTOCOL_UDP or len(payload) < UDP_HEADER_SIZE:
         return text + ' bytes %d' % len(payload)
     source_port, destination_port = struct.unpack('!HH', bytes(payload[0:4]))
@@ -187,7 +207,7 @@ def build_pgm(packet_type, sequence):
 
 
 def self_test():
-    """Decode packets written from the layouts of RFC 791, 768, 3376 and 3208, return the exit code."""
+    """Decode packets written from the layouts of RFC 791, 768, 9293, 3376 and 3208, return the exit code."""
     failures = []
 
     def check(name, packet, expected, pgm_ports=()):
@@ -214,6 +234,17 @@ def self_test():
           'UDP 127.0.0.1 -> 239.192.20.1 tos 0x00 (DSCP 0) ttl 3 ports 40001 -> 5540 bytes 5')
     check('UDP with DSCP 46', build_ipv4(PROTOCOL_UDP, '127.0.0.1', '239.192.20.1', datagram, 0xB8, 1),
           'UDP 127.0.0.1 -> 239.192.20.1 tos 0xB8 (DSCP 46) ttl 1 ports 40001 -> 5540 bytes 5')
+
+    # RFC 9293: a segment of a PUSH marked with ZMQ_TOS 0xB8, with the 12 bytes of timestamp options of Linux, the
+    # handshake of its connection and a header cut short
+    segment = struct.pack('!HHIIBBHHH', 41822, 5554, 1, 1, 0x80, 0x18, 512, 0, 0) + b'\x01\x01\x08\x0a' + b'\x00' * 8
+    check('TCP with DSCP 46', build_ipv4(PROTOCOL_TCP, '127.0.0.1', '127.0.0.1', segment + b'sample 1 of 15', 0xB8, 64),
+          'TCP 127.0.0.1 -> 127.0.0.1 tos 0xB8 (DSCP 46) ttl 64 ports 41822 -> 5554 flags PSH,ACK bytes 14')
+    synchronize = struct.pack('!HHIIBBHHH', 41822, 5554, 0, 0, 0x50, 0x02, 512, 0, 0)
+    check('TCP SYN', build_ipv4(PROTOCOL_TCP, '127.0.0.2', '127.0.0.1', synchronize, 0x00, 64),
+          'TCP 127.0.0.2 -> 127.0.0.1 tos 0x00 (DSCP 0) ttl 64 ports 41822 -> 5554 flags SYN bytes 0')
+    check('short TCP header', build_ipv4(PROTOCOL_TCP, '127.0.0.1', '127.0.0.1', b'\x00' * 8),
+          'TCP 127.0.0.1 -> 127.0.0.1 tos 0x00 (DSCP 0) ttl 1 TCP broken header of 8 bytes')
 
     # RFC 3208: ODATA, NAK, NCF and RDATA over raw IP, and ODATA inside UDP on the port of an epgm endpoint
     for packet_type, name in ((0x04, 'ODATA'), (0x08, 'NAK'), (0x0A, 'NCF'), (0x05, 'RDATA'), (0x00, 'SPM')):
