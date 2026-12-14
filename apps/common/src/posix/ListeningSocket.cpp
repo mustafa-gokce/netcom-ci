@@ -1,8 +1,8 @@
 #include "../../include/ListeningSocket.h"
 
 #include <cerrno>
-#include <cstring>
 #include <string>
+#include <system_error>
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -22,7 +22,8 @@ namespace {
 void warnAboutError(const std::string &text, const int errorNumber)
 {
     // warn the user
-    Utils::logWarning("Listening socket can not " + text + ": " + std::strerror(errorNumber));
+    Utils::logWarning("Listening socket can not " + text + ": "
+                      + std::generic_category().message(errorNumber));
 }
 
 } // namespace
@@ -39,12 +40,14 @@ ListeningSocket::~ListeningSocket()
     this->close();
 }
 
-bool ListeningSocket::open(const std::string_view address, const uint16_t port, const int backlog)
+bool ListeningSocket::open(const std::string_view address,
+                           const uint16_t requestedPort,
+                           const int backlog)
 {
     // parse the address before the socket exists
     struct sockaddr_in socketAddress = {};
     socketAddress.sin_family = AF_INET;
-    socketAddress.sin_port = htons(port);
+    socketAddress.sin_port = htons(requestedPort);
     if (inet_pton(AF_INET, std::string(address).c_str(), &socketAddress.sin_addr) != 1) {
         Utils::logWarning("Listening socket can not parse the IPv4 address " + std::string(address));
         return false;
@@ -63,7 +66,8 @@ bool ListeningSocket::open(const std::string_view address, const uint16_t port, 
                 sizeof(socketAddress))
                != 0
         || listen(newDescriptor, backlog) != 0) {
-        warnAboutError("listen on " + std::string(address) + ":" + std::to_string(port), errno);
+        warnAboutError("listen on " + std::string(address) + ":" + std::to_string(requestedPort),
+                       errno);
         ::close(newDescriptor);
         return false;
     }
