@@ -5,8 +5,8 @@
 #
 # The PowerShell twin of tools/run_examples.sh for Windows, it builds nothing either.
 # Every example ends by itself in its default mode, a long-running one gets the arguments that examples/README.md lists
-# for the runner, so its output stays deterministic. An example that only a build with the draft API, PGM or NORM has is
-# skipped with a line when it is not built.
+# for the runner, so its output stays deterministic. The draft example is skipped with a line when it is not built.
+# So is every other example that only a build with the draft API, PGM or NORM has.
 # Every example must also answer --help with its usage on the standard output and exit code 0, and an unknown option with its
 # usage on the standard error and exit code 64.
 # Exit code 0 of an example is the expected result, 1 is not, 64 is a wrong command line.
@@ -153,7 +153,14 @@ try {
         $program = Join-Path $BUILD_DIRECTORY "$programName$EXECUTABLE_SUFFIX"
         $logFile = Join-Path $WORK_DIRECTORY "$programName.log"
 
-        # program must be built, an example of a part of libzmq only in a build with that part
+        # program must be built, the draft example only in the draft build
+        if (-not (Test-Path $program) -and $exampleName -like '*draft*') {
+            Write-Output "skipped  $programName (not built without the draft API)"
+            $skippedExamples += $programName
+            continue
+        }
+
+        # an example of another part of libzmq only in a build with that part
         $buildPart = get_example_build_part $exampleName
         if (-not (Test-Path $program) -and $buildPart -ne '') {
             Write-Output "skipped  $programName (not built without $buildPart)"
