@@ -843,6 +843,12 @@ if (NETCOM_BUILD_BINARIES)
     )
 endif()
 
+# create the I/O tuning example executable in every build, its batch, busy poll and name prefix steps need the draft
+# API
+if (NETCOM_BUILD_BINARIES)
+    add_example(52_io_tuning ${PROJECT_NAME}_transport_lib)
+endif()
+
 # create the WebSocket example executable in the WebSocket and TLS test builds only
 if (NETCOM_BUILD_BINARIES AND NETCOM_HAVE_WS)
     add_example(47_websocket ${PROJECT_NAME}_transport_lib)
@@ -1013,6 +1019,7 @@ if (NETCOM_BUILD_TESTS)
         tests/test_ApiTransport.cpp
         tests/test_ApiOptions.cpp
         tests/test_ApiTcpExtras.cpp
+        tests/test_ApiContextTuning.cpp
         tests/test_ApiMultipart.cpp
         tests/test_ApiRequestReply.cpp
         tests/test_ApiDealerRouter.cpp
@@ -1177,6 +1184,7 @@ if (NETCOM_BUILD_TESTS)
             tests/test_DraftMulticast.cpp
             tests/test_DraftDgram.cpp
             tests/test_DraftOptions.cpp
+            tests/test_DraftTuning.cpp
         )
     endif()
 
