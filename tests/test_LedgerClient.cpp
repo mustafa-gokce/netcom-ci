@@ -485,7 +485,7 @@ TEST_CASE_METHOD(TestLedgerClient,
     REQUIRE(ledgerClient.sendDepositRequest(accountName, getEuro(1), shortKey, shortResult)
             == LedgerDefinitions::LedgerStatusType::INVALID_REQUEST);
 
-    // keys that the client makes differ from one request to the next
+    // keys that the client makes differ from one request to the next, in parentheses: Catch2 stops at a byte 0xFF
     LedgerClient::LedgerResult thirdResult;
     REQUIRE(
         ledgerClient.sendDepositRequest(accountName, getEuro(1), std::vector<uint8_t>(), thirdResult)
@@ -497,7 +497,7 @@ TEST_CASE_METHOD(TestLedgerClient,
                                             fourthResult)
             == LedgerDefinitions::LedgerStatusType::ACCEPTED);
     REQUIRE(thirdResult.requestKey.size() == LedgerDefinitions::REQUEST_KEY_SIZE);
-    REQUIRE_FALSE(thirdResult.requestKey == fourthResult.requestKey);
+    REQUIRE_FALSE((thirdResult.requestKey == fourthResult.requestKey));
     ledgerClient.close();
 }
 
