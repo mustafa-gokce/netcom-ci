@@ -38,6 +38,17 @@ constexpr std::string_view TIPC_ENDPOINT_PREFIX = "tipc://"; // scheme of a TIPC
 constexpr std::string_view VMCI_ENDPOINT_PREFIX = "vmci://"; // scheme of a VMCI endpoint
 constexpr std::string_view INTERFACE_SEPARATOR = ";"; // ends the interface of a multicast endpoint
 constexpr std::string_view NODE_ID_SEPARATOR = ",";   // ends the node id of a NORM endpoint
+constexpr char PATH_SEPARATOR = '/';                  // starts the path of a WebSocket endpoint
+constexpr uint32_t VMCI_ANY_CONTEXT_ID = 0xFFFFFFFF;  // VMCI context of a bind on any context
+constexpr uint32_t VMCI_LOCAL_CONTEXT_ID = 1; // VMCI context of the local host, AF_VSOCK on Linux
+constexpr uint32_t TIPC_RESERVED_TYPE_COUNT = 64; // TIPC service types below this one are the system's
+constexpr std::string_view TIPC_ANY_DOMAIN = "@0.0.0"; // TIPC lookup domain of a connect, any node
+constexpr size_t DEVICE_NAME_SIZE = 16; // network device name with its zero byte, IFNAMSIZ of Linux
+constexpr int NO_FILE_DESCRIPTOR = -1;  // ZMQ_USE_FD of a socket that opens its own listener
+constexpr int INHERITED_FILE_DESCRIPTOR
+    = 3; // first descriptor that a supervisor passes, SD_LISTEN_FDS_START
+constexpr std::string_view ABSTRACT_IPC_PREFIX
+    = "ipc://@"; // ipc name in the abstract namespace of Linux
 
 constexpr size_t CURVE_KEY_TEXT_SIZE = 40; // Z85 text of a CURVE key in characters
 constexpr size_t CURVE_KEY_SIZE = 32;      // CURVE key in bytes
