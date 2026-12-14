@@ -118,6 +118,40 @@ namespace {
     return endpoint + std::string(group) + ":" + std::to_string(port);
 }
 
+/*
+ * Get the WebSocket endpoint of a scheme, a host, a port and a path that is empty or starts with a slash.
+ */
+[[nodiscard]] std::string getPathEndpoint(const std::string_view scheme,
+                                          const std::string_view host,
+                                          const uint16_t port,
+                                          const std::string_view path)
+{
+    // path must be empty or start with a slash
+    if (!path.empty() && path.front() != Definitions::PATH_SEPARATOR) {
+        return {};
+    }
+
+    // expose the endpoint of the host, the port and the path
+    return std::string(scheme) + getHostText(host) + ":" + std::to_string(port) + std::string(path);
+}
+
+/*
+ * Check whether a text is a port of 16 bits that is not zero, or the wildcard port.
+ */
+[[nodiscard]] bool isPortText(const std::string_view port)
+{
+    // accept the wildcard port
+    if (port == Definitions::WILDCARD_PORT) {
+        return true;
+    }
+
+    // expose whether the port is a decimal number of 16 bits above zero
+    static constexpr std::string_view decimalDigits = "0123456789";
+    uint16_t portAsNumber = 0;
+    return port.find_first_not_of(decimalDigits) == std::string_view::npos
+           && Utils::parseUint16(port, portAsNumber) && portAsNumber > 0;
+}
+
 } // namespace
 
 std::string getTcpEndpoint(const std::string_view address, const uint16_t port)
@@ -284,6 +318,101 @@ bool isMulticastEndpoint(const std::string_view text)
     uint32_t firstPart = 0;
     return getIpv4FirstPart(address.substr(0, portSeparatorIndex), firstPart)
            && firstPart >= firstMulticastPart && firstPart <= lastMulticastPart;
+}
+
+std::string getWebSocketEndpoint(const std::string_view address,
+                                 const uint16_t port,
+                                 const std::string_view path)
+{
+    // expose the endpoint of the WebSocket scheme
+    return getPathEndpoint(Definitions::WS_ENDPOINT_PREFIX, address, port, path);
+}
+
+std::string getSecureWebSocketEndpoint(const std::string_view host,
+                                       const uint16_t port,
+                                       const std::string_view path)
+{
+    // expose the endpoint of the WebSocket scheme over TLS
+    return getPathEndpoint(Definitions::WSS_ENDPOINT_PREFIX, host, port, path);
+}
+
+bool isWebSocketEndpoint(const std::string_view text)
+{
+    // text must start with one of the two WebSocket schemes
+    std::string_view address;
+    if (isPrefixed(text, Definitions::WS_ENDPOINT_PREFIX)) {
+        address = text.substr(Definitions::WS_ENDPOINT_PREFIX.size());
+    } else if (isPrefixed(text, Definitions::WSS_ENDPOINT_PREFIX)) {
+        address = text.substr(Definitions::WSS_ENDPOINT_PREFIX.size());
+    } else {
+        return false;
+    }
+
+    // path starts at the first slash, an IPv6 host in brackets holds none
+    const size_t pathIndex = address.find(Definitions::PATH_SEPARATOR);
+    const std::string_view hostAndPort = address.substr(0, pathIndex);
+
+    // host and port are separated by the last colon
+    const size_t portSeparatorIndex = hostAndPort.rfind(':');
+    if (portSeparatorIndex == std::string_view::npos) {
+        return false;
+    }
+
+    // expose whether the host and the port are valid
+    return isTcpHost(hostAndPort.substr(0, portSeparatorIndex))
+           && isPortText(hostAndPort.substr(portSeparatorIndex + 1));
+}
+
+std::string getSourceTcpEndpoint(const std::string_view sourceAddress,
+                                 const uint16_t sourcePort,
+                                 const std::string_view address,
+                                 const uint16_t port)
+{
+    // expose the source and the target, the scheme stands once in front of both
+    return getTcpEndpoint(sourceAddress, sourcePort) + std::string(Definitions::INTERFACE_SEPARATOR)
+           + getHostText(address) + ":" + std::to_string(port);
+}
+
+std::string getAbstractIpcEndpoint(const std::string_view name)
+{
+    // expose the name behind the at sign
+    return std::string(Definitions::ABSTRACT_IPC_PREFIX) + std::string(name);
+}
+
+std::string getVmciEndpoint(const uint32_t contextId, const uint32_t port)
+{
+    // libzmq reads * as the context of a bind on every context
+    const std::string contextText = contextId == Definitions::VMCI_ANY_CONTEXT_ID
+                                        ? std::string(Definitions::WILDCARD_PORT)
+                                        : std::to_string(contextId);
+
+    // expose the endpoint of the context and the port
+    return std::string(Definitions::VMCI_ENDPOINT_PREFIX) + contextText + ":"
+           + std::to_string(port);
+}
+
+std::string getTipcEndpoint(const uint32_t serviceType, const uint32_t lower, const uint32_t upper)
+{
+    // libzmq refuses a reserved type and an empty range, zmq_bind fails without setting errno
+    if (serviceType < Definitions::TIPC_RESERVED_TYPE_COUNT || upper < lower) {
+        return {};
+    }
+
+    // expose the endpoint of the service range
+    return std::string(Definitions::TIPC_ENDPOINT_PREFIX) + "{" + std::to_string(serviceType) + ","
+           + std::to_string(lower) + "," + std::to_string(upper) + "}";
+}
+
+std::string getTipcEndpoint(const uint32_t serviceType, const uint32_t instance)
+{
+    // libzmq takes a service name above the reserved types only
+    if (serviceType <= Definitions::TIPC_RESERVED_TYPE_COUNT) {
+        return {};
+    }
+
+    // expose the endpoint of the service instance with the domain of every node
+    return std::string(Definitions::TIPC_ENDPOINT_PREFIX) + "{" + std::to_string(serviceType) + ","
+           + std::to_string(instance) + "}" + std::string(Definitions::TIPC_ANY_DOMAIN);
 }
 
 Definitions::TransportType getTransportType(const std::string_view text)
