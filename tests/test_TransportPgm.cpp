@@ -145,7 +145,7 @@ TEST_CASE_METHOD(TestTransportPgm,
     REQUIRE(zmq_bind(puller.handle(), endpoint.c_str()) == -1);
     REQUIRE(zmq_errno() == ENOCOMPATPROTO);
 
-    // the interface lo by name is refused by libzmq too, the endpoint builder gives an empty text for it
+    // lo by name is refused by libzmq too, which never frees the refused address (103 bytes for AddressSanitizer)
     REQUIRE(getTestEndpoint("lo", testPort).empty());
     const std::string byName = "epgm://lo;239.192.20.251:" + std::to_string(testPort);
     zmq::socket_t subscriber = openSocket(context, zmq::socket_type::sub);
