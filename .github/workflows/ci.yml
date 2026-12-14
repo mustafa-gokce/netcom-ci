@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       history-tags:
-        description: 'Section tags for the history job as a JSON list, for example ["S01","S02"]; empty skips the job'
+        description: 'Section tags for the history job as a JSON list, for example ["S001","S002"]; empty skips the job'
         required: false
         default: ''
 
@@ -1049,7 +1049,7 @@ jobs:
           tag='${{ matrix.tag }}'
           skip=false
           if [[ "$tag" =~ ^S([0-9]+)$ ]]; then
-            previous="$(printf 'S%02d' $((10#${BASH_REMATCH[1]} - 1)))"
+            previous="$(printf 'S%03d' $((10#${BASH_REMATCH[1]} - 1)))"
             if git rev-parse -q --verify "refs/tags/$previous" > /dev/null \
               && [ "$(git rev-parse "$tag^{tree}")" = "$(git rev-parse "$previous^{tree}")" ]; then
               echo "skipped  $tag: its tree equals the tree of $previous"
