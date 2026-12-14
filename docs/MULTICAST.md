@@ -112,18 +112,20 @@ docs/PLATFORMS.md.
 
 ## 5. The lab test
 
-`tools/run_multicast_lab_test.sh BUILD_DIRECTORY` runs the multicast examples of a build inside the lab and prints one
-line per case, `invariant,multicast,NAME,ok|FAILED,DETAIL`, a `measured` line per loss run and with `--csv FILE` one
-row per loss run (transport, loss percent, sent, received, host). `--loss PERCENT` sets the loss of netem (default 10)
-and `--autoparity N` the autoparity of the second NORM run (default 2). A case of an example that the build lacks
-prints a skip line with its reason: the udp cases need the draft API build, the pgm cases the PGM build and the norm
-cases the NORM build. The exit code is 1 when an invariant failed.
+`tools/run_multicast_lab_test.sh BUILD_DIRECTORY` runs the multicast examples and the multi-homed example 50 of a build
+inside the lab and prints one line per case, `invariant,multicast,NAME,ok|FAILED,DETAIL`, a `measured` line per loss
+run and with `--csv FILE` one row per loss run (transport, loss percent, sent, received, host). `--loss PERCENT` sets
+the loss of netem (default 10) and `--autoparity N` the autoparity of the second NORM run (default 2). A case of an
+example that the build lacks prints a skip line with its reason: the udp cases need the draft API build, the pgm cases
+the PGM build and the norm cases the NORM build; the tcp cases run in every build, and their priority cases need the
+draft API. The exit code is 1 when an invariant failed.
 
 | Case | Example | What it shows |
 |------|---------|---------------|
 | udp without a route | 43 `--mode lab --no-interface` with `--no-route` | every call succeeds, nothing arrives, exit 1 |
 | udp with the route | 43 `--mode lab --no-interface` | the route of the lab delivers the group |
 | udp loop 0 on d0 | 43 `--mode loop-off` | `ZMQ_MULTICAST_LOOP` 0 keeps the datagrams from a DISH of the sending host |
+| udp tos ignored | 43 `--mode early --hops 3 --tos 184` with `sniff lo` | `ZMQ_TOS` leaves the ToS of a datagram at `0x00` |
 | udp netem loss | 43 `--mode loss` with `--loss` | datagrams lost by netem stay lost |
 | raw pgm outside the lab | 45 `--raw` | without `CAP_NET_RAW` OpenPGM fails and libzmq aborts, exit 134 |
 | raw pgm in the lab | 45 `--raw` in the lab | the root of the namespace has `CAP_NET_RAW`, 40 of 40 |
@@ -132,6 +134,10 @@ cases the NORM build. The exit code is 1 when an invariant failed.
 | norm unicast on one host | 46 `--unicast` | both ends bind the same port of `127.0.0.1`, libzmq aborts, exit 134 |
 | norm without a route | 46 `--interface ""` with `--no-route` | a group without an interface or a route, libzmq aborts, exit 134 |
 | norm netem loss | 46 `--messages 1000` with `--loss`, autoparity 0 and N | measured only, the count varies from run to run |
+| tcp tos on lo | 50 `--tos 184` with `sniff lo` | the PUSH sends with ToS `0xB8` (DSCP 46), the PULL answers with `0x00` |
+| tcp bindtodevice d0 | 50 `--address 10.9.0.1 --device d0` | a client pinned to d0 reaches the address of d0 |
+| tcp priority 7 outside the lab | 50 `--raw-priority 7` | `SO_PRIORITY` 7 needs `CAP_NET_ADMIN`, libzmq aborts, exit 134 |
+| tcp priority 7 in the lab | 50 `--raw-priority 7` in the lab | the root of the namespace has `CAP_NET_ADMIN`, the message arrives |
 
 ```
 $ tools/run_multicast_lab_test.sh build-pgm
@@ -142,7 +148,10 @@ invariant,multicast,epgm loop on d0,ok,pgm turns the loop off, a SUB of the send
 invariant,multicast,epgm netem loss,ok,NAK, NCF and RDATA repaired every quote, 1000 of 1000
 measured,multicast,epgm loss 10 percent,1000 of 1000,messages on u
 skipped  norm cases: build-pgm/netcom_example_46_norm_feed is not built, the build has no NORM
-result   passed=4 failed=0
+invariant,multicast,tcp tos on lo,ok,the PUSH sends with the ToS 0xB8 (DSCP 46), the PULL answers with 0x00
+invariant,multicast,tcp bindtodevice d0,ok,a client pinned to d0 reaches 10.9.0.1, one pinned to netcom0 retries
+skipped  tcp priority cases: ZMQ_PRIORITY is a draft option, the build has no draft API
+result   passed=6 failed=0
 ```
 
 ## 6. Loop, repair and aborts
