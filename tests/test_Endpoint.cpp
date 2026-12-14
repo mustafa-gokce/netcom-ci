@@ -287,3 +287,102 @@ TEST_CASE_METHOD(TestEndpoint,
             == Definitions::TransportType::UNKNOWN);
     REQUIRE(Endpoint::getTransportType("127.0.0.1:5555") == Definitions::TransportType::UNKNOWN);
 }
+
+TEST_CASE_METHOD(TestEndpoint,
+                 "WebSocket endpoints join the address, the port and the path",
+                 "[Endpoint][getWebSocketEndpoint]")
+{
+    // check the path, the endpoint without a path and an IPv6 address
+    REQUIRE(Endpoint::getWebSocketEndpoint("127.0.0.1", 5549, "/netcom")
+            == "ws://127.0.0.1:5549/netcom");
+    REQUIRE(Endpoint::getWebSocketEndpoint("127.0.0.1", 5549, "") == "ws://127.0.0.1:5549");
+    REQUIRE(Endpoint::getWebSocketEndpoint("::1", 5550, "/fleet") == "ws://[::1]:5550/fleet");
+
+    // check the endpoints over TLS, named by the host of the certificate
+    REQUIRE(Endpoint::getSecureWebSocketEndpoint("localhost", 5551, "/netcom")
+            == "wss://localhost:5551/netcom");
+
+    // check that a path without its slash is refused
+    REQUIRE(Endpoint::getWebSocketEndpoint("127.0.0.1", 5549, "netcom").empty());
+    REQUIRE(Endpoint::getSecureWebSocketEndpoint("localhost", 5551, "netcom").empty());
+}
+
+TEST_CASE_METHOD(TestEndpoint,
+                 "WebSocket endpoint check accepts a host, a port and a path",
+                 "[Endpoint][isWebSocketEndpoint]")
+{
+    // check the built endpoints and the forms that libzmq accepts
+    REQUIRE(Endpoint::isWebSocketEndpoint(
+        Endpoint::getWebSocketEndpoint("127.0.0.1", 5549, "/netcom")));
+    REQUIRE(Endpoint::isWebSocketEndpoint(
+        Endpoint::getSecureWebSocketEndpoint("localhost", 5551, "/netcom")));
+    REQUIRE(Endpoint::isWebSocketEndpoint("ws://127.0.0.1:5549"));
+    REQUIRE(Endpoint::isWebSocketEndpoint("ws://127.0.0.1:*"));
+    REQUIRE(Endpoint::isWebSocketEndpoint("ws://[::1]:5550/fleet/live"));
+
+    // check broken hosts, ports and other schemes
+    REQUIRE_FALSE(Endpoint::isWebSocketEndpoint("ws://127.0.0.1/netcom"));
+    REQUIRE_FALSE(Endpoint::isWebSocketEndpoint("ws://:5549/netcom"));
+    REQUIRE_FALSE(Endpoint::isWebSocketEndpoint("ws://127.0.0.1:0/netcom"));
+    REQUIRE_FALSE(Endpoint::isWebSocketEndpoint("ws://127.0.0.1:65536"));
+    REQUIRE_FALSE(Endpoint::isWebSocketEndpoint("ws://127.0.0.1:55x9"));
+    REQUIRE_FALSE(Endpoint::isWebSocketEndpoint("http://127.0.0.1:5549/netcom"));
+    REQUIRE_FALSE(Endpoint::isWebSocketEndpoint("tcp://127.0.0.1:5549"));
+    REQUIRE_FALSE(Endpoint::isWebSocketEndpoint(""));
+}
+
+TEST_CASE_METHOD(TestEndpoint,
+                 "Source TCP endpoint names the source and the target separated by a semicolon",
+                 "[Endpoint][getSourceTcpEndpoint]")
+{
+    // the scheme stands once, an IPv6 source and target are bracketed
+    REQUIRE(Endpoint::getSourceTcpEndpoint("127.0.0.2", 0, "127.0.0.1", 5553)
+            == "tcp://127.0.0.2:0;127.0.0.1:5553");
+    REQUIRE(Endpoint::getSourceTcpEndpoint("10.9.0.1", 40001, "10.9.0.2", 5553)
+            == "tcp://10.9.0.1:40001;10.9.0.2:5553");
+    REQUIRE(Endpoint::getSourceTcpEndpoint("::1", 0, "::1", 5553) == "tcp://[::1]:0;[::1]:5553");
+    REQUIRE(Endpoint::getTransportType(
+                Endpoint::getSourceTcpEndpoint("127.0.0.2", 0, "127.0.0.1", 5553))
+            == Definitions::TransportType::TCP);
+}
+
+TEST_CASE_METHOD(TestEndpoint,
+                 "Abstract ipc endpoint puts the name behind an at sign",
+                 "[Endpoint][getAbstractIpcEndpoint]")
+{
+    // the at sign names the abstract namespace of Linux, the transport stays ipc
+    REQUIRE(Endpoint::getAbstractIpcEndpoint("netcom-abstract") == "ipc://@netcom-abstract");
+    REQUIRE(Endpoint::getTransportType(Endpoint::getAbstractIpcEndpoint("netcom-abstract"))
+            == Definitions::TransportType::IPC);
+}
+
+TEST_CASE_METHOD(TestEndpoint,
+                 "VMCI endpoint names a context id and a port, the wildcard context as a star",
+                 "[Endpoint][getVmciEndpoint]")
+{
+    // check the local context, the wildcard context and a guest context
+    REQUIRE(Endpoint::getVmciEndpoint(Definitions::VMCI_LOCAL_CONTEXT_ID, 5552) == "vmci://1:5552");
+    REQUIRE(Endpoint::getVmciEndpoint(Definitions::VMCI_ANY_CONTEXT_ID, 5552) == "vmci://*:5552");
+    REQUIRE(Endpoint::getVmciEndpoint(3, 70000) == "vmci://3:70000");
+    REQUIRE(Endpoint::getTransportType(Endpoint::getVmciEndpoint(1, 5552))
+            == Definitions::TransportType::VMCI);
+}
+
+TEST_CASE_METHOD(TestEndpoint,
+                 "TIPC endpoint names a service range to bind and a service instance to connect",
+                 "[Endpoint][getTipcEndpoint]")
+{
+    // check the range of a server and the instance of a client
+    REQUIRE(Endpoint::getTipcEndpoint(5552, 0, 0) == "tipc://{5552,0,0}");
+    REQUIRE(Endpoint::getTipcEndpoint(5552, 1, 9) == "tipc://{5552,1,9}");
+    REQUIRE(Endpoint::getTipcEndpoint(5552, 0) == "tipc://{5552,0}@0.0.0");
+    REQUIRE(Endpoint::getTransportType(Endpoint::getTipcEndpoint(5552, 0))
+            == Definitions::TransportType::TIPC);
+
+    // check the reserved types and an empty range, which libzmq refuses
+    REQUIRE(Endpoint::getTipcEndpoint(Definitions::TIPC_RESERVED_TYPE_COUNT, 0, 0)
+            == "tipc://{64,0,0}");
+    REQUIRE(Endpoint::getTipcEndpoint(Definitions::TIPC_RESERVED_TYPE_COUNT - 1, 0, 0).empty());
+    REQUIRE(Endpoint::getTipcEndpoint(Definitions::TIPC_RESERVED_TYPE_COUNT, 0).empty());
+    REQUIRE(Endpoint::getTipcEndpoint(5552, 9, 1).empty());
+}
