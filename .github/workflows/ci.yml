@@ -825,6 +825,9 @@ jobs:
         run: |
           sudo modprobe tipc || echo "the kernel of the runner has no tipc module"
           sudo modprobe vsock_loopback || echo "the kernel of the runner has no vsock_loopback module"
+          python3 -c 'import socket; socket.socket(40, socket.SOCK_DGRAM).close()' 2>/dev/null \
+            && echo "a datagram vsock socket opens, the VMware header finds the vsock family" \
+            || echo "no datagram vsock transport, the vmci cases skip with errno 97"
           sudo modprobe sch_netem || echo "the kernel of the runner has no sch_netem module"
           sudo modprobe dummy || echo "the kernel of the runner has no dummy module"
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || echo "the kernel has no AppArmor switch"
