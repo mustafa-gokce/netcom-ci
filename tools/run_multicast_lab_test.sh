@@ -3,18 +3,22 @@
 #
 # run_multicast_lab_test.sh
 #
-# Run the multicast examples of a build inside the multicast lab and check what each case of the lectures claims.
+# Run the multicast examples and the multi-homed example of a build inside the lab and check what each case of the
+# lectures claims.
 #
 # The script builds nothing. Each case runs an example with tools/multicast_lab.sh, so it never touches a real NIC:
 #   udp   example 43 of a build with the draft API: a group without an interface and without a route is lost in
 #         silence, the route delivers it, ZMQ_MULTICAST_LOOP 0 keeps the datagrams from the sending host on d0, and
-#         netem drops datagrams that nothing repairs
+#         netem drops datagrams that nothing repairs, and ZMQ_TOS leaves the ToS byte of a datagram at 0
 #   pgm   example 45 of a PGM build: raw pgm aborts without CAP_NET_RAW and runs in the lab, pgm keeps the loop off
 #         on d0, and the NAKs of epgm get every quote that netem drops repaired from the window (NCF and RDATA)
 #   norm  example 46 of a NORM build: a unicast endpoint with both ends on one host aborts, so does a group without
 #         an interface or a route; a loss run with and without autoparity measures what NACKs and parity repair, the
 #         counts vary from run to run on one host, so the loss runs are measured lines and their invariant asks only
 #         that the example ended without an abort
+#   tcp   example 50 of every build: ZMQ_TOS marks the packets of the PUSH on lo and not those of the PULL, a client
+#         pinned to d0 reaches the address of d0, and in a build with the draft API ZMQ_PRIORITY 7 aborts the process
+#         without CAP_NET_ADMIN while the root of the namespace of the lab may set it
 # A case of an example that the build does not hold prints a skip line with its reason, never a silent pass.
 # Every case prints "invariant,multicast,NAME,ok|FAILED,DETAIL", every count "measured,multicast,NAME,VALUE,UNIT" with
 # the host, and --csv FILE writes one row per loss run: transport, loss percent, sent, received, host.
@@ -42,7 +46,7 @@ readonly HOST_NAME
 print_usage() {
     echo "usage: tools/run_multicast_lab_test.sh [build directory] [--build-dir DIR] [--loss PERCENT] [--csv FILE]"
     echo "                                        [--autoparity N]"
-    echo "  build directory  CMake build directory with the multicast examples (default ${BUILD_DIRECTORY})"
+    echo "  build directory  CMake build directory with the examples (default ${BUILD_DIRECTORY})"
     echo "  --build-dir DIR  the same as the build directory"
     echo "  --loss PERCENT   packets of lo that netem drops in the loss cases, 1 to 90 (default 10)"
     echo "  --autoparity N   ZMQ_NORM_NUM_AUTOPARITY of the second NORM loss run, 1 to 16 (default 2)"
@@ -169,6 +173,15 @@ else
         print_invariant "udp loop 0 on d0" no "exit ${status}, expected 0 with nothing received with the loop off"
     fi
 
+    log="${WORK_DIRECTORY}/udp_tos.log"
+    status="$(run_case "${log}" "${LAB}" sniff lo -- "${RADIO_DISH}" --mode early --hops 3 --tos 184)"
+    if [[ "${status}" == "0" ]] && grep -q "^UDP .* tos 0x00 (DSCP 0) ttl 3 " "${log}" \
+       && ! grep -q "^UDP .* tos 0xB8" "${log}"; then
+        print_invariant "udp tos ignored" yes "ZMQ_TOS 184 on the RADIO, every datagram has the ToS 0x00 and the TTL 3"
+    else
+        print_invariant "udp tos ignored" no "exit ${status}, expected 0 with datagrams of ToS 0x00 and TTL 3 only"
+    fi
+
     log="${WORK_DIRECTORY}/udp_loss.log"
     status="$(run_case "${log}" "${LAB}" run --loss "${LOSS_PERCENT}" -- "${RADIO_DISH}" --mode loss)"
     counts="$(sed -n 's/^radio sent \([0-9]*\), dish received \([0-9]*\)$/\1 \2/p' "${log}")"
@@ -271,9 +284,60 @@ else
     done
 fi
 
+# tcp: example 50 of every build
+MULTI_HOMED="${BUILD_DIRECTORY}/netcom_example_50_multi_homed"
+if [[ ! -x "${MULTI_HOMED}" ]]; then
+    echo "skipped  tcp cases: ${MULTI_HOMED} is not built, the build has no examples"
+else
+    log="${WORK_DIRECTORY}/tcp_tos.log"
+    status="$(run_case "${log}" "${LAB}" sniff lo -- "${MULTI_HOMED}" --tos 184)"
+    if [[ "${status}" == "0" ]] && grep -q "^TCP .* tos 0xB8 (DSCP 46) .* bytes [1-9]" "${log}" \
+       && grep -q "^TCP .* tos 0x00 (DSCP 0) " "${log}"; then
+        print_invariant "tcp tos on lo" yes "the PUSH sends with the ToS 0xB8 (DSCP 46), the PULL answers with 0x00"
+    else
+        print_invariant "tcp tos on lo" no "exit ${status}, expected 0 with TCP packets of ToS 0xB8 and of ToS 0x00"
+    fi
+
+    log="${WORK_DIRECTORY}/tcp_device.log"
+    status="$(run_case "${log}" "${LAB}" run -- "${MULTI_HOMED}" --address 10.9.0.1 --device d0)"
+    if [[ "${status}" == "0" ]] && grep -q "^PASS the client pinned to d0 got its reply" "${log}"; then
+        print_invariant "tcp bindtodevice d0" yes "a client pinned to d0 reaches 10.9.0.1, one pinned to netcom0 retries"
+    else
+        print_invariant "tcp bindtodevice d0" no "exit ${status}, expected 0 with the reply of the client on d0"
+    fi
+
+    draft_build="no"
+    if grep -q " draft=1 " "${log}"; then
+        draft_build="yes"
+    fi
+    if [[ "${draft_build}" == "no" ]]; then
+        echo "skipped  tcp priority cases: ZMQ_PRIORITY is a draft option, the build has no draft API"
+    elif [[ "$(id -u)" == "0" ]]; then
+        echo "skipped  tcp priority outside the lab: root has CAP_NET_ADMIN, so nothing aborts"
+    else
+        log="${WORK_DIRECTORY}/tcp_priority_outside.log"
+        status="$(run_case "${log}" "${MULTI_HOMED}" --raw-priority 7)"
+        if [[ "${status}" == "134" ]] && grep -q "Operation not permitted" "${log}"; then
+            print_invariant "tcp priority 7 outside the lab" yes "SO_PRIORITY 7 needs CAP_NET_ADMIN, libzmq aborts"
+        else
+            print_invariant "tcp priority 7 outside the lab" no \
+                "exit ${status}, expected 134 after Operation not permitted"
+        fi
+    fi
+    if [[ "${draft_build}" == "yes" ]]; then
+        log="${WORK_DIRECTORY}/tcp_priority_lab.log"
+        status="$(run_case "${log}" "${LAB}" run -- "${MULTI_HOMED}" --raw-priority 7)"
+        if [[ "${status}" == "0" ]] && grep -q "^the message arrived with priority 7" "${log}"; then
+            print_invariant "tcp priority 7 in the lab" yes "the root of the namespace has CAP_NET_ADMIN over its lo"
+        else
+            print_invariant "tcp priority 7 in the lab" no "exit ${status}, expected 0 with the message delivered"
+        fi
+    fi
+fi
+
 # report the result
 if ((CASE_COUNT == 0)); then
-    echo "result   no case ran: the build directory holds no multicast example"
+    echo "result   no case ran: the build directory holds no example of the lab"
     exit 0
 fi
 echo "result   passed=$((CASE_COUNT - FAILED_COUNT)) failed=${FAILED_COUNT}"
