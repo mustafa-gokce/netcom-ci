@@ -60,6 +60,12 @@ constexpr bool MULTICAST_LOOP
     = true; // multicast datagrams reach the sending host, the default of libzmq
 constexpr std::string_view MULTICAST_LAB_ADDRESS
     = "10.9.0.1"; // address of the dummy NIC d0 of tools/multicast_lab.sh
+constexpr int MULTICAST_RATE
+    = 100; // kilobits per second of a pgm, epgm or fixed NORM sender, libzmq default
+constexpr int MULTICAST_RECOVERY_INTERVAL_MSEC
+    = 10000; // window of a PGM sender that repairs a NAK, the default of libzmq
+constexpr int MULTICAST_MAXIMUM_TPDU
+    = 1500; // largest PGM packet with its headers, the default of libzmq
 constexpr size_t MAXIMUM_DATAGRAM_PAYLOAD_SIZE
     = 1472; // UDP payload of an Ethernet frame without IP fragments, the cap of a RADIO or DGRAM send
 constexpr size_t UDP_ENGINE_BUFFER_SIZE
@@ -149,6 +155,9 @@ static_assert(netcom::Settings::TCP_KEEPALIVE_COUNT >= 1,
               "TCP keepalive count must be at least 1 probe");
 static_assert(netcom::Settings::MULTICAST_HOPS >= 1 && netcom::Settings::MULTICAST_HOPS <= 255,
               "Multicast hops must be a TTL of 1 to 255");
+static_assert(netcom::Settings::MULTICAST_RATE > 0
+                  && netcom::Settings::MULTICAST_RECOVERY_INTERVAL_MSEC > 0,
+              "Multicast rate and recovery interval must be positive, libzmq refuses 0");
 static_assert(netcom::Settings::MAXIMUM_DATAGRAM_PAYLOAD_SIZE
                   < netcom::Settings::UDP_ENGINE_BUFFER_SIZE,
               "Maximum datagram payload size must be below the UDP engine buffer size");
