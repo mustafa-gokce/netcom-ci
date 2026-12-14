@@ -260,7 +260,7 @@ TEST_CASE_METHOD(
     REQUIRE(socketEvents.at(0).socketEventType == Definitions::SocketEventType::ACCEPTED);
     REQUIRE(socketEvents.at(1).socketEventType
             == Definitions::SocketEventType::HANDSHAKE_FAILED_PROTOCOL);
-    REQUIRE(socketEvents.at(1).value == ZMQ_PROTOCOL_ERROR_WS_UNSPECIFIED);
+    REQUIRE(socketEvents.at(1).value == static_cast<uint32_t>(ZMQ_PROTOCOL_ERROR_WS_UNSPECIFIED));
     REQUIRE(socketEvents.at(2).socketEventType == Definitions::SocketEventType::DISCONNECTED);
 
     // an upgrade with a subprotocol that libzmq does not speak ends the same way
@@ -272,7 +272,7 @@ TEST_CASE_METHOD(
     REQUIRE(socketEvents.size() == static_cast<size_t>(3));
     REQUIRE(socketEvents.at(1).socketEventType
             == Definitions::SocketEventType::HANDSHAKE_FAILED_PROTOCOL);
-    REQUIRE(socketEvents.at(1).value == ZMQ_PROTOCOL_ERROR_WS_UNSPECIFIED);
+    REQUIRE(socketEvents.at(1).value == static_cast<uint32_t>(ZMQ_PROTOCOL_ERROR_WS_UNSPECIFIED));
     REQUIRE(socketEvents.at(2).socketEventType == Definitions::SocketEventType::DISCONNECTED);
 
     // stop the monitor
