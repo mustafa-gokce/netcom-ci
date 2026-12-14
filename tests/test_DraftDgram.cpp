@@ -223,14 +223,14 @@ TEST_CASE_METHOD(TestDraftDgram,
     frames.emplace_back(deviceAddress.data(), deviceAddress.size());
     frames.emplace_back(Settings::MAXIMUM_DATAGRAM_PAYLOAD_SIZE + 1);
     REQUIRE(gateway.send(frames, true) == Definitions::SocketStatusType::SEND_FAILED);
-    REQUIRE(gateway.getOutgoingMessageCounter() == 0);
+    REQUIRE(gateway.getOutgoingMessageCounter() == static_cast<uint64_t>(0));
     REQUIRE(frames.size() == static_cast<size_t>(2));
     REQUIRE(frames.at(1).size() == Settings::MAXIMUM_DATAGRAM_PAYLOAD_SIZE + 1);
     frames.clear();
     frames.emplace_back(deviceAddress.data(), deviceAddress.size());
     frames.emplace_back(Settings::MAXIMUM_DATAGRAM_PAYLOAD_SIZE);
     REQUIRE(gateway.send(frames, true) == Definitions::SocketStatusType::SENT);
-    REQUIRE(gateway.getOutgoingMessageCounter() == 1);
+    REQUIRE(gateway.getOutgoingMessageCounter() == static_cast<uint64_t>(1));
 
     // a RADIO body has the same cap
     Socket::Socket radio(netcomContext, Definitions::SocketType::RADIO, "radio");
