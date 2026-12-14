@@ -32,6 +32,24 @@ Definitions::SocketStatusType applyDraftOptions([[maybe_unused]] void *socketHan
         return Definitions::SocketStatusType::OPTION_FAILED;
     }
 
+    // priority keeps its default only
+    if (socketOptions.priority != Settings::SOCKET_PRIORITY) {
+        // warn the user
+        warnAboutDraftOption(socketName, "priority");
+
+        // do not proceed further
+        return Definitions::SocketStatusType::OPTION_FAILED;
+    }
+
+    // the login of a SOCKS5 proxy keeps its default only
+    if (!socketOptions.socksUserName.empty() || !socketOptions.socksPassword.empty()) {
+        // warn the user
+        warnAboutDraftOption(socketName, "SOCKS user name and password");
+
+        // do not proceed further
+        return Definitions::SocketStatusType::OPTION_FAILED;
+    }
+
     // draft options kept their defaults successfully
     return Definitions::SocketStatusType::OPENED;
 }
