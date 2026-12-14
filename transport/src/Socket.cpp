@@ -563,6 +563,21 @@ Definitions::SocketStatusType Socket::send(std::vector<zmq::message_t> &frames,
         return Definitions::SocketStatusType::TOO_MANY_FRAMES;
     }
 
+    // body of a datagram must fit the cap, the UDP engine of libzmq 4.3.5 copies a larger one past its buffer
+    if (getDraftSocketType(this->socketType)
+        && frames.back().size() > Settings::MAXIMUM_DATAGRAM_PAYLOAD_SIZE) {
+        // warn the user
+        const std::string warningMessage = "Socket " + this->name
+                                           + " can not send a datagram body of "
+                                           + std::to_string(frames.back().size())
+                                           + " bytes, the maximum datagram payload size is "
+                                           + std::to_string(Settings::MAXIMUM_DATAGRAM_PAYLOAD_SIZE);
+        Utils::logWarning(warningMessage);
+
+        // do not proceed further
+        return Definitions::SocketStatusType::SEND_FAILED;
+    }
+
     // send every frame, also after a break-off, so that libzmq ends a broken message at its end
     const zmq::send_flags waitFlag = nonBlocking ? zmq::send_flags::dontwait
                                                  : zmq::send_flags::none;
