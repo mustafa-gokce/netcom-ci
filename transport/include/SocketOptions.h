@@ -85,6 +85,16 @@ struct SocketOptions
         = Settings::MULTICAST_RECOVERY_INTERVAL_MSEC; // PGM window that repairs a NAK, ZMQ_RECOVERY_IVL
     int multicastMaximumTpdu
         = Settings::MULTICAST_MAXIMUM_TPDU; // largest PGM packet, ZMQ_MULTICAST_MAXTPDU
+
+    int typeOfService = Settings::TYPE_OF_SERVICE; // IP type of service byte of the packets, ZMQ_TOS
+    std::string bindToDevice;                      // device of the connections, empty for any
+    int priority = Settings::SOCKET_PRIORITY;      // SO_PRIORITY of the connections, draft API
+
+    int useFd = Definitions::NO_FILE_DESCRIPTOR; // listening descriptor that a bind adopts, ZMQ_USE_FD
+    int backlog = Settings::LISTEN_BACKLOG;      // connections that wait for an accept, ZMQ_BACKLOG
+    std::string socksProxy;    // HOST:PORT of a SOCKS5 proxy of the connects, ZMQ_SOCKS_PROXY
+    std::string socksUserName; // user name of RFC 1929 for the proxy, draft API
+    std::string socksPassword; // password of RFC 1929 for the proxy, draft API, never logged
 };
 
 /*
