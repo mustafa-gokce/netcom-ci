@@ -61,9 +61,17 @@ The draft API is off by default. A build from a git checkout of libzmq turns dra
 | UDP, `RADIO` and `DISH` of the draft API | `udp://127.0.0.1:PORT` | only in the draft API build, measured; no wildcard port, a program tries ports | expected the same in the draft API job of Windows, not measured yet: an exception that the job shows goes into the Windows notes |
 | TIPC, PGM, NORM, GSSAPI, VMCI | | not used by netcom | not used by netcom |
 | UDP multicast, `RADIO` and `DISH` | `udp://127.0.0.1;239.192.20.1:5540` | only in the draft API build; a group without an interface needs a multicast route, the multicast lab has one (docs/MULTICAST.md) | expected the same on the loopback interface in the draft API job of Windows, not measured yet |
+| UDP, `DGRAM` of the draft API | `udp://127.0.0.1:5541` | only in the draft API build, measured: the address frame is `IP:port` with a zero byte, a body above 1472 bytes gives `SEND_FAILED` | expected the same in the draft API job of Windows, not measured yet |
+| EPGM, PGM inside UDP | `epgm://127.0.0.1;239.192.20.3:5546` | only in the PGM test build of `tools/run_pgm_test.sh`, measured; the interface by its address, `lo` by name fails with `EINVAL` | not built: the PGM test build is Linux only, OpenPGM builds with autotools |
+| PGM as an IP protocol | `pgm://10.9.0.1;239.192.20.3:5546` | only in the PGM test build and only with `CAP_NET_RAW`, measured: without it the process aborts with exit status 134 | not built |
+| NORM | `norm://7,lo;239.192.20.4:5547` | only in the NORM test build of `tools/run_norm_test.sh`, which has the draft API for the NORM options, measured | not built: the NORM test build is Linux only |
 
 A Linux host that offers no `::1`, such as a minimal container, skips the IPv6 cases of `tests/test_ApiTransport.cpp`.
 The number of skips is planned per job.
+
+The row "not used by netcom" holds for every build but the PGM and the NORM test builds: since L114 and L116 those two
+builds run PGM, EPGM and NORM in `tests/test_TransportPgm.cpp`, `tests/test_DraftNorm.cpp` and the examples 45 and 46.
+Neither script has a PowerShell twin, and the scheduled `transports` job of CI runs both on Linux.
 
 ### The multicast lab
 
