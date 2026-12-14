@@ -40,11 +40,11 @@ value of the table, and `tests/test_Settings.cpp` checks that each is unique and
 | 5546 | `239.192.20.3` | example 45, epgm | L114 |
 | 5547 | `239.192.20.4` | example 46, norm | L116 |
 | 5548 | `239.192.20.5` | `netcom_fleet_floor`, epgm | L117 |
-| 5549 to 5554 | | the WebSocket, VMCI, TIPC and multi-homed examples and programs of S22 and S23 | L118 to L123 |
+| 5549 to 5554 | | the WebSocket, VMCI, TIPC and multi-homed examples and programs of S022 and S023 | L118 to L123 |
 | 5555 | | spare | |
 | 5650 | | control of `netcom_arena_lanfeed` | L113 |
 | 5651 | | control of `netcom_fleet_floor` | L117 |
-| 5652 to 5656 | | control of the programs of S22 and later, 5656 spare | |
+| 5652 to 5656 | | control of the programs of S022 and later, 5656 spare | |
 
 The groups never leave the host or the lab: the organisation-local scope keeps them inside a site, and TTL 1 keeps
 them on their segment.
