@@ -887,6 +887,11 @@ Definitions::SocketStatusType Socket::applyOptions(const SocketOptions::SocketOp
             this->socket->set(zmq::sockopt::tcp_keepalive_intvl, tcpKeepaliveIntervalPeriodCount);
             this->socket->set(zmq::sockopt::tcp_keepalive_cnt, socketOptions.tcpKeepaliveCount);
         }
+
+        // multicast options only when they differ from the defaults of libzmq
+        if (socketOptions.multicastHops != Settings::MULTICAST_HOPS) {
+            this->socket->set(zmq::sockopt::multicast_hops, socketOptions.multicastHops);
+        }
     }
 
     // option can not be applied, the socket type does not know it or libzmq refuses the value
@@ -896,6 +901,13 @@ Definitions::SocketStatusType Socket::applyOptions(const SocketOptions::SocketOp
 
         // do not proceed further
         return getFailedStatus(error.num(), Definitions::SocketStatusType::OPTION_FAILED);
+    }
+
+    // draft options through the C API, a stable build refuses them
+    const Definitions::SocketStatusType draftStatusType
+        = SocketOptions::applyDraftOptions(this->socket->handle(), this->name, socketOptions);
+    if (draftStatusType != Definitions::SocketStatusType::OPENED) {
+        return draftStatusType;
     }
 
     // apply the security options

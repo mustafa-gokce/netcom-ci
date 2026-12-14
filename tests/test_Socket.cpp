@@ -1661,3 +1661,27 @@ TEST_CASE_METHOD(TestSocket,
     REQUIRE(frames.size() == static_cast<size_t>(1));
     REQUIRE(frames.at(0).size() == Settings::MaximumMessageSize);
 }
+
+TEST_CASE_METHOD(TestSocket,
+                 "Draft option opens in a draft API build and is refused in a stable build",
+                 "[Socket][testDraftOptions]")
+{
+    // the stable hops apply in every build
+    SocketOptions::SocketOptions socketOptions;
+    socketOptions.multicastHops = 3;
+    Socket::Socket hopsSocket(*context, Definitions::SocketType::PUB, "hops");
+    REQUIRE(hopsSocket.open(socketOptions) == Definitions::SocketStatusType::OPENED);
+    int hops = 0;
+    size_t hopsSize = sizeof(hops);
+    REQUIRE(zmq_getsockopt(hopsSocket.getHandle(), ZMQ_MULTICAST_HOPS, &hops, &hopsSize) == 0);
+    REQUIRE(hops == 3);
+
+    // the loop is a draft option, a stable build can not turn it off
+    socketOptions.multicastLoop = false;
+    Socket::Socket loopSocket(*context, Definitions::SocketType::PUB, "loop");
+    const Definitions::SocketStatusType expectedStatusType
+        = static_cast<bool>(NETCOM_TEST_EXPECTED_DRAFT)
+              ? Definitions::SocketStatusType::OPENED
+              : Definitions::SocketStatusType::OPTION_FAILED;
+    REQUIRE(loopSocket.open(socketOptions) == expectedStatusType);
+}
