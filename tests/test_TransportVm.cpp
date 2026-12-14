@@ -104,13 +104,14 @@ TEST_CASE_METHOD(TestTransportVm,
                  "Request and reply travel over vmci to the context id of the local host",
                  "[TransportVm][testVmciRoundTrip]")
 {
-    // a kernel without AF_VSOCK refuses the bind
+    // the VMware header finds the vsock family with a datagram socket, without one the bind fails
     const std::string bindEndpoint
         = netcom::Endpoint::getVmciEndpoint(netcom::Definitions::VMCI_ANY_CONTEXT_ID,
                                             netcom::Settings::VM_TRANSPORT_PORT);
     if (zmq_bind(server.handle(), bindEndpoint.c_str()) != 0) {
         const int bindError = zmq_errno();
-        SKIP("the kernel refused the AF_VSOCK bind with errno " + std::to_string(bindError));
+        SKIP("no vsock family without a datagram vsock transport, the bind failed with errno "
+             + std::to_string(bindError));
     }
     REQUIRE(server.get(zmq::sockopt::last_endpoint) == bindEndpoint);
 
@@ -130,7 +131,8 @@ TEST_CASE_METHOD(
                                          + "*:" + std::string(netcom::Definitions::WILDCARD_PORT);
     if (zmq_bind(server.handle(), wildcardEndpoint.c_str()) != 0) {
         const int bindError = zmq_errno();
-        SKIP("the kernel refused the AF_VSOCK bind with errno " + std::to_string(bindError));
+        SKIP("no vsock family without a datagram vsock transport, the bind failed with errno "
+             + std::to_string(bindError));
     }
     const std::string endpoint = server.get(zmq::sockopt::last_endpoint);
     const std::string port = endpoint.substr(endpoint.rfind(':') + 1);
