@@ -520,6 +520,13 @@ target_link_libraries(${PROJECT_NAME}_transport_lib PRIVATE
     ${PROJECT_NAME}_message_lib
 )
 
+# the draft options of a socket apply in the draft API build only, a stable build refuses them
+if (LET_USE_DRAFT_API)
+    target_sources(${PROJECT_NAME}_transport_lib PRIVATE transport/src/SocketOptionsDraft.cpp)
+else()
+    target_sources(${PROJECT_NAME}_transport_lib PRIVATE transport/src/SocketOptionsStable.cpp)
+endif()
+
 # create security library
 add_library(${PROJECT_NAME}_security_lib
     security/include/CurveKeyPair.h
