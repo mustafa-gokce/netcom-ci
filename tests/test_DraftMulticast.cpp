@@ -173,7 +173,7 @@ TEST_CASE_METHOD(TestDraftMulticast,
             readDatagrams(secondDish, "room7", "snapshot", secondCount, otherGroupCount);
             return firstCount == snapshotCount && secondCount == snapshotCount;
         }));
-    REQUIRE(otherGroupCount == 0);
+    REQUIRE(otherGroupCount == static_cast<size_t>(0));
 }
 
 TEST_CASE_METHOD(TestDraftMulticast,
@@ -211,8 +211,8 @@ TEST_CASE_METHOD(TestDraftMulticast,
         }
         return room8Count > 0;
     }));
-    REQUIRE(markerCount == 0);
-    REQUIRE(otherGroupCount == 0);
+    REQUIRE(markerCount == static_cast<size_t>(0));
+    REQUIRE(otherGroupCount == static_cast<size_t>(0));
 }
 
 TEST_CASE_METHOD(TestDraftMulticast,
