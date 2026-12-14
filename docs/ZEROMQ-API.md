@@ -159,8 +159,8 @@ From L111 on, the section "Draft API" adds the draft items that Part IV teaches,
 | Item | Status | Test tag | Lecture | Example |
 |------|--------|----------|---------|---------|
 | `ZMQ_AFFINITY` | stable | `[ApiOptions]` | L023 | 15 |
-| `ZMQ_BACKLOG` | stable | `[ApiOptions]` | L023 | 15 |
-| `ZMQ_BINDTODEVICE` | stable | `[ApiOptions]` | L013 | 05 |
+| `ZMQ_BACKLOG` | stable | `[ApiOptions]`, `[ApiTcpExtras]` | L023 | 15 |
+| `ZMQ_BINDTODEVICE` | stable | `[ApiOptions]`, `[ApiTcpExtras]` | L013 | 05 |
 | `ZMQ_CONFLATE` | stable | `[ApiOptions]` | L023 | 15 |
 | `ZMQ_CONNECT_TIMEOUT` | stable | `[ApiOptions]` | L024 | 16 |
 | `ZMQ_CURVE` | stable | `[ApiOptions]`, `[ApiCurve]` | L053 | - |
@@ -207,26 +207,26 @@ From L111 on, the section "Draft API" adds the draft items that Part IV teaches,
 | `ZMQ_SNDBUF` | stable | `[ApiOptions]` | L023 | 15 |
 | `ZMQ_SNDHWM` | stable | `[ApiOptions]` | L023 | 15 |
 | `ZMQ_SNDTIMEO` | stable | `[ApiOptions]` | L023 | 15 |
-| `ZMQ_SOCKS_PROXY` | stable | `[ApiOptions]` | L013 | 05 |
+| `ZMQ_SOCKS_PROXY` | stable | `[ApiOptions]`, `[ApiTcpExtras]` | L013 | 05 |
 | `ZMQ_TCP_KEEPALIVE` | stable | `[ApiOptions]` | L024 | 16 |
 | `ZMQ_TCP_KEEPALIVE_CNT` | stable | `[ApiOptions]` | L024 | 16 |
 | `ZMQ_TCP_KEEPALIVE_IDLE` | stable | `[ApiOptions]` | L024 | 16 |
 | `ZMQ_TCP_KEEPALIVE_INTVL` | stable | `[ApiOptions]` | L024 | 16 |
 | `ZMQ_TCP_MAXRT` | stable | `[ApiOptions]` | L024 | 16 |
 | `ZMQ_THREAD_SAFE` | stable | `[ApiOptions]` | L013 | - |
-| `ZMQ_TOS` | stable | `[ApiOptions]` | L023 | 15 |
+| `ZMQ_TOS` | stable | `[ApiOptions]`, `[ApiTcpExtras]` | L023 | 15 |
 | `ZMQ_TYPE` | stable | `[ApiOptions]` | L013 | - |
-| `ZMQ_USE_FD` | stable | `[ApiOptions]` | L013 | 05 |
-| `ZMQ_VMCI_BUFFER_MAX_SIZE` | stable | `[ApiOptions]` | L013 | - |
-| `ZMQ_VMCI_BUFFER_MIN_SIZE` | stable | `[ApiOptions]` | L013 | - |
-| `ZMQ_VMCI_BUFFER_SIZE` | stable | `[ApiOptions]` | L013 | - |
-| `ZMQ_VMCI_CONNECT_TIMEOUT` | stable | `[ApiOptions]` | L013 | - |
+| `ZMQ_USE_FD` | stable | `[ApiOptions]`, `[ApiTcpExtras]` | L013 | 05 |
+| `ZMQ_VMCI_BUFFER_MAX_SIZE` | stable | `[ApiOptions]`, `[TransportVm]` | L013 | - |
+| `ZMQ_VMCI_BUFFER_MIN_SIZE` | stable | `[ApiOptions]`, `[TransportVm]` | L013 | - |
+| `ZMQ_VMCI_BUFFER_SIZE` | stable | `[ApiOptions]`, `[TransportVm]` | L013 | - |
+| `ZMQ_VMCI_CONNECT_TIMEOUT` | stable | `[ApiOptions]`, `[TransportVm]` | L013 | - |
 | `ZMQ_ZAP_DOMAIN` | stable | `[ApiOptions]` | L054 | - |
 | `zmq_getsockopt` | stable | `[ApiOptions]` | L013 | - |
 | `zmq_setsockopt` | stable | `[ApiOptions]` | L013 | - |
 | `sockopt::affinity` | stable | `[ApiOptions]` | L023 | 15 |
-| `sockopt::backlog` | stable | `[ApiOptions]` | L023 | 15 |
-| `sockopt::bindtodevice` | stable | `[ApiOptions]` | L013 | 05 |
+| `sockopt::backlog` | stable | `[ApiOptions]`, `[ApiTcpExtras]` | L023 | 15 |
+| `sockopt::bindtodevice` | stable | `[ApiOptions]`, `[ApiTcpExtras]` | L013 | 05 |
 | `sockopt::conflate` | stable | `[ApiOptions]` | L023 | 15 |
 | `sockopt::connect_timeout` | stable | `[ApiOptions]` | L024 | 16 |
 | `sockopt::cppzmq_fd_t` | stable | `[ApiOptions]` | L025 | - |
@@ -269,16 +269,16 @@ From L111 on, the section "Draft API" adds the draft items that Part IV teaches,
 | `sockopt::sndhwm` | stable | `[ApiOptions]` | L023 | 15 |
 | `sockopt::sndtimeo` | stable | `[ApiOptions]` | L023 | 15 |
 | `sockopt::socket_type` | stable | `[ApiOptions]` | L013 | - |
-| `sockopt::socks_proxy` | stable | `[ApiOptions]` | L013 | 05 |
+| `sockopt::socks_proxy` | stable | `[ApiOptions]`, `[ApiTcpExtras]` | L013 | 05 |
 | `sockopt::tcp_keepalive` | stable | `[ApiOptions]` | L024 | 16 |
 | `sockopt::tcp_keepalive_cnt` | stable | `[ApiOptions]` | L024 | 16 |
 | `sockopt::tcp_keepalive_idle` | stable | `[ApiOptions]` | L024 | 16 |
 | `sockopt::tcp_keepalive_intvl` | stable | `[ApiOptions]` | L024 | 16 |
 | `sockopt::tcp_maxrt` | stable | `[ApiOptions]` | L024 | 16 |
 | `sockopt::thread_safe` | stable | `[ApiOptions]` | L013 | - |
-| `sockopt::tos` | stable | `[ApiOptions]` | L023 | 15 |
+| `sockopt::tos` | stable | `[ApiOptions]`, `[ApiTcpExtras]` | L023 | 15 |
 | `sockopt::type` | stable | `[ApiOptions]` | L013 | - |
-| `sockopt::use_fd` | stable | `[ApiOptions]` | L013 | 05 |
+| `sockopt::use_fd` | stable | `[ApiOptions]`, `[ApiTcpExtras]` | L013 | 05 |
 | `sockopt::vmci_buffer_max_size` | stable | `[ApiOptions]` | L013 | - |
 | `sockopt::vmci_buffer_min_size` | stable | `[ApiOptions]` | L013 | - |
 | `sockopt::vmci_buffer_size` | stable | `[ApiOptions]` | L013 | - |
@@ -412,7 +412,7 @@ From L111 on, the section "Draft API" adds the draft items that Part IV teaches,
 | `ZMQ_EVENT_HANDSHAKE_SUCCEEDED` | stable | `[ApiMonitor]` | L027 | 19 |
 | `ZMQ_EVENT_LISTENING` | stable | `[ApiMonitor]` | L027 | 19 |
 | `ZMQ_EVENT_MONITOR_STOPPED` | stable | `[ApiMonitor]` | L027 | 19 |
-| `ZMQ_PROTOCOL_ERROR_WS_UNSPECIFIED` | stable | `[ApiMonitor]` | L027 | 19 |
+| `ZMQ_PROTOCOL_ERROR_WS_UNSPECIFIED` | stable | `[ApiMonitor]`, `[TransportWebSocket]` | L027 | 19 |
 | `ZMQ_PROTOCOL_ERROR_ZMTP_CRYPTOGRAPHIC` | stable | `[ApiMonitor]` | L027 | 19 |
 | `ZMQ_PROTOCOL_ERROR_ZMTP_INVALID_METADATA` | stable | `[ApiMonitor]` | L027 | 19 |
 | `ZMQ_PROTOCOL_ERROR_ZMTP_INVALID_SEQUENCE` | stable | `[ApiMonitor]` | L027 | 19 |
@@ -471,6 +471,17 @@ From L111 on, the section "Draft API" adds the draft items that Part IV teaches,
 | `ZMQ_NORM_CCL` | draft | `[DraftNorm]` | L116 | 46 |
 | `ZMQ_NORM_CCE` | draft | `[DraftNorm]` | L116 | 46 |
 | `ZMQ_NORM_CCE_ECNONLY` | draft | `[DraftNorm]` | L116 | 46 |
+| `ZMQ_WSS_KEY_PEM` | draft | `[DraftSecureWebSocket]` | L120 | 48 |
+| `ZMQ_WSS_CERT_PEM` | draft | `[DraftSecureWebSocket]` | L120 | 48 |
+| `ZMQ_WSS_TRUST_PEM` | draft | `[DraftSecureWebSocket]` | L120 | 48 |
+| `ZMQ_WSS_TRUST_SYSTEM` | draft | `[DraftSecureWebSocket]` | L120 | 48 |
+| `ZMQ_WSS_HOSTNAME` | draft | `[DraftSecureWebSocket]` | L120 | 48 |
+| `ZMQ_PRIORITY` | draft | `[DraftOptions]` | L122 | 50 |
+| `sockopt::priority` | draft | `[DraftOptions]` | L122 | - |
+| `ZMQ_SOCKS_USERNAME` | draft | `[DraftOptions]` | L123 | 51 |
+| `ZMQ_SOCKS_PASSWORD` | draft | `[DraftOptions]` | L123 | 51 |
+| `sockopt::socks_username` | draft | `[DraftOptions]` | L123 | - |
+| `sockopt::socks_password` | draft | `[DraftOptions]` | L123 | - |
 
 ## Deprecated names
 
@@ -481,16 +492,16 @@ From L111 on, the section "Draft API" adds the draft items that Part IV teaches,
 | `ZMQ_FAIL_UNROUTABLE` | deprecated | `[ApiOptions]` | L016 | - |
 | `ZMQ_FORWARDER` | deprecated | - | L010 | - |
 | `ZMQ_IDENTITY` | deprecated | `[ApiOptions]` | L016 | - |
-| `ZMQ_IPC_FILTER_GID` | deprecated | `[ApiOptions]` | L013 | - |
-| `ZMQ_IPC_FILTER_PID` | deprecated | `[ApiOptions]` | L013 | - |
-| `ZMQ_IPC_FILTER_UID` | deprecated | `[ApiOptions]` | L013 | - |
-| `ZMQ_IPV4ONLY` | deprecated | `[ApiOptions]` | L013 | - |
+| `ZMQ_IPC_FILTER_GID` | deprecated | `[ApiOptions]`, `[ApiTcpExtras]` | L013 | - |
+| `ZMQ_IPC_FILTER_PID` | deprecated | `[ApiOptions]`, `[ApiTcpExtras]` | L013 | - |
+| `ZMQ_IPC_FILTER_UID` | deprecated | `[ApiOptions]`, `[ApiTcpExtras]` | L013 | - |
+| `ZMQ_IPV4ONLY` | deprecated | `[ApiOptions]`, `[ApiTcpExtras]` | L013 | - |
 | `ZMQ_NOBLOCK` | deprecated | `[ApiOptions]` | L013 | - |
 | `ZMQ_QUEUE` | deprecated | - | L010 | - |
 | `ZMQ_ROUTER_BEHAVIOR` | deprecated | `[ApiOptions]` | L016 | - |
 | `ZMQ_SRCFD` | deprecated | - | L010 | - |
 | `ZMQ_STREAMER` | deprecated | - | L010 | - |
-| `ZMQ_TCP_ACCEPT_FILTER` | deprecated | `[ApiOptions]` | L054 | - |
+| `ZMQ_TCP_ACCEPT_FILTER` | deprecated | `[ApiOptions]`, `[ApiTcpExtras]` | L054 | - |
 | `ZMQ_XREP` | deprecated | `[ApiOptions]` | L016 | - |
 | `ZMQ_XREQ` | deprecated | `[ApiOptions]` | L016 | - |
 | `zmq_ctx_destroy` | deprecated | - | L010 | - |
