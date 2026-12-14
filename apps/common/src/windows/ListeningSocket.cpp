@@ -35,7 +35,9 @@ ListeningSocket::~ListeningSocket()
     this->close();
 }
 
-bool ListeningSocket::open(const std::string_view address, const uint16_t port, const int backlog)
+bool ListeningSocket::open(const std::string_view address,
+                           const uint16_t requestedPort,
+                           const int backlog)
 {
     // every Winsock user starts Winsock once more, the count ends with the matching WSACleanup
     static constexpr WORD winsockVersion = 0x0202;
@@ -48,7 +50,7 @@ bool ListeningSocket::open(const std::string_view address, const uint16_t port, 
     // parse the address before the socket exists, inet_addr of Winsock 2.0 reads the dotted form of IPv4
     struct sockaddr_in socketAddress = {};
     socketAddress.sin_family = AF_INET;
-    socketAddress.sin_port = htons(port);
+    socketAddress.sin_port = htons(requestedPort);
     socketAddress.sin_addr.s_addr = inet_addr(std::string(address).c_str());
     if (socketAddress.sin_addr.s_addr == INADDR_NONE) {
         Utils::logWarning("Listening socket can not parse the IPv4 address " + std::string(address));
@@ -68,7 +70,7 @@ bool ListeningSocket::open(const std::string_view address, const uint16_t port, 
              sizeof(socketAddress))
             != 0
         || listen(newDescriptor, backlog) != 0) {
-        warnAboutError("listen on " + std::string(address) + ":" + std::to_string(port));
+        warnAboutError("listen on " + std::string(address) + ":" + std::to_string(requestedPort));
         closesocket(newDescriptor);
         WSACleanup();
         return false;
