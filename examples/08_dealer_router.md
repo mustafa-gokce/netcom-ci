@@ -12,7 +12,7 @@ This example drops the lock step. Several DEALER sockets send two requests each 
 
 ## Before you start
 
-1. Watch lecture L016 "DEALER and ROUTER: asynchronous request-reply and routing by identity" (section S05).
+1. Watch lecture L016 "DEALER and ROUTER: asynchronous request-reply and routing by identity" (section S005).
 2. Install the build tools once: `sudo apt install build-essential cmake ninja-build python3 git`. The steps of README.md, section "Building the project", also cover Windows with MinGW.
 3. Open a terminal and go to the source directory of netcom, the directory that holds `CMakeLists.txt`.
 4. If you cloned the repository just now, fetch its submodules once: `git submodule update --init --recursive`
