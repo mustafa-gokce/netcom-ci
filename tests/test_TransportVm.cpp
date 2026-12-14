@@ -211,7 +211,7 @@ TEST_CASE_METHOD(TestTransportVm,
     // last_endpoint names the port id of the socket, not the service range
     const std::string lastEndpoint = server.get(zmq::sockopt::last_endpoint);
     REQUIRE(lastEndpoint.rfind(std::string(netcom::Definitions::TIPC_ENDPOINT_PREFIX) + "<", 0)
-            == 0);
+            == static_cast<size_t>(0));
 
     // a client that looks the name up on any node reaches the server
     client.connect(netcom::Endpoint::getTipcEndpoint(netcom::Settings::VM_TRANSPORT_PORT, 0));
