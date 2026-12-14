@@ -12,6 +12,8 @@ are consumer projects of their own, listed in the section "Consumer projects".
 Example 42 belongs to the arena case study and to the optional lecture L107: it sends room snapshots over `udp://` from
 a `RADIO` to a `DISH`, uses the draft API of libzmq, and is therefore built and run only in the draft API build
 (`tools/run_draft_api_test.sh`); every other build and the examples runner skip it with a line.
+Example 43 belongs to the multicast lecture L111 and runs in the draft API build like example 42; its modes `lab` and
+`loop-off` run inside the multicast lab of `tools/multicast_lab.sh` (Linux only).
 
 An example exits with 0 when its result is as expected, with 1 when it is not, and with 64 for a wrong command
 line. The examples runner `tools/run_examples.sh` (`tools/run_examples.ps1` on Windows) runs every built example
@@ -66,6 +68,7 @@ code 64. The runners check both answers of every example.
 | 40_job_pipeline | L072 |  | Job Pipeline | A PUSH and PULL job farm with a streamer and a kill signal, the makespan of round robin with skewed jobs and a slow worker | [guide](40_job_pipeline.md), [source](40_job_pipeline.cpp) |
 | 41_zero_copy_decode | L079 |  | Zero-Copy Decode | Chunks of a large result under a credit window, bodies sent without a copy and decoded by reference from their message | [guide](41_zero_copy_decode.md), [source](41_zero_copy_decode.cpp) |
 | 42_draft_radio_dish | L107 |  | Draft RADIO and DISH | Room snapshots over udp:// in RADIO and DISH groups, a datagram over the cap refused; built only with the draft API | [guide](42_draft_radio_dish.md), [source](42_draft_radio_dish.cpp) |
+| 43_multicast_radio_dish | L111 |  | Multicast RADIO and DISH | Game snapshots from one RADIO to two DISHes of a multicast group, the silent loss without a route, the loop option, netem loss and the first datagram after a bind; built only with the draft API | [guide](43_multicast_radio_dish.md), [source](43_multicast_radio_dish.cpp) |
 
 ## Building the examples
 1. Open a terminal, on Windows PowerShell 7 with MinGW and Ninja on the path as README.md shows in the section "Building the project".
