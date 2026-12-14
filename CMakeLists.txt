@@ -184,6 +184,18 @@ if (NETCOM_HAVE_WSS)
     set(WITH_TLS ON)
 endif()
 
+# write the throw-away certificates of the wss tests and of example 48 into the build directory of the TLS test build
+if (NETCOM_HAVE_WSS)
+    set(NETCOM_TEST_CERT_DIRECTORY ${PROJECT_BINARY_DIR}/test-certs)
+    execute_process(
+        COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/tools/make_test_certs.sh --out-dir ${NETCOM_TEST_CERT_DIRECTORY}
+        RESULT_VARIABLE NETCOM_TEST_CERT_RESULT
+    )
+    if (NOT NETCOM_TEST_CERT_RESULT EQUAL 0)
+        message(FATAL_ERROR "tools/make_test_certs.sh failed, the TLS test build needs openssl")
+    endif()
+endif()
+
 # build libzmq with the OpenPGM that tools/build_openpgm.sh installed into the build directory of the PGM test build
 if (NETCOM_HAVE_PGM)
     set(OPENPGM_PREFIX ${PROJECT_BINARY_DIR}/openpgm)
@@ -595,15 +607,25 @@ if (NETCOM_BUILD_BINARIES OR NETCOM_BUILD_TESTS)
         apps/common/include/TextTable.h apps/common/src/TextTable.cpp
         apps/common/include/TerminalSequence.h apps/common/src/TerminalSequence.cpp
         apps/common/include/Terminal.h
+        apps/common/include/ListeningSocket.h
         apps/common/include/ProgramRunner.h apps/common/src/ProgramRunner.cpp
         apps/common/include/CliApplication.h apps/common/src/CliApplication.cpp
     )
 
-    # add the one source that differs by platform, the terminal reads raw keys and draws with the system calls of its platform
+    # add the sources that differ by platform, the terminal and the listening socket use the system calls of their platform
     if (WIN32)
-        target_sources(${PROJECT_NAME}_common_lib PRIVATE apps/common/src/windows/Terminal.cpp)
+        target_sources(${PROJECT_NAME}_common_lib PRIVATE
+            apps/common/src/windows/Terminal.cpp
+            apps/common/src/windows/ListeningSocket.cpp
+        )
+        target_link_libraries(${PROJECT_NAME}_common_lib PRIVATE
+            ws2_32
+        )
     else()
-        target_sources(${PROJECT_NAME}_common_lib PRIVATE apps/common/src/posix/Terminal.cpp)
+        target_sources(${PROJECT_NAME}_common_lib PRIVATE
+            apps/common/src/posix/Terminal.cpp
+            apps/common/src/posix/ListeningSocket.cpp
+        )
     endif()
     target_link_libraries(${PROJECT_NAME}_common_lib PRIVATE
         ${PROJECT_NAME}_settings
@@ -808,6 +830,37 @@ if (NETCOM_BUILD_BINARIES AND NETCOM_HAVE_NORM)
     add_example(46_norm_feed ${PROJECT_NAME}_transport_lib)
 endif()
 
+# create the multi-homed and the inherited sockets example executables in every build, their priority and SOCKS login
+# steps follow the draft API of the build
+if (NETCOM_BUILD_BINARIES)
+    add_example(50_multi_homed ${PROJECT_NAME}_transport_lib)
+    target_compile_definitions(${PROJECT_NAME}_example_50_multi_homed PRIVATE
+        NETCOM_EXAMPLE_LINUX_OPTIONS=$<PLATFORM_ID:Linux>
+    )
+    add_example(51_inherited_sockets ${PROJECT_NAME}_transport_lib)
+    target_compile_definitions(${PROJECT_NAME}_example_51_inherited_sockets PRIVATE
+        NETCOM_EXAMPLE_LINUX_OPTIONS=$<PLATFORM_ID:Linux>
+    )
+endif()
+
+# create the WebSocket example executable in the WebSocket and TLS test builds only
+if (NETCOM_BUILD_BINARIES AND NETCOM_HAVE_WS)
+    add_example(47_websocket ${PROJECT_NAME}_transport_lib)
+endif()
+
+# create the secure WebSocket example executable in the TLS test build only, it reads the certificates of the build
+if (NETCOM_BUILD_BINARIES AND NETCOM_HAVE_WSS)
+    add_example(48_secure_websocket ${PROJECT_NAME}_transport_lib)
+    target_compile_definitions(${PROJECT_NAME}_example_48_secure_websocket PRIVATE
+        NETCOM_EXAMPLE_CERT_DIRECTORY="${NETCOM_TEST_CERT_DIRECTORY}"
+    )
+endif()
+
+# create the VM transports example executable in the VMCI test build only
+if (NETCOM_BUILD_BINARIES AND NETCOM_HAVE_VMCI)
+    add_example(49_vm_transports ${PROJECT_NAME}_transport_lib)
+endif()
+
 # function to create a program executable from apps/FOLDER/programs/netcom_NAME.cpp and extra libraries
 function(add_program NAME FOLDER)
     # create the executable of the program
@@ -959,6 +1012,7 @@ if (NETCOM_BUILD_TESTS)
         tests/test_ApiMessage.cpp
         tests/test_ApiTransport.cpp
         tests/test_ApiOptions.cpp
+        tests/test_ApiTcpExtras.cpp
         tests/test_ApiMultipart.cpp
         tests/test_ApiRequestReply.cpp
         tests/test_ApiDealerRouter.cpp
@@ -1122,6 +1176,7 @@ if (NETCOM_BUILD_TESTS)
             tests/test_DraftApi.cpp
             tests/test_DraftMulticast.cpp
             tests/test_DraftDgram.cpp
+            tests/test_DraftOptions.cpp
         )
     endif()
 
@@ -1132,6 +1187,7 @@ if (NETCOM_BUILD_TESTS)
         NETCOM_TEST_EXPECTED_PGM=$<BOOL:${NETCOM_HAVE_PGM}>
         NETCOM_TEST_EXPECTED_NORM=$<BOOL:${NETCOM_HAVE_NORM}>
         NETCOM_TEST_EXPECTED_VMCI=$<BOOL:${NETCOM_HAVE_VMCI}>
+        NETCOM_TEST_EXPECTED_LINUX_OPTIONS=$<PLATFORM_ID:Linux>
     )
 
     # the WebSocket tests are built only in the WebSocket and TLS test builds
@@ -1141,10 +1197,13 @@ if (NETCOM_BUILD_TESTS)
         )
     endif()
 
-    # the secure WebSocket tests are built only in the TLS test build
+    # the secure WebSocket tests are built only in the TLS test build, they read the certificates of the build
     if (NETCOM_HAVE_WSS)
         target_sources(${PROJECT_NAME}_test PRIVATE
             tests/test_DraftSecureWebSocket.cpp
+        )
+        target_compile_definitions(${PROJECT_NAME}_test PRIVATE
+            NETCOM_TEST_CERT_DIRECTORY="${NETCOM_TEST_CERT_DIRECTORY}"
         )
     endif()
 
