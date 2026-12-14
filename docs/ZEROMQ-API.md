@@ -456,6 +456,8 @@ From L111 on, the section "Draft API" adds the draft items that Part IV teaches,
 |------|--------|----------|---------|---------|
 | `ZMQ_MULTICAST_LOOP` | draft | `[DraftMulticast]` | L111 | 43 |
 | `sockopt::multicast_loop` | draft | `[DraftMulticast]` | L111 | 43 |
+| `ZMQ_DGRAM` | draft | `[DraftDgram]` | L112 | 44 |
+| `socket_type::dgram` | draft | `[DraftDgram]` | L112 | 44 |
 
 ## Deprecated names
 
