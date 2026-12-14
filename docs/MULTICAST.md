@@ -109,3 +109,53 @@ The lab needs Linux with unprivileged user namespaces and the modules `dummy` an
 with `sudo modprobe dummy sch_netem`. Ubuntu 24.04 restricts unprivileged user namespaces with AppArmor;
 `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0` allows them. Windows has no such lab, see
 docs/PLATFORMS.md.
+
+## 5. The lab test
+
+`tools/run_multicast_lab_test.sh BUILD_DIRECTORY` runs the multicast examples of a build inside the lab and prints one
+line per case, `invariant,multicast,NAME,ok|FAILED,DETAIL`, a `measured` line per loss run and with `--csv FILE` one
+row per loss run (transport, loss percent, sent, received, host). `--loss PERCENT` sets the loss of netem (default 10)
+and `--autoparity N` the autoparity of the second NORM run (default 2). A case of an example that the build lacks
+prints a skip line with its reason: the udp cases need the draft API build, the pgm cases the PGM build and the norm
+cases the NORM build. The exit code is 1 when an invariant failed.
+
+| Case | Example | What it shows |
+|------|---------|---------------|
+| udp without a route | 43 `--mode lab --no-interface` with `--no-route` | every call succeeds, nothing arrives, exit 1 |
+| udp with the route | 43 `--mode lab --no-interface` | the route of the lab delivers the group |
+| udp loop 0 on d0 | 43 `--mode loop-off` | `ZMQ_MULTICAST_LOOP` 0 keeps the datagrams from a DISH of the sending host |
+| udp netem loss | 43 `--mode loss` with `--loss` | datagrams lost by netem stay lost |
+| raw pgm outside the lab | 45 `--raw` | without `CAP_NET_RAW` OpenPGM fails and libzmq aborts, exit 134 |
+| raw pgm in the lab | 45 `--raw` in the lab | the root of the namespace has `CAP_NET_RAW`, 40 of 40 |
+| epgm loop on d0 | 45 `--interface 10.9.0.1` | pgm turns the multicast loop off: a SUB of the sending host gets nothing |
+| epgm netem loss | 45 `--messages 1000` with `--loss` | NAK, NCF and RDATA repair what netem drops, 1000 of 1000 |
+| norm unicast on one host | 46 `--unicast` | both ends bind the same port of `127.0.0.1`, libzmq aborts, exit 134 |
+| norm without a route | 46 `--interface ""` with `--no-route` | a group without an interface or a route, libzmq aborts, exit 134 |
+| norm netem loss | 46 `--messages 1000` with `--loss`, autoparity 0 and N | measured only, the count varies from run to run |
+
+```
+$ tools/run_multicast_lab_test.sh build-pgm
+skipped  udp cases: build-pgm/netcom_example_43_multicast_radio_dish is not built, the build has no draft API
+invariant,multicast,raw pgm outside the lab,ok,OpenPGM needs CAP_NET_RAW, libzmq aborts after the connect
+invariant,multicast,raw pgm in the lab,ok,the root of the namespace has CAP_NET_RAW, 40 of 40 quotes
+invariant,multicast,epgm loop on d0,ok,pgm turns the loop off, a SUB of the sending host gets nothing on d0
+invariant,multicast,epgm netem loss,ok,NAK, NCF and RDATA repaired every quote, 1000 of 1000
+measured,multicast,epgm loss 10 percent,1000 of 1000,messages on u
+skipped  norm cases: build-pgm/netcom_example_46_norm_feed is not built, the build has no NORM
+result   passed=4 failed=0
+```
+
+## 6. Loop, repair and aborts
+
+| Transport | Loop on the sending host | Repair of a lost packet | Aborts after a call that returned 0 |
+|---|---|---|---|
+| udp | follows `ZMQ_MULTICAST_LOOP` (draft), on by default | none | none measured |
+| pgm, epgm | always off, `ZMQ_MULTICAST_LOOP` is not read; `lo` loops all the same | NAK from the receiver, NCF, RDATA from the window of `ZMQ_RECOVERY_IVL` | raw pgm without `CAP_NET_RAW` |
+| norm | always on, `ZMQ_MULTICAST_LOOP` is not read | NACK, then parity segments of the block; autoparity sends parity before any NACK | unicast with both ends on one host, a group without an interface or a route |
+
+The aborts come from the I/O thread of libzmq after `zmq_bind()` and `zmq_connect()` returned `0`, so a process that
+must survive them runs the transport in a child process. In the lab at the default `ZMQ_RATE` of 100 kbit/s, epgm
+repaired 1000 of 1000 quotes under 10 % loss in nine runs of nine; at `--rate 1000` two runs of six received nothing,
+the probes ended before the subscriber heard the start of the stream. NORM on one host under netem either received every
+sample or stopped early: under 10 % loss four runs of six were complete with and without autoparity 2, under 20 % one
+run of six.
