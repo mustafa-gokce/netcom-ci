@@ -158,7 +158,7 @@ From L111 on, the section "Draft API" adds the draft items that Part IV teaches,
 
 | Item | Status | Test tag | Lecture | Example |
 |------|--------|----------|---------|---------|
-| `ZMQ_AFFINITY` | stable | `[ApiOptions]` | L023 | 15 |
+| `ZMQ_AFFINITY` | stable | `[ApiOptions]`, `[ApiContextTuning]` | L023 | 15 |
 | `ZMQ_BACKLOG` | stable | `[ApiOptions]`, `[ApiTcpExtras]` | L023 | 15 |
 | `ZMQ_BINDTODEVICE` | stable | `[ApiOptions]`, `[ApiTcpExtras]` | L013 | 05 |
 | `ZMQ_CONFLATE` | stable | `[ApiOptions]` | L023 | 15 |
@@ -224,7 +224,7 @@ From L111 on, the section "Draft API" adds the draft items that Part IV teaches,
 | `ZMQ_ZAP_DOMAIN` | stable | `[ApiOptions]` | L054 | - |
 | `zmq_getsockopt` | stable | `[ApiOptions]` | L013 | - |
 | `zmq_setsockopt` | stable | `[ApiOptions]` | L013 | - |
-| `sockopt::affinity` | stable | `[ApiOptions]` | L023 | 15 |
+| `sockopt::affinity` | stable | `[ApiOptions]`, `[ApiContextTuning]` | L023 | 15 |
 | `sockopt::backlog` | stable | `[ApiOptions]`, `[ApiTcpExtras]` | L023 | 15 |
 | `sockopt::bindtodevice` | stable | `[ApiOptions]`, `[ApiTcpExtras]` | L013 | 05 |
 | `sockopt::conflate` | stable | `[ApiOptions]` | L023 | 15 |
@@ -482,6 +482,15 @@ From L111 on, the section "Draft API" adds the draft items that Part IV teaches,
 | `ZMQ_SOCKS_PASSWORD` | draft | `[DraftOptions]` | L123 | 51 |
 | `sockopt::socks_username` | draft | `[DraftOptions]` | L123 | - |
 | `sockopt::socks_password` | draft | `[DraftOptions]` | L123 | - |
+| `ZMQ_IN_BATCH_SIZE` | draft | `[DraftTuning]` | L124 | 52 |
+| `ZMQ_OUT_BATCH_SIZE` | draft | `[DraftTuning]` | L124 | 52 |
+| `ZMQ_BUSY_POLL` | draft | `[DraftTuning]` | L124 | 52 |
+| `sockopt::busy_poll` | draft | `[DraftTuning]` | L124 | - |
+| `ZMQ_ZERO_COPY_RECV` | draft | `[DraftTuning]` | L124 | - |
+| `ctxopt::zero_copy_recv` | draft | `[DraftTuning]` | L124 | 52 |
+| `ZMQ_LOOPBACK_FASTPATH` | draft | `[DraftTuning]` | L124 | - |
+| `zmq_ctx_set_ext` | draft | `[DraftTuning]` | L124 | 52 |
+| `zmq_ctx_get_ext` | draft | `[DraftTuning]` | L124 | 52 |
 
 ## Deprecated names
 
