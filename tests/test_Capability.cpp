@@ -150,6 +150,9 @@ TEST_CASE_METHOD(TestCapability,
     REQUIRE(capabilityReport.pgmAvailable == getCapability("pgm"));
     REQUIRE(capabilityReport.normAvailable == getCapability("norm"));
     REQUIRE(capabilityReport.gssapiAvailable == getCapability("gssapi"));
+    REQUIRE(capabilityReport.wsAvailable == getCapability("WS"));
+    REQUIRE(capabilityReport.wssAvailable == getCapability("WSS"));
+    REQUIRE(capabilityReport.vmciAvailable == getCapability("vmci"));
 }
 
 TEST_CASE_METHOD(TestCapability,
@@ -242,10 +245,23 @@ TEST_CASE_METHOD(
     capabilityReport.tipcAvailable = true;
     REQUIRE(Capability::getTransportText(capabilityReport)
             == "transports tcp inproc ipc udp pgm epgm norm tipc");
+    capabilityReport.wsAvailable = true;
+    capabilityReport.wssAvailable = true;
+    REQUIRE(Capability::getTransportText(capabilityReport)
+            == "transports tcp inproc ipc udp pgm epgm norm ws wss tipc");
+    capabilityReport.vmciAvailable = true;
+    REQUIRE(Capability::getTransportText(capabilityReport)
+            == "transports tcp inproc ipc udp pgm epgm norm ws wss tipc vmci");
 
     // the linked library names pgm and epgm only in the PGM test build
     const std::string transportText = Capability::getTransportText(
         Capability::getCapabilityReport());
     const bool pgmNamed = transportText.find(" pgm epgm") < transportText.size();
     REQUIRE(pgmNamed == static_cast<bool>(NETCOM_TEST_EXPECTED_PGM));
+
+    // the linked library names ws only in the WebSocket and TLS test builds
+    const bool wsNamed = transportText.find(" ws") < transportText.size();
+    REQUIRE(wsNamed == static_cast<bool>(NETCOM_TEST_EXPECTED_WS));
+    const bool vmciNamed = transportText.find(" vmci") < transportText.size();
+    REQUIRE(vmciNamed == static_cast<bool>(NETCOM_TEST_EXPECTED_VMCI));
 }
