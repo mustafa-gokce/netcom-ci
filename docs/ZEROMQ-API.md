@@ -458,6 +458,19 @@ From L111 on, the section "Draft API" adds the draft items that Part IV teaches,
 | `sockopt::multicast_loop` | draft | `[DraftMulticast]` | L111 | 43 |
 | `ZMQ_DGRAM` | draft | `[DraftDgram]` | L112 | 44 |
 | `socket_type::dgram` | draft | `[DraftDgram]` | L112 | 44 |
+| `ZMQ_NORM_MODE` | draft | `[DraftNorm]` | L116 | 46 |
+| `ZMQ_NORM_UNICAST_NACK` | draft | `[DraftNorm]` | L116 | - |
+| `ZMQ_NORM_BUFFER_SIZE` | draft | `[DraftNorm]` | L116 | - |
+| `ZMQ_NORM_SEGMENT_SIZE` | draft | `[DraftNorm]` | L116 | - |
+| `ZMQ_NORM_BLOCK_SIZE` | draft | `[DraftNorm]` | L116 | - |
+| `ZMQ_NORM_NUM_PARITY` | draft | `[DraftNorm]` | L116 | 46 |
+| `ZMQ_NORM_NUM_AUTOPARITY` | draft | `[DraftNorm]` | L116 | 46 |
+| `ZMQ_NORM_PUSH` | draft | `[DraftNorm]` | L116 | - |
+| `ZMQ_NORM_FIXED` | draft | `[DraftNorm]` | L116 | 46 |
+| `ZMQ_NORM_CC` | draft | `[DraftNorm]` | L116 | 46 |
+| `ZMQ_NORM_CCL` | draft | `[DraftNorm]` | L116 | 46 |
+| `ZMQ_NORM_CCE` | draft | `[DraftNorm]` | L116 | 46 |
+| `ZMQ_NORM_CCE_ECNONLY` | draft | `[DraftNorm]` | L116 | 46 |
 
 ## Deprecated names
 
