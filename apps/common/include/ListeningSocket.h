@@ -30,7 +30,7 @@ public:
      * Bind the IPv4 address and the port, 0 for a port of the system, and listen with the backlog.
      * Get false with a warning when the socket can not be opened, bound or put into the listening state.
      */
-    [[nodiscard]] bool open(std::string_view address, uint16_t port, int backlog);
+    [[nodiscard]] bool open(std::string_view address, uint16_t requestedPort, int backlog);
 
     /*
      * Give up the ownership of the descriptor, its new owner closes it.
