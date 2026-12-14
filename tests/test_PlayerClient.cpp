@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <fstream>
@@ -523,8 +524,11 @@ TEST_CASE_METHOD(TestPlayerClient,
                                                  joins.at(0).getBody().size());
     REQUIRE(joinRequest.getValid());
     REQUIRE(joinRequest.getSessionId().size() == ArenaSettings::SESSION_ID_SIZE);
-    REQUIRE_FALSE(joinRequest.getSessionId()
-                  == std::vector<uint8_t>(ArenaSettings::SESSION_ID_SIZE, 0));
+
+    // counted, not printed: a byte 0xFF of the random id stops the line wrapping of Catch2 in an assertion
+    const std::vector<uint8_t> sessionId = joinRequest.getSessionId();
+    REQUIRE(std::count(sessionId.begin(), sessionId.end(), 0)
+            < static_cast<std::ptrdiff_t>(ArenaSettings::SESSION_ID_SIZE));
     REQUIRE(joinRequest.getName() == "ada");
     REQUIRE(joinRequest.getVersion() == ArenaDefinitions::ARENA_PROTOCOL_VERSION);
 
