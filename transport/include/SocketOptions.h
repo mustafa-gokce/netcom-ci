@@ -21,6 +21,7 @@ namespace netcom::SocketOptions {
  * NOTE: a peer drops a reader that stalls past the heartbeat timeout, with the messages in their buffers.
  * NOTE: libzmq 4.3.5 aborts a reader that stalls past its own heartbeat timeout (stream_engine_base.cpp:396).
  * A path that blocks instead of dropping turns the heartbeats off and the TCP keepalive on.
+ * Socket sets a multicast or a draft option only when it differs from its default.
  */
 struct SocketOptions
 {
@@ -75,7 +76,21 @@ struct SocketOptions
     std::string plainUserName;              // user name of a PLAIN client
     std::string plainPassword;              // password of a PLAIN client, never logged
     std::string zapDomain;                  // ZAP domain of a server socket, empty for none
+
+    int multicastHops = Settings::MULTICAST_HOPS; // TTL of a multicast datagram, 1 stays on its link
+    bool multicastLoop
+        = Settings::MULTICAST_LOOP; // datagrams of udp reach this host, draft API, NORM always loops
 };
+
+/*
+ * Apply the options of the draft API of libzmq to the handle of an open socket.
+ * A draft API build sets every draft option that differs from its default, the log names the field that fails.
+ * A stable build refuses a draft option that differs from its default, it can not set it.
+ * Get OPENED when every option applied, OPTION_FAILED with a warning otherwise.
+ */
+[[nodiscard]] Definitions::SocketStatusType applyDraftOptions(void *socketHandle,
+                                                              const std::string &socketName,
+                                                              const SocketOptions &socketOptions);
 
 } // namespace netcom::SocketOptions
 
