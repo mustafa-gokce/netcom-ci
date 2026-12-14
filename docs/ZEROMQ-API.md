@@ -3,6 +3,8 @@
 One row for each stable and deprecated item of `zmq.h` (libzmq 4.3.5) and of cppzmq 4.11.0 (`zmq.hpp`, `zmq_addon.hpp`).
 Every stable row names the Catch2 tag of the tests that use the item, the lecture that teaches it and the example that shows it.
 The checker `tools/check_api_coverage.py` reads this file; draft items are not covered here.
+From L111 on, the section "Draft API" adds the draft items that Part IV teaches, each tested by a
+`tests/test_Draft*.cpp` file that builds only with the draft API of libzmq.
 
 ## Version, capabilities, errors, Z85, CURVE keys, atomic counters, stopwatch, threads
 
@@ -187,7 +189,7 @@ The checker `tools/check_api_coverage.py` reads this file; draft items are not c
 | `ZMQ_LINGER` | stable | `[ApiContext]`, `[ApiOptions]` | L011 | 03 |
 | `ZMQ_MAXMSGSIZE` | stable | `[ApiOptions]` | L023 | 15 |
 | `ZMQ_MECHANISM` | stable | `[ApiOptions]` | L013 | - |
-| `ZMQ_MULTICAST_HOPS` | stable | `[ApiOptions]` | L023 | 15 |
+| `ZMQ_MULTICAST_HOPS` | stable | `[ApiOptions]`, `[DraftMulticast]` | L023 | 15 |
 | `ZMQ_MULTICAST_MAXTPDU` | stable | `[ApiOptions]` | L023 | 15 |
 | `ZMQ_NULL` | stable | `[ApiOptions]` | L013 | - |
 | `ZMQ_PLAIN` | stable | `[ApiOptions]`, `[ApiZap]` | L054 | - |
@@ -447,6 +449,13 @@ The checker `tools/check_api_coverage.py` reads this file; draft items are not c
 | `ZMQ_PROTOCOL_ERROR_ZAP_INVALID_STATUS_CODE` | stable | `[ApiZap]` | L054 | - |
 | `ZMQ_PROTOCOL_ERROR_ZAP_MALFORMED_REPLY` | stable | `[ApiZap]` | L054 | - |
 | `ZMQ_PROTOCOL_ERROR_ZAP_UNSPECIFIED` | stable | `[ApiZap]` | L054 | - |
+
+## Draft API
+
+| Item | Status | Test tag | Lecture | Example |
+|------|--------|----------|---------|---------|
+| `ZMQ_MULTICAST_LOOP` | draft | `[DraftMulticast]` | L111 | 43 |
+| `sockopt::multicast_loop` | draft | `[DraftMulticast]` | L111 | 43 |
 
 ## Deprecated names
 
