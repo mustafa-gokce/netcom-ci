@@ -11,7 +11,7 @@ This example is the baseline of the job broker: a job farm on PUSH and PULL in o
 
 ## Before you start
 
-1. Watch lecture L072 "Baseline: a PUSH/PULL job farm, and why blind round-robin fails" (section S16).
+1. Watch lecture L072 "Baseline: a PUSH/PULL job farm, and why blind round-robin fails" (section S016).
 2. Install the build tools once: `sudo apt install build-essential cmake ninja-build python3 git`. The steps of README.md, section "Building the project", also cover Windows with MinGW.
 3. Open a terminal and go to the source directory of netcom, the directory that holds `CMakeLists.txt`.
 4. If you cloned the repository just now, fetch its submodules once: `git submodule update --init --recursive`
