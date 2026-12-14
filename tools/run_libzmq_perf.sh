@@ -11,7 +11,8 @@
 # beside them. Each of RUNS runs measures MESSAGE_SIZE bytes: ROUNDTRIP_COUNT round trips for the latency (half a round
 # trip, as libzmq prints it) and MESSAGE_COUNT messages for the throughput, and prints one CSV line with the machine
 # name and the load average, because the numbers depend on the load; the medians follow. Numbers of two machines are
-# never compared.
+# never compared. An ENDPOINT of ipc:// runs the same tools over a Unix domain socket, an ENDPOINT of inproc:// runs
+# inproc_lat and inproc_thr, which keep both sides in one process.
 #
 # usage: tools/run_libzmq_perf.sh [--build-dir DIR] [--runs N]
 #
@@ -35,7 +36,7 @@ print_usage() {
     echo "  --build-dir DIR  build directory (default ${BUILD_DIRECTORY})"
     echo "  --runs N         measurements of latency and throughput (default ${RUNS})"
     echo "  MESSAGE_SIZE (default ${MESSAGE_SIZE}), ROUNDTRIP_COUNT (default ${ROUNDTRIP_COUNT}), MESSAGE_COUNT"
-    echo "  (default ${MESSAGE_COUNT}) and ENDPOINT (default ${ENDPOINT}) set the measurement"
+    echo "  (default ${MESSAGE_COUNT}) and ENDPOINT (default ${ENDPOINT}, also ipc:// or inproc://) set the measurement"
     echo "  JOBS sets the build jobs (default ${JOBS}: CMAKE_BUILD_PARALLEL_LEVEL, else the processor count)"
 }
 
@@ -74,7 +75,7 @@ cmake -S "${SOURCE_DIRECTORY}/dep/libzmq" -B "${LIBZMQ_DIRECTORY}" -DCMAKE_BUILD
     -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DBUILD_SHARED=ON -DBUILD_STATIC=ON -DBUILD_TESTS=OFF -DWITH_PERF_TOOL=ON \
     -DWITH_LIBSODIUM=OFF -DENABLE_CURVE=OFF -DWITH_DOCS=OFF -DENABLE_CPACK=OFF
 cmake --build "${LIBZMQ_DIRECTORY}" --parallel "${JOBS}" \
-    --target local_lat remote_lat local_thr remote_thr benchmark_radix_tree
+    --target local_lat remote_lat local_thr remote_thr inproc_lat inproc_thr benchmark_radix_tree
 
 # get the value of a line of a tool output, such as "average latency: 21.355 [us]"
 get_value() {
@@ -98,14 +99,19 @@ THROUGHPUTS=()
 echo "host,run,load_average,message_size,roundtrip_count,latency_us,message_count,throughput_msg_s,throughput_mbit_s"
 for run in $(seq 1 "${RUNS}"); do
     load_average="$(cut -d ' ' -f 1 /proc/loadavg)"
-    "${TOOL_DIRECTORY}/local_lat" "${ENDPOINT}" "${MESSAGE_SIZE}" "${ROUNDTRIP_COUNT}" > /dev/null &
-    local_process=$!
-    latency_output="$("${TOOL_DIRECTORY}/remote_lat" "${ENDPOINT}" "${MESSAGE_SIZE}" "${ROUNDTRIP_COUNT}")"
-    wait "${local_process}"
-    "${TOOL_DIRECTORY}/remote_thr" "${ENDPOINT}" "${MESSAGE_SIZE}" "${MESSAGE_COUNT}" > /dev/null &
-    remote_process=$!
-    throughput_output="$("${TOOL_DIRECTORY}/local_thr" "${ENDPOINT}" "${MESSAGE_SIZE}" "${MESSAGE_COUNT}")"
-    wait "${remote_process}"
+    if [[ "${ENDPOINT}" == inproc://* ]]; then
+        latency_output="$("${TOOL_DIRECTORY}/inproc_lat" "${MESSAGE_SIZE}" "${ROUNDTRIP_COUNT}")"
+        throughput_output="$("${TOOL_DIRECTORY}/inproc_thr" "${MESSAGE_SIZE}" "${MESSAGE_COUNT}")"
+    else
+        "${TOOL_DIRECTORY}/local_lat" "${ENDPOINT}" "${MESSAGE_SIZE}" "${ROUNDTRIP_COUNT}" > /dev/null &
+        local_process=$!
+        latency_output="$("${TOOL_DIRECTORY}/remote_lat" "${ENDPOINT}" "${MESSAGE_SIZE}" "${ROUNDTRIP_COUNT}")"
+        wait "${local_process}"
+        "${TOOL_DIRECTORY}/remote_thr" "${ENDPOINT}" "${MESSAGE_SIZE}" "${MESSAGE_COUNT}" > /dev/null &
+        remote_process=$!
+        throughput_output="$("${TOOL_DIRECTORY}/local_thr" "${ENDPOINT}" "${MESSAGE_SIZE}" "${MESSAGE_COUNT}")"
+        wait "${remote_process}"
+    fi
     latency="$(get_value "${latency_output}" "average latency" "us")"
     messages_per_second="$(get_value "${throughput_output}" "mean throughput" "msg\/s")"
     megabits_per_second="$(get_value "${throughput_output}" "mean throughput" "Mb\/s")"
