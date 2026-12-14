@@ -224,3 +224,28 @@ TEST_CASE_METHOD(TestCapability,
     REQUIRE(getCapability("norm") == static_cast<bool>(NETCOM_TEST_EXPECTED_NORM));
     REQUIRE(getCapability("vmci") == static_cast<bool>(NETCOM_TEST_EXPECTED_VMCI));
 }
+
+TEST_CASE_METHOD(
+    TestCapability,
+    "Transport text names tcp and inproc always and each optional transport of the report",
+    "[Capability][testTransportText]")
+{
+    // a report without any optional transport
+    Capability::CapabilityReport capabilityReport;
+    REQUIRE(Capability::getTransportText(capabilityReport) == "transports tcp inproc");
+
+    // every optional transport in its fixed order, udp follows the draft API
+    capabilityReport.ipcAvailable = true;
+    capabilityReport.draftAvailable = true;
+    capabilityReport.pgmAvailable = true;
+    capabilityReport.normAvailable = true;
+    capabilityReport.tipcAvailable = true;
+    REQUIRE(Capability::getTransportText(capabilityReport)
+            == "transports tcp inproc ipc udp pgm epgm norm tipc");
+
+    // the linked library names pgm and epgm only in the PGM test build
+    const std::string transportText = Capability::getTransportText(
+        Capability::getCapabilityReport());
+    const bool pgmNamed = transportText.find(" pgm epgm") < transportText.size();
+    REQUIRE(pgmNamed == static_cast<bool>(NETCOM_TEST_EXPECTED_PGM));
+}

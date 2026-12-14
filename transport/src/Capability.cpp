@@ -62,4 +62,28 @@ std::string getCapabilityText(const CapabilityReport &capabilityReport)
            + " gssapi=" + getFlagText(capabilityReport.gssapiAvailable);
 }
 
+std::string getTransportText(const CapabilityReport &capabilityReport)
+{
+    // the transports of every build first, then the optional ones in a fixed order
+    std::string transportText = "transports tcp inproc";
+    if (capabilityReport.ipcAvailable) {
+        transportText += " ipc";
+    }
+    if (capabilityReport.draftAvailable) {
+        transportText += " udp";
+    }
+    if (capabilityReport.pgmAvailable) {
+        transportText += " pgm epgm";
+    }
+    if (capabilityReport.normAvailable) {
+        transportText += " norm";
+    }
+    if (capabilityReport.tipcAvailable) {
+        transportText += " tipc";
+    }
+
+    // expose the text
+    return transportText;
+}
+
 } // namespace netcom::Capability

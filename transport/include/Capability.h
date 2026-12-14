@@ -33,6 +33,13 @@ struct CapabilityReport
  */
 [[nodiscard]] std::string getCapabilityText(const CapabilityReport &capabilityReport);
 
+/*
+ * Get the transports that netcom can use with the linked libzmq as one line of text.
+ * tcp and inproc are always there, udp needs the draft API, pgm and epgm need OpenPGM and norm needs NORM.
+ * An example is transports tcp inproc ipc pgm epgm.
+ */
+[[nodiscard]] std::string getTransportText(const CapabilityReport &capabilityReport);
+
 } // namespace netcom::Capability
 
 #endif // NETCOM_CAPABILITY_H
