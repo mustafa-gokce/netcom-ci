@@ -11,7 +11,7 @@ This example is a CMake project of its own that uses netcom as a library. It add
 
 ## Before you start
 
-1. Watch lecture L057 "netcom as a library: three consumer projects, the examples runner, v1.0.0" (section S14) and run example 12 first, the PAIR sockets inside the main project.
+1. Watch lecture L057 "netcom as a library: three consumer projects, the examples runner, v1.0.0" (section S014) and run example 12 first, the PAIR sockets inside the main project.
 2. Install the build tools once: `sudo apt install build-essential cmake ninja-build git`. On Windows install CMake, MinGW 7.3.0 and Ninja as README.md shows in the section "Building the project", steps 1 to 5, and put MinGW and Ninja on the path of the prompt as in its step 6.
 3. If you cloned the repository just now, fetch its submodules once in the source directory of netcom: `git submodule update --init --recursive`
 4. Open a terminal and go to the directory of this project: `cd examples/37_consume_with_add_subdirectory` in the source directory of netcom. On Windows open PowerShell 7.
