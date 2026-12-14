@@ -11,7 +11,7 @@ This example is a CMake project of its own that finds an installed netcom with `
 
 ## Before you start
 
-1. Watch lecture L057 "netcom as a library: three consumer projects, the examples runner, v1.0.0" (section S14) and run example 37 first.
+1. Watch lecture L057 "netcom as a library: three consumer projects, the examples runner, v1.0.0" (section S014) and run example 37 first.
 2. Build netcom in the source directory of netcom as README.md shows in the section "Building the project", into `build`.
 3. Install it into a prefix inside the build directory: `cmake --install build --prefix build/prefix`
 4. Configure this project against the prefix: `cmake -S examples/39_consume_installed_package -B build/c3 -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_PREFIX_PATH=$PWD/build/prefix`, in PowerShell with `-DCMAKE_PREFIX_PATH=$PWD/build/prefix` as well and on Windows with `-DCMAKE_CXX_COMPILER=g++`
