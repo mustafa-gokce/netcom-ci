@@ -61,6 +61,10 @@ constexpr int SOCKET_PRIORITY = 0; // SO_PRIORITY of the connections of a socket
 constexpr int MAXIMUM_UNPRIVILEGED_PRIORITY = 6; // highest SO_PRIORITY without CAP_NET_ADMIN
 constexpr std::string_view SOURCE_ADDRESS = "127.0.0.2"; // source of a multi-homed client
 constexpr int LISTEN_BACKLOG = 100; // connections that wait for an accept, ZMQ_BACKLOG of libzmq
+constexpr int ENGINE_BATCH_SIZE = 8192; // bytes of one read or write of a ZMTP engine, libzmq default
+constexpr int BUSY_POLL_TIME = 50;      // microseconds of SO_BUSY_POLL that ZMQ_BUSY_POLL asks for
+constexpr size_t MAXIMUM_THREAD_NAME_PREFIX_SIZE = 16; // bytes of a text prefix of thread names
+constexpr int TUNED_THREAD_PRIORITY = 10; // ZMQ_THREAD_PRIORITY that needs CAP_SYS_NICE
 
 constexpr int MULTICAST_HOPS = 1; // routers that a multicast datagram crosses, the default of libzmq
 constexpr bool MULTICAST_LOOP
