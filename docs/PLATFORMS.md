@@ -71,7 +71,9 @@ The number of skips is planned per job.
 
 The row "not used by netcom" holds for every build but the PGM and the NORM test builds: since L114 and L116 those two
 builds run PGM, EPGM and NORM in `tests/test_TransportPgm.cpp`, `tests/test_DraftNorm.cpp` and the examples 45 and 46.
-Neither script has a PowerShell twin, and the scheduled `transports` job of CI runs both on Linux.
+Neither script has a PowerShell twin, and the scheduled `transports` job of CI runs both on Linux with GCC. The PGM
+test build needs GCC: the headers of OpenPGM 5.3.128 leave `restrict` undefined for clang++, and libzmq fails to
+compile against them with Clang 18 (measured).
 
 ### The multicast lab
 
