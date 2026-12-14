@@ -9,6 +9,7 @@
 # Every example ends by itself in its default mode, a long-running one gets the arguments that examples/README.md lists
 # for the runner, so its output stays deterministic. The draft example is skipped with a line when it is not built.
 # So is every other example that only a build with the draft API, PGM or NORM has.
+# So is an example of the WebSocket, TLS or VMCI test build in every build without that transport.
 # Exit code 0 of an example is the expected result, 1 is not, 64 is a wrong command line.
 # Every example must also answer --help with its usage on the standard output and exit code 0, and an unknown option with
 # its usage on the standard error and exit code 64.
@@ -80,6 +81,9 @@ get_example_build_part() {
         *draft* | 43_multicast_radio_dish | 44_dgram_gateway) echo "the draft API" ;;
         45_pgm_feed) echo "PGM" ;;
         46_norm_feed) echo "NORM" ;;
+        47_websocket) echo "WebSocket" ;;
+        48_secure_websocket) echo "TLS" ;;
+        49_vm_transports) echo "VMCI" ;;
         *) echo "" ;;
     esac
 }
