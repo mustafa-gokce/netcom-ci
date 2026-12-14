@@ -13,7 +13,7 @@ This example shows the `RequestClient`, the client half of a request and reply c
 
 ## Before you start
 
-1. Watch lecture L043 "RequestClient: timeouts, bounded retries with backoff, failover and a report" (section S11).
+1. Watch lecture L043 "RequestClient: timeouts, bounded retries with backoff, failover and a report" (section S011).
 2. Install the build tools once: `sudo apt install build-essential cmake ninja-build python3 git`. The steps of README.md, section "Building the project", also cover Windows with MinGW.
 3. Open a terminal and go to the source directory of netcom, the directory that holds `CMakeLists.txt`.
 4. If you cloned the repository just now, fetch its submodules once: `git submodule update --init --recursive`
