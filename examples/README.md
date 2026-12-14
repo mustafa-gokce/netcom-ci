@@ -18,6 +18,12 @@ Example 44 belongs to the DGRAM lecture L112 and runs in the draft API build too
 external GPS receiver.
 Examples 45 and 46 belong to the reliable multicast lectures L114 and L116 and are built only in the PGM and the NORM
 test builds (`tools/run_pgm_test.sh`, `tools/run_norm_test.sh`).
+Example 47 belongs to the WebSocket lecture L118 and is built only in the WebSocket and the TLS test builds
+(`tools/run_websocket_test.sh`); `tools/zws_client.py` plays its client from outside libzmq.
+Example 48 belongs to the wss lecture L120 and is built only in the TLS test build (`tools/run_websocket_test.sh
+--tls`), which writes its certificates with `tools/make_test_certs.sh` into the build directory.
+Example 49 belongs to the lecture L121 on the transports for clusters and virtual machines and is built only in the
+VMCI test build (`tools/run_vmci_test.sh`); its tipc steps print a skip line on a host without the tipc module.
 
 An example exits with 0 when its result is as expected, with 1 when it is not, and with 64 for a wrong command
 line. The examples runner `tools/run_examples.sh` (`tools/run_examples.ps1` on Windows) runs every built example
@@ -76,6 +82,11 @@ code 64. The runners check both answers of every example.
 | 44_dgram_gateway | L112 |  | DGRAM gateway | NMEA sentences of a GPS receiver as plain UDP datagrams bridged into envelopes on a PUB, the reply through the address frame, EINVAL without it, the cap of a datagram body and the first datagram after a bind; built only with the draft API | [guide](44_dgram_gateway.md), [source](44_dgram_gateway.cpp) |
 | 45_pgm_feed | L114 |  | PGM feed | Market data quotes from a PUB to a SUB over epgm, the refused interface name, raw pgm that aborts without CAP_NET_RAW, the loop that pgm turns off and the NAK repair under netem; built only in the PGM test build | [guide](45_pgm_feed.md), [source](45_pgm_feed.cpp) |
 | 46_norm_feed | L116 |  | NORM feed | Ship telemetry samples from a PUB to a SUB over norm with a node id, the congestion control mode and parity through the C API, the loop that NORM keeps on, the unicast and the routeless aborts and the counts under netem; built only in the NORM test build | [guide](46_norm_feed.md), [source](46_norm_feed.cpp) |
+| 47_websocket | L118 |  | WebSocket | Requests, replies and a topic filter over ws:// with a path, the path that the server does not read, the / of a bind without a path and the monitor of a plain GET; built only in the WebSocket and TLS test builds | [guide](47_websocket.md), [source](47_websocket.cpp) |
+| 48_secure_websocket | L120 |  | Secure WebSocket | Requests over wss:// with the WSS draft options, a client of another authority, a wrong host name, no host name and the trust of the system, the write-only options; built only in the TLS test build | [guide](48_secure_websocket.md), [source](48_secure_websocket.cpp) |
+| 49_vm_transports | L121 |  | VM Transports | Requests over vmci:// to the context id of the local host with the four VMCI options, and over tipc:// to a service name, the default domain that finds nothing and the skip line without the module; built only in the VMCI test build | [guide](49_vm_transports.md), [source](49_vm_transports.cpp) |
+| 50_multi_homed | L122 |  | Multi-Homed Host | A data and a management network on one port, a client that connects from a source address, a client pinned to a device and one pinned to a missing device, a PUSH that marks its packets with ZMQ_TOS and the priority that netcom guards | [guide](50_multi_homed.md), [source](50_multi_homed.cpp) |
+| 51_inherited_sockets | L123 |  | Inherited Sockets | A listening socket adopted with ZMQ_USE_FD from the example or from tools/inherit_socket.py, an abstract ipc name and the Peer-Address of a local peer, the credential and address filters, and a REQ through tools/socks5_server.py with and without the login of RFC 1929 | [guide](51_inherited_sockets.md), [source](51_inherited_sockets.cpp) |
 
 ## Building the examples
 1. Open a terminal, on Windows PowerShell 7 with MinGW and Ninja on the path as README.md shows in the section "Building the project".
