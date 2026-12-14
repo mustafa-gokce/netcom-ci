@@ -9,13 +9,18 @@
 #   udp   example 43 of a build with the draft API: a group without an interface and without a route is lost in
 #         silence, the route delivers it, ZMQ_MULTICAST_LOOP 0 keeps the datagrams from the sending host on d0, and
 #         netem drops datagrams that nothing repairs
+#   pgm   example 45 of a PGM build: raw pgm aborts without CAP_NET_RAW and runs in the lab, pgm keeps the loop off
+#         on d0, and the NAKs of epgm get every quote that netem drops repaired from the window (NCF and RDATA)
+#   norm  example 46 of a NORM build: a unicast endpoint with both ends on one host aborts, and NACKs and parity
+#         repair what netem drops, with and without autoparity
 # A case of an example that the build does not hold prints a skip line with its reason, never a silent pass.
 # Every case prints "invariant,multicast,NAME,ok|FAILED,DETAIL", every count "measured,multicast,NAME,VALUE,UNIT" with
 # the host, and --csv FILE writes one row per loss run: transport, loss percent, sent, received, host.
 # The exit code is 1 when an invariant failed. Linux only, the lab needs unprivileged user namespaces and the modules
 # dummy and sch_netem (docs/MULTICAST.md).
 #
-# usage: tools/run_multicast_lab_test.sh [build directory] [--build-dir DIR] [--loss PERCENT] [--csv FILE]
+# usage: tools/run_multicast_lab_test.sh [build directory] [--build-dir DIR] [--loss PERCENT] [--autoparity N]
+#                                        [--csv FILE]
 #
 
 set -euo pipefail
@@ -25,6 +30,7 @@ SOURCE_DIRECTORY="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 readonly SOURCE_DIRECTORY
 BUILD_DIRECTORY="${BUILD_DIRECTORY:-${SOURCE_DIRECTORY}/build-drafts}"
 LOSS_PERCENT="10"
+AUTOPARITY="2"
 CSV_FILE=""
 readonly LAB="${SOURCE_DIRECTORY}/tools/multicast_lab.sh"
 HOST_NAME="$(hostname)"
@@ -32,10 +38,12 @@ readonly HOST_NAME
 
 # print the usage text
 print_usage() {
-    echo "usage: tools/run_multicast_lab_test.sh [build directory] [--build-dir DIR] [--loss PERCENT] [--csv FILE]"
+    echo "usage: tools/run_multicast_lab_test.sh [build directory] [--build-dir DIR] [--loss PERCENT] [--autoparity N]"
+    echo "                                        [--csv FILE]"
     echo "  build directory  CMake build directory with the multicast examples (default ${BUILD_DIRECTORY})"
     echo "  --build-dir DIR  the same as the build directory"
     echo "  --loss PERCENT   packets of lo that netem drops in the loss cases, 1 to 90 (default 10)"
+    echo "  --autoparity N   ZMQ_NORM_NUM_AUTOPARITY of the second NORM loss run, 1 to 16 (default 2)"
     echo "  --csv FILE       write one row per loss run: transport,loss_percent,sent,received,host"
 }
 
@@ -53,6 +61,7 @@ while [[ $# -gt 0 ]]; do
     case "$1" in
         --build-dir) require_value "$@"; BUILD_DIRECTORY="$2"; shift 2 ;;
         --loss) require_value "$@"; LOSS_PERCENT="$2"; shift 2 ;;
+        --autoparity) require_value "$@"; AUTOPARITY="$2"; shift 2 ;;
         --csv) require_value "$@"; CSV_FILE="$2"; shift 2 ;;
         --help) print_usage; exit 0 ;;
         -*) echo "unknown option: $1" >&2; print_usage >&2; exit 64 ;;
@@ -64,12 +73,17 @@ if [[ ! "${LOSS_PERCENT}" =~ ^[0-9]+$ ]] || ((LOSS_PERCENT < 1 || LOSS_PERCENT >
     print_usage >&2
     exit 64
 fi
+if [[ ! "${AUTOPARITY}" =~ ^[0-9]+$ ]] || ((AUTOPARITY < 1 || AUTOPARITY > 16)); then
+    echo "--autoparity takes a count from 1 to 16" >&2
+    print_usage >&2
+    exit 64
+fi
 if [[ ! -d "${BUILD_DIRECTORY}" ]]; then
     echo "build directory not found: ${BUILD_DIRECTORY}" >&2
     exit 66
 fi
 BUILD_DIRECTORY="$(cd "${BUILD_DIRECTORY}" && pwd)"
-readonly BUILD_DIRECTORY LOSS_PERCENT CSV_FILE
+readonly BUILD_DIRECTORY LOSS_PERCENT AUTOPARITY CSV_FILE
 
 # the log of every case stays in a work directory that the script removes on exit
 WORK_DIRECTORY="$(mktemp -d)"
@@ -163,6 +177,87 @@ else
     else
         print_invariant "udp netem loss" no "exit ${status}, counts '${counts}', expected some but not all received"
     fi
+fi
+
+# pgm and epgm: example 45 of a build with PGM
+PGM_FEED="${BUILD_DIRECTORY}/netcom_example_45_pgm_feed"
+if [[ ! -x "${PGM_FEED}" ]]; then
+    echo "skipped  pgm cases: ${PGM_FEED} is not built, the build has no PGM"
+else
+    if [[ "$(id -u)" == "0" ]]; then
+        echo "skipped  raw pgm outside the lab: root has CAP_NET_RAW, so nothing aborts"
+    else
+        log="${WORK_DIRECTORY}/pgm_raw_outside.log"
+        status="$(run_case "${log}" "${PGM_FEED}" --raw)"
+        if [[ "${status}" == "134" ]] && grep -q "CAP_NET_RAW" "${log}"; then
+            print_invariant "raw pgm outside the lab" yes "OpenPGM needs CAP_NET_RAW, libzmq aborts after the connect"
+        else
+            print_invariant "raw pgm outside the lab" no "exit ${status}, expected 134 after the CAP_NET_RAW error"
+        fi
+    fi
+
+    log="${WORK_DIRECTORY}/pgm_raw_lab.log"
+    status="$(run_case "${log}" "${LAB}" run -- "${PGM_FEED}" --raw)"
+    if [[ "${status}" == "0" ]] && grep -q "^the SUB received 40 of 40 quotes" "${log}"; then
+        print_invariant "raw pgm in the lab" yes "the root of the namespace has CAP_NET_RAW, 40 of 40 quotes"
+    else
+        print_invariant "raw pgm in the lab" no "exit ${status}, expected 0 with 40 of 40 quotes"
+    fi
+
+    log="${WORK_DIRECTORY}/pgm_loop_d0.log"
+    status="$(run_case "${log}" "${LAB}" run -- "${PGM_FEED}" --interface "10.9.0.1")"
+    if [[ "${status}" == "0" ]] && grep -q "^the SUB received 0 of 40 quotes" "${log}"; then
+        print_invariant "epgm loop on d0" yes "pgm turns the loop off, a SUB of the sending host gets nothing on d0"
+    else
+        print_invariant "epgm loop on d0" no "exit ${status}, expected 0 with 0 of 40 quotes"
+    fi
+
+    log="${WORK_DIRECTORY}/pgm_loss.log"
+    status="$(run_case "${log}" "${LAB}" run --loss "${LOSS_PERCENT}" -- "${PGM_FEED}" --messages 1000)"
+    counts="$(sed -n 's/^the SUB received \([0-9]*\) of \([0-9]*\) quotes$/\2 \1/p' "${log}")"
+    sent="${counts% *}"
+    received="${counts#* }"
+    if [[ "${status}" == "0" && -n "${counts}" ]] && ((received == sent)); then
+        print_invariant "epgm netem loss" yes "NAK, NCF and RDATA repaired every quote, ${received} of ${sent}"
+    else
+        print_invariant "epgm netem loss" no "exit ${status}, counts '${counts}', expected every quote after repair"
+    fi
+    if [[ -n "${counts}" ]]; then
+        print_loss_run epgm "${sent}" "${received}"
+    fi
+fi
+
+# norm: example 46 of a build with NORM
+NORM_FEED="${BUILD_DIRECTORY}/netcom_example_46_norm_feed"
+if [[ ! -x "${NORM_FEED}" ]]; then
+    echo "skipped  norm cases: ${NORM_FEED} is not built, the build has no NORM"
+else
+    log="${WORK_DIRECTORY}/norm_unicast.log"
+    status="$(run_case "${log}" "${LAB}" run -- "${NORM_FEED}" --unicast)"
+    if [[ "${status}" == "134" ]] && grep -q "Address already in use" "${log}"; then
+        print_invariant "norm unicast on one host" yes "both ends bind the port of 127.0.0.1, libzmq aborts"
+    else
+        print_invariant "norm unicast on one host" no "exit ${status}, expected 134 after Address already in use"
+    fi
+
+    for parity in 0 "${AUTOPARITY}"; do
+        log="${WORK_DIRECTORY}/norm_loss_${parity}.log"
+        status="$(run_case "${log}" "${LAB}" run --loss "${LOSS_PERCENT}" -- "${NORM_FEED}" --messages 1000 \
+            --autoparity "${parity}")"
+        counts="$(sed -n 's/^the SUB received \([0-9]*\) of \([0-9]*\) samples$/\2 \1/p' "${log}")"
+        sent="${counts% *}"
+        received="${counts#* }"
+        if [[ -n "${counts}" ]] && ((received == sent)); then
+            print_invariant "norm netem loss autoparity ${parity}" yes \
+                "NACKs and parity repaired every sample, ${received} of ${sent}"
+        else
+            print_invariant "norm netem loss autoparity ${parity}" no \
+                "exit ${status}, counts '${counts}', expected every sample"
+        fi
+        if [[ -n "${counts}" ]]; then
+            print_loss_run "norm autoparity ${parity}" "${sent}" "${received}"
+        fi
+    done
 fi
 
 # report the result
