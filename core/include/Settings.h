@@ -55,6 +55,13 @@ constexpr std::chrono::milliseconds TCP_KEEPALIVE_INTERVAL_PERIOD_MSEC
     = 10 * 1000ms;                     // time between two keepalive probes
 constexpr int TCP_KEEPALIVE_COUNT = 3; // unanswered keepalive probes that drop a connection
 
+constexpr int TYPE_OF_SERVICE = 0; // IP type of service byte of a socket, the default of libzmq
+constexpr int EXPEDITED_FORWARDING_TOS = 0xB8; // type of service byte of DSCP 46 and ECN 0
+constexpr int SOCKET_PRIORITY = 0; // SO_PRIORITY of the connections of a socket, libzmq default
+constexpr int MAXIMUM_UNPRIVILEGED_PRIORITY = 6; // highest SO_PRIORITY without CAP_NET_ADMIN
+constexpr std::string_view SOURCE_ADDRESS = "127.0.0.2"; // source of a multi-homed client
+constexpr int LISTEN_BACKLOG = 100; // connections that wait for an accept, ZMQ_BACKLOG of libzmq
+
 constexpr int MULTICAST_HOPS = 1; // routers that a multicast datagram crosses, the default of libzmq
 constexpr bool MULTICAST_LOOP
     = true; // multicast datagrams reach the sending host, the default of libzmq
