@@ -18,7 +18,7 @@ API build only and skips it with a line in every other build.
 
 ## Before you start
 
-1. Watch lecture L107 "Optional: the ZeroMQ draft API, UDP snapshots with RADIO and DISH" (section S18).
+1. Watch lecture L107 "Optional: the ZeroMQ draft API, UDP snapshots with RADIO and DISH" (section S018).
 2. Install the build tools once: `sudo apt install build-essential cmake ninja-build python3 git`.
 3. Open a terminal and go to the source directory of netcom, the directory that holds `CMakeLists.txt`.
 4. If you cloned the repository just now, fetch its submodules once: `git submodule update --init --recursive`
