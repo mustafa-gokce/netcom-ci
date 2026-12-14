@@ -241,11 +241,12 @@ std::string getPeerAddress(zmq::socket_t &client, zmq::socket_t &server)
     client.set(zmq::sockopt::rcvtimeo, static_cast<int>(MockHostPlan::replyTimeout.count()));
     server.set(zmq::sockopt::rcvtimeo, static_cast<int>(MockHostPlan::replyTimeout.count()));
     zmq::message_t message;
+    std::string peerAddress;
     client.send(zmq::str_buffer("ping"));
     if (!server.recv(message).has_value()) {
         return {};
     }
-    const std::string peerAddress = message.gets(Definitions::PEER_ADDRESS_PROPERTY.data());
+    peerAddress = message.gets(Definitions::PEER_ADDRESS_PROPERTY.data());
     server.send(zmq::str_buffer("pong"));
     if (!client.recv(message).has_value()) {
         return {};
