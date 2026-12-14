@@ -946,6 +946,15 @@ Definitions::SocketStatusType Socket::applyOptions(const SocketOptions::SocketOp
         if (socketOptions.multicastHops != Settings::MULTICAST_HOPS) {
             this->socket->set(zmq::sockopt::multicast_hops, socketOptions.multicastHops);
         }
+        if (socketOptions.rate != Settings::MULTICAST_RATE) {
+            this->socket->set(zmq::sockopt::rate, socketOptions.rate);
+        }
+        if (socketOptions.recoveryInterval != Settings::MULTICAST_RECOVERY_INTERVAL_MSEC) {
+            this->socket->set(zmq::sockopt::recovery_ivl, socketOptions.recoveryInterval);
+        }
+        if (socketOptions.multicastMaximumTpdu != Settings::MULTICAST_MAXIMUM_TPDU) {
+            this->socket->set(zmq::sockopt::multicast_maxtpdu, socketOptions.multicastMaximumTpdu);
+        }
     }
 
     // option can not be applied, the socket type does not know it or libzmq refuses the value

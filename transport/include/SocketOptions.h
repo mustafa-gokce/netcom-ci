@@ -80,6 +80,11 @@ struct SocketOptions
     int multicastHops = Settings::MULTICAST_HOPS; // TTL of a multicast datagram, 1 stays on its link
     bool multicastLoop
         = Settings::MULTICAST_LOOP; // datagrams of udp reach this host, draft API, NORM always loops
+    int rate = Settings::MULTICAST_RATE; // kilobits per second of pgm, epgm and fixed NORM, ZMQ_RATE
+    int recoveryInterval
+        = Settings::MULTICAST_RECOVERY_INTERVAL_MSEC; // PGM window that repairs a NAK, ZMQ_RECOVERY_IVL
+    int multicastMaximumTpdu
+        = Settings::MULTICAST_MAXIMUM_TPDU; // largest PGM packet, ZMQ_MULTICAST_MAXTPDU
 };
 
 /*
