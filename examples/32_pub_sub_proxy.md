@@ -12,7 +12,7 @@ This example sends publications from a `Publisher` through a steerable `Proxy` t
 
 ## Before you start
 
-1. Watch lecture L045 "Publisher, Subscriber and Proxy: topics, sequence gaps and steerable proxies" (section S11). Lecture L050 uses the capture socket of this program as the Espresso tracer.
+1. Watch lecture L045 "Publisher, Subscriber and Proxy: topics, sequence gaps and steerable proxies" (section S011). Lecture L050 uses the capture socket of this program as the Espresso tracer.
 2. Install the build tools once: `sudo apt install build-essential cmake ninja-build python3 git`. The steps of README.md, section "Building the project", also cover Windows with MinGW.
 3. Open a terminal and go to the source directory of netcom, the directory that holds `CMakeLists.txt`.
 4. If you cloned the repository just now, fetch its submodules once: `git submodule update --init --recursive`
