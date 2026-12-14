@@ -45,7 +45,8 @@ The same run reports libsodium 1.0.20 with the `sysrandom` generator on Linux (m
 
 The CMake of libzmq turns TIPC on when a small program with `linux/tipc.h` compiles and runs on the build host. The
 result is fixed at configure time, not read from the kernel at run time, so a build host without that header reports
-`tipc=0`. netcom uses no TIPC endpoint, so the test prints the value and does not assert it.
+`tipc=0`. The capability test prints the value and does not assert it; the TIPC cases of `tests/test_TransportVm.cpp`
+and example 49 skip with a line where the build has no tipc or the kernel has no `tipc` module.
 
 The draft API is off by default. A build from a git checkout of libzmq turns drafts on silently unless the CMake line
 `ENABLE_DRAFTS` says otherwise, and the capability test is the guard against that.
@@ -59,12 +60,16 @@ The draft API is off by default. A build from a git checkout of libzmq turns dra
 | TCP over IPv6 | `tcp://[::1]:*` with the `ipv6` option | yes where the host has `::1` | yes where the host has `::1` |
 | inter-process | `ipc:///path` | yes, see the path limit below | no, `zmq_has("ipc")` is 0 and bind or connect fails with `EPROTONOSUPPORT` |
 | UDP, `RADIO` and `DISH` of the draft API | `udp://127.0.0.1:PORT` | only in the draft API build, measured; no wildcard port, a program tries ports | expected the same in the draft API job of Windows, not measured yet: an exception that the job shows goes into the Windows notes |
-| TIPC, PGM, NORM, GSSAPI, VMCI | | not used by netcom | not used by netcom |
+| PGM, NORM, GSSAPI | | not used by netcom | not used by netcom |
 | UDP multicast, `RADIO` and `DISH` | `udp://127.0.0.1;239.192.20.1:5540` | only in the draft API build; a group without an interface needs a multicast route, the multicast lab has one (docs/MULTICAST.md) | expected the same on the loopback interface in the draft API job of Windows, not measured yet |
 | UDP, `DGRAM` of the draft API | `udp://127.0.0.1:5541` | only in the draft API build, measured: the address frame is `IP:port` with a zero byte, a body above 1472 bytes gives `SEND_FAILED` | expected the same in the draft API job of Windows, not measured yet |
 | EPGM, PGM inside UDP | `epgm://127.0.0.1;239.192.20.3:5546` | only in the PGM test build of `tools/run_pgm_test.sh`, measured; the interface by its address, `lo` by name fails with `EINVAL` | not built: the PGM test build is Linux only, OpenPGM builds with autotools |
 | PGM as an IP protocol | `pgm://10.9.0.1;239.192.20.3:5546` | only in the PGM test build and only with `CAP_NET_RAW`, measured: without it the process aborts with exit status 134 | not built |
 | NORM | `norm://7,lo;239.192.20.4:5547` | only in the NORM test build of `tools/run_norm_test.sh`, which has the draft API for the NORM options, measured | not built: the NORM test build is Linux only |
+| WebSocket | `ws://127.0.0.1:5549/netcom` | only in the WebSocket test build of `tools/run_websocket_test.sh` (`ENABLE_WS`, stable API), measured: `zmq_has("WS")` is 1 and `"ws"` 0, the server reads no path, a bind without a path reports `/` | the same build by `tools/run_websocket_test.ps1` in the scheduled `windows` job |
+| WebSocket over TLS | `wss://localhost:5551/netcom` | only in the TLS test build of `tools/run_websocket_test.sh --tls` (`WITH_TLS`, GnuTLS 3.6.7 or later, draft API), measured with GnuTLS 3.6.13; every other build fails a wss endpoint with `EPROTONOSUPPORT`; a server without its key aborts with exit status 134 | not built: the TLS test build is Linux only |
+| VMCI over AF_VSOCK | `vmci://*:5552` to bind, `vmci://1:5552` to connect | only in the VMCI test build of `tools/run_vmci_test.sh`, measured with the modules `vsock` and `vsock_loopback` loaded: context id 1 is the local host, a bind of port `*` gets a port of 32 bits, a message has no `Peer-Address`, the four VMCI options are write-only | not built: the VMCI test build is Linux only |
+| TIPC | `tipc://{5552,0,0}` to bind, `tipc://{5552,0}@0.0.0` to connect | in every build whose build host has `linux/tipc.h` (`tipc=1` above), used by example 49 and `tests/test_TransportVm.cpp`; needs the `tipc` module, then a plain user binds, measured; without it the bind fails with `EAFNOSUPPORT`; without `@0.0.0` a client looks in the domain 1.0.0 and retries forever | not built |
 
 A Linux host that offers no `::1`, such as a minimal container, skips the IPv6 cases of `tests/test_ApiTransport.cpp`.
 The number of skips is planned per job.
@@ -82,10 +87,22 @@ network namespace with a dummy device and netem, which Windows does not have. `t
 `AF_PACKET` sockets of Linux. The multicast cases of the unit tests use the loopback interface and run on both
 platforms. docs/MULTICAST.md describes the lab.
 
+### Options of Linux sockets
+
+The device of `ZMQ_BINDTODEVICE`, the type of service of `ZMQ_TOS` on a connection, the draft `ZMQ_PRIORITY`, a bind
+of an interface by name, abstract ipc names and the ipc filters of `ZMQ_IPC_FILTER_UID`, `_GID` and `_PID` are features
+of Linux sockets. `NETCOM_TEST_EXPECTED_LINUX_OPTIONS` and `NETCOM_EXAMPLE_LINUX_OPTIONS` are 1 on Linux only: there
+`tests/test_ApiTcpExtras.cpp` and the examples 50 and 51 run those steps, on Windows they skip them with a reason. A
+source address, `ZMQ_TCP_ACCEPT_FILTER`, `ZMQ_USE_FD` with the `ListeningSocket` of `apps/common` (Winsock on Windows)
+and `ZMQ_SOCKS_PROXY` run on both platforms. A priority above 6 needs `CAP_NET_ADMIN` on Linux, and libzmq aborts the
+process without it (measured, exit status 134), so netcom refuses it. `tests/e2e/socks_proxy_test.sh` has no
+PowerShell twin: it passes a descriptor as number 3 to a child, which Windows does not do.
+
 ### Inter-process paths
 
 - The path of an `ipc://` endpoint must fit `sun_path`, 108 bytes on Linux including the terminating zero.
-- A name that starts with `@` is a Linux abstract socket and leaves no file behind.
+- A name that starts with `@` is a Linux abstract socket and leaves no file behind, measured by example 51; its
+  `Peer-Address` is `localhost:UID:GID:PID` of the client.
 - A socket file that a crashed program left behind makes the next bind fail with `EADDRINUSE`, so a program removes it.
 
 ## Windows notes
