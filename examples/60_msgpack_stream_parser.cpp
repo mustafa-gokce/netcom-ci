@@ -43,6 +43,7 @@ public:
      */
     explicit MockJsonSink(const bool printing)
         : printing(printing)
+        , failed(false)
         , crc(0)
         , size(0)
     {}
@@ -64,7 +65,9 @@ public:
     {
         // print the piece or fold it into the CRC32
         if (this->printing) {
-            std::fwrite(text.data(), 1, text.size(), stdout);
+            if (std::fwrite(text.data(), 1, text.size(), stdout) != text.size()) {
+                this->failed = true;
+            }
         }
         this->crc = netcom::CRC32::getCRC32(this->crc,
                                             reinterpret_cast<const uint8_t *>(text.data()),
@@ -90,8 +93,21 @@ public:
         return this->size;
     }
 
+    /*
+     * Flush the standard output and tell whether every piece of text reached it.
+     */
+    [[nodiscard]] bool getWritten()
+    {
+        // a full disk or a closed pipe fails the write or the flush
+        if (this->printing && std::fflush(stdout) != 0) {
+            this->failed = true;
+        }
+        return !this->failed;
+    }
+
 private:
     bool printing; // whether the text goes to the standard output
+    bool failed;   // whether a write to the standard output failed
     uint32_t crc;  // CRC32 of the text
     uint64_t size; // bytes of the text
 };
@@ -536,7 +552,7 @@ public:
     /*
      * Drop the reference of a buffer, which frees it.
      */
-    void operator()(char *buffer)
+    void operator()(char *buffer) const
     {
         // the parser hands the buffer over only to a referencing visitor
         msgpack::detail::decr_count(buffer);
@@ -583,12 +599,12 @@ public:
     }
 
     /*
-     * Ignore the flag, the visitor never points into the buffer.
+     * Pass the flag on to the visitor, which never points into the buffer.
      */
-    void set_referenced(const bool referenced)
+    void set_referenced(const bool pointsIntoBuffer)
     {
         // pass the flag on to the visitor
-        this->jsonVisitor.set_referenced(referenced);
+        this->jsonVisitor.set_referenced(pointsIntoBuffer);
     }
 
 private:
@@ -1031,7 +1047,7 @@ int convertFile(const std::string &path, const size_t chunkSize)
         }
     }
     jsonWriter.flush();
-    std::fflush(stdout);
+    const bool written = jsonSink.getWritten();
 
     // report the records, the peak and a damaged or torn tail
     const std::string peakText = NETCOM_EXAMPLE_COUNTS_MALLOC
@@ -1042,6 +1058,10 @@ int convertFile(const std::string &path, const size_t chunkSize)
     Utils::printErrorLine("converted " + std::to_string(recordCount) + " records of "
                           + std::to_string(fileSize) + " bytes to "
                           + std::to_string(jsonSink.getSize()) + " bytes of JSON lines" + peakText);
+    if (!written) {
+        Utils::printErrorLine("the standard output did not take every line");
+        return CommonSettings::FAILED_EXIT_CODE;
+    }
     if (jsonParser.visitor().getFailed()) {
         Utils::printErrorLine("a byte at offset " + std::to_string(jsonParser.parsed_size())
                               + " is no MessagePack");
