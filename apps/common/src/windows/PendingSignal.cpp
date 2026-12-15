@@ -14,8 +14,9 @@ PendingSignal::~PendingSignal()
 
 bool PendingSignal::open()
 {
-    // a Windows build has no SIGUSR1 and no mask of a thread
-    return false;
+    // a Windows build has no SIGUSR1 and no mask of a thread, so the signal stays closed
+    this->opened = false;
+    return this->opened;
 }
 
 void PendingSignal::close()
@@ -28,14 +29,14 @@ int PendingSignal::wait(zmq_pollitem_t *items,
                         const int itemCount,
                         const int timeoutMilliseconds) const
 {
-    // zmq_ppoll refuses with ENOTSUP here
-    return zmq_ppoll(items, itemCount, timeoutMilliseconds, nullptr);
+    // zmq_ppoll refuses with ENOTSUP here, with a mask or without one
+    return this->opened ? -1 : zmq_ppoll(items, itemCount, timeoutMilliseconds, nullptr);
 }
 
 bool PendingSignal::getDelivered() const
 {
-    // no handler ever runs
-    return false;
+    // no handler ever runs, a closed signal was never delivered
+    return this->opened;
 }
 
 } // namespace netcom::PendingSignal
