@@ -509,6 +509,21 @@ target_link_libraries(${PROJECT_NAME}_message_lib PRIVATE
     ${PROJECT_NAME}_core_lib
 )
 
+# create compression library on zlib, a target of its own so that the message library and its consumers need no zlib
+if (TARGET ${PROJECT_NAME}_zlib_lib)
+    add_library(${PROJECT_NAME}_compression_lib
+        message/include/Compression.h message/src/Compression.cpp
+    )
+    target_compile_definitions(${PROJECT_NAME}_compression_lib PRIVATE
+        ZLIB_CONST
+    )
+    target_link_libraries(${PROJECT_NAME}_compression_lib PRIVATE
+        ${PROJECT_NAME}_settings
+        ${PROJECT_NAME}_core_lib
+        ${PROJECT_NAME}_zlib_lib
+    )
+endif()
+
 # create transport library
 add_library(${PROJECT_NAME}_transport_lib
     transport/include/Capability.h transport/src/Capability.cpp
@@ -900,6 +915,11 @@ if (NETCOM_BUILD_BINARIES)
     endif()
 endif()
 
+# create the compression example executable in every build
+if (NETCOM_BUILD_BINARIES)
+    add_example(61_msgpack_zbuffer ${PROJECT_NAME}_compression_lib ${PROJECT_NAME}_zlib_lib)
+endif()
+
 # create the streaming parser example executable in every build, on Linux it follows the bytes of malloc, realloc and
 # free through the --wrap option of the GNU linker
 if (NETCOM_BUILD_BINARIES)
@@ -1116,6 +1136,7 @@ if (NETCOM_BUILD_TESTS)
         tests/test_ApiMessagePackStrict.cpp
         tests/test_ApiMessagePackTuning.cpp
         tests/test_ApiMessagePackParser.cpp
+        tests/test_ApiMessagePackCompression.cpp
         tests/test_ApiProxy.cpp
         tests/test_ApiCurve.cpp
         tests/test_ApiZap.cpp
@@ -1138,6 +1159,7 @@ if (NETCOM_BUILD_TESTS)
         tests/test_MessageInspector.cpp
         tests/test_MessageJournal.cpp
         tests/test_MessageStreamReader.cpp
+        tests/test_Compression.cpp
         tests/test_RequestClient.cpp
         tests/test_RouterServer.cpp
         tests/test_WorkerSelector.cpp
@@ -1255,6 +1277,8 @@ if (NETCOM_BUILD_TESTS)
         ${PROJECT_NAME}_arena_lib
         ${PROJECT_NAME}_common_lib
         ${PROJECT_NAME}_modules
+        ${PROJECT_NAME}_compression_lib
+        ${PROJECT_NAME}_zlib_lib
         ${PROJECT_NAME}_sqlite_lib
         Catch2::Catch2
     )
@@ -1349,8 +1373,8 @@ if (NETCOM_BUILD_TESTS)
     endif()
 endif()
 
-# alias, export and install the libraries for the consumers
-foreach (LIBRARY
+# alias, export and install the libraries for the consumers, the compression library with the zlib it links
+set(EXPORTED_LIBRARIES
     settings
     version
     zeromq
@@ -1362,6 +1386,10 @@ foreach (LIBRARY
     security_lib
     patterns_lib
 )
+if (TARGET ${PROJECT_NAME}_compression_lib)
+    list(APPEND EXPORTED_LIBRARIES zlib_lib compression_lib)
+endif()
+foreach (LIBRARY ${EXPORTED_LIBRARIES})
     # name the alias and the export without the library suffix
     string(REGEX REPLACE "_lib$" "" ALIAS_NAME ${LIBRARY})
     add_library(${PROJECT_NAME}::${ALIAS_NAME} ALIAS ${PROJECT_NAME}_${LIBRARY})
@@ -1374,8 +1402,8 @@ foreach (LIBRARY
         ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
     )
 
-    # install the headers of a module library with the include tree
-    if (LIBRARY MATCHES "_lib$")
+    # install the headers of a module library with the include tree, the compression headers are in message
+    if (LIBRARY MATCHES "_lib$" AND IS_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/${ALIAS_NAME}/include)
         install(
             DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/${ALIAS_NAME}/include
             DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/${PROJECT_NAME}/${ALIAS_NAME}
