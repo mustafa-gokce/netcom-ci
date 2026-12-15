@@ -1695,6 +1695,17 @@ TEST_CASE_METHOD(TestSocket,
     presenceOptions.reconnectStop = reconnectStopConnectionRefused;
     Socket::Socket presenceSocket(*context, Definitions::SocketType::ROUTER, "presence");
     REQUIRE(presenceSocket.open(presenceOptions) == expectedStatusType);
+
+    // the subscription options of an XPUB and an XSUB need the draft API as well
+    SocketOptions::SocketOptions publisherOptions;
+    publisherOptions.xpubManualLastValue = true;
+    publisherOptions.onlyFirstSubscribe = true;
+    Socket::Socket publisherSocket(*context, Definitions::SocketType::XPUB, "last-value");
+    REQUIRE(publisherSocket.open(publisherOptions) == expectedStatusType);
+    SocketOptions::SocketOptions subscriberOptions;
+    subscriberOptions.xsubVerboseUnsubscribe = true;
+    Socket::Socket subscriberSocket(*context, Definitions::SocketType::XSUB, "verbose-cancels");
+    REQUIRE(subscriberSocket.open(subscriberOptions) == expectedStatusType);
 }
 
 TEST_CASE_METHOD(
