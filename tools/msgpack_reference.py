@@ -8,6 +8,7 @@
     python3 tools/msgpack_reference.py --first-byte-table
     python3 tools/msgpack_reference.py --golden DIRECTORY [--protocol DIRECTORY] [--corpus DIRECTORY]
     python3 tools/msgpack_reference.py --fleet DIRECTORY
+    python3 tools/msgpack_reference.py --catalogue DIRECTORY
     python3 tools/msgpack_reference.py --repository DIRECTORY
     python3 tools/msgpack_reference.py --list
 
@@ -23,9 +24,11 @@ byte strings typed from the specification, never against its own encoder alone.
     --protocol DIRECTORY  write the released envelopes (tests/test_data/protocol/envelope-v1-*.msgpack)
     --corpus DIRECTORY    write the seed corpus of the fuzz targets, one subdirectory per target (fuzz/corpus/<target>/)
     --fleet DIRECTORY     write the bodies of the fleet messages of case study 3 (tests/test_data/fleet/*.msgpack)
-    --repository DIRECTORY  the four of them below the root of a repository (tests/test_data/format,
-                          tests/test_data/protocol, fuzz/corpus, tests/test_data/fleet); every file is written only
-                          when its bytes changed
+    --catalogue DIRECTORY write the bytes that every adaptor of msgpack-c gives its sample value, from a table of the
+                          C++ value and the MessagePack value of each (tests/test_data/catalogue/*.msgpack, L133)
+    --repository DIRECTORY  the five of them below the root of a repository (tests/test_data/format,
+                          tests/test_data/protocol, fuzz/corpus, tests/test_data/fleet, tests/test_data/catalogue);
+                          every file is written only when its bytes changed
 
 Python values and their MessagePack types: None nil, bool, int (the shortest form; Wide(value, marker) gives another
 width), float (float 64; Float32 gives float 32), str, bytes bin, list array, dict or Map map (Map keeps duplicate keys
@@ -1018,6 +1021,55 @@ def write_fleet(directory):
     print('%s: %d files, %d written' % (directory, len(files), changed))
 
 
+# ---------------------------------------------------------------------------------------------------------------------
+# adaptor catalogue
+
+# the sample of every adaptor of msgpack-c that L133 shows: file name, C++ value, MessagePack value
+CATALOGUE = [
+    ('carray_int', 'int32_t[3] {1, 2, 3}', [1, 2, 3]),
+    ('carray_char', 'char[4] "abc"', 'abc'),
+    ('carray_char_short', 'char[8] "ab", a str up to the first NUL', 'ab'),
+    ('carray_unsigned_char', 'unsigned char[2] {1, 2}', b'\x01\x02'),
+    ('carray_byte', 'std::byte[3] {1, 2, 255}', b'\x01\x02\xff'),
+    ('char_pointer', 'const char * "hi"', 'hi'),
+    ('array_char', 'std::array<char, 2> {a, b}', b'ab'),
+    ('array_unsigned_char', 'std::array<unsigned char, 2> {5, 6}', b'\x05\x06'),
+    ('array_byte', 'std::array<std::byte, 2> {7, 8}', b'\x07\x08'),
+    ('byte', 'std::byte 200, an integer', 200),
+    ('vector_int8', 'std::vector<int8_t> {1, -1}, an array', [1, -1]),
+    ('vector_bool', 'std::vector<bool> {true, false}, one byte per bool', [True, False]),
+    ('assoc_vector', 'msgpack::type::assoc_vector of b 2 then a 1, packed in insertion order', Map([('b', 2), ('a', 1)])),
+    ('array_ref', 'msgpack::type::make_array_ref of std::vector<int32_t> {1, 2}', [1, 2]),
+    ('ext_ref', 'msgpack::type::ext_ref of type 5 and "ab"', Ext(5, b'ab')),
+    ('raw_ref', 'msgpack::type::raw_ref "ab", a bin', b'ab'),
+    ('v4raw_ref', 'msgpack::type::v4raw_ref "ab", the old raw as fixstr bytes', 'ab'),
+    ('type_tuple', 'msgpack::type::tuple<int32_t, std::string> (1, "a")', [1, 'a']),
+    ('define_array', 'msgpack::type::make_define_array of 1 and "a"', [1, 'a']),
+    ('define_map', 'msgpack::type::make_define_map of "x" 1 and "y" 2', Map([('x', 1), ('y', 2)])),
+    ('wstring_ab', 'std::wstring L"ab", an array of integers', [0x61, 0x62]),
+    ('wstring_emoji_wchar4', 'std::wstring of U+1F600 with a wchar_t of 4 bytes (Linux)', [0x1F600]),
+    ('wstring_emoji_wchar2', 'std::wstring of U+1F600 with a wchar_t of 2 bytes (Windows, UTF-16)', [0xD83D, 0xDE00]),
+    ('unordered_multiset', 'std::unordered_multiset<int32_t> {7}', [7]),
+    ('timespec', 'timespec {1577836800, 0}', Timestamp(1577836800, 0)),
+    ('variant_nil', 'std::variant<msgpack::type::nil_t, int32_t> holding nil_t', [0, None]),
+    ('base_array', 'a struct of MSGPACK_BASE_ARRAY of a base {1} and the field 2', [[1], 2]),
+    ('base_map', 'a struct of MSGPACK_BASE_MAP of a base {a: 1} named Base and the field b 2',
+     Map([('Base', Map([('a', 1)])), ('b', 2)])),
+]
+
+
+def get_catalogue_entries():
+    """Return the golden files of tests/test_data/catalogue as (file name, bytes)."""
+    return [('%s.msgpack' % name, encode(value)) for name, _, value in CATALOGUE]
+
+
+def write_catalogue(directory):
+    """Write tests/test_data/catalogue and print a summary."""
+    files = dict(get_catalogue_entries())
+    changed = write_files(directory, files)
+    print('%s: %d files, %d written' % (directory, len(files), changed))
+
+
 def print_list():
     """Print every golden file with its size and the start of its bytes, a rejected one with its error kind."""
     for entry in get_format_entries():
@@ -1032,6 +1084,9 @@ def print_list():
     for name, data in get_fleet_entries():
         print('fleet/%-48s %6d bytes  %s%s' % (name, len(data), get_hex_text(data[:10]),
                                                ' ..' if len(data) > 10 else ''))
+    for name, data in get_catalogue_entries():
+        print('catalogue/%-44s %6d bytes  %s%s' % (name, len(data), get_hex_text(data[:10]),
+                                                   ' ..' if len(data) > 10 else ''))
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -1355,6 +1410,28 @@ def check_fleet(failures):
             failures.append('fleet %s is not an array of %d' % (name, count))
 
 
+def check_catalogue(failures):
+    """Check the catalogue against the bytes that msgpack-c 9.0.0 gave each adaptor, typed from research/27."""
+    expected = {
+        'carray_int': '93 01 02 03', 'carray_char': 'a3 61 62 63', 'carray_char_short': 'a2 61 62',
+        'carray_unsigned_char': 'c4 02 01 02', 'carray_byte': 'c4 03 01 02 ff', 'char_pointer': 'a2 68 69',
+        'array_char': 'c4 02 61 62', 'array_unsigned_char': 'c4 02 05 06', 'array_byte': 'c4 02 07 08',
+        'byte': 'cc c8', 'vector_int8': '92 01 ff', 'vector_bool': '92 c3 c2', 'assoc_vector': '82 a1 62 02 a1 61 01',
+        'array_ref': '92 01 02', 'ext_ref': 'd5 05 61 62', 'raw_ref': 'c4 02 61 62', 'v4raw_ref': 'a2 61 62',
+        'type_tuple': '92 01 a1 61', 'define_array': '92 01 a1 61', 'define_map': '82 a1 78 01 a1 79 02',
+        'wstring_ab': '92 61 62', 'wstring_emoji_wchar4': '91 ce 00 01 f6 00',
+        'wstring_emoji_wchar2': '92 cd d8 3d cd de 00', 'unordered_multiset': '91 07',
+        'timespec': 'd6 ff 5e 0b e1 00', 'variant_nil': '92 00 c0', 'base_array': '92 91 01 02',
+        'base_map': '82 a4 42 61 73 65 81 a1 61 01 a1 62 02',
+    }
+    entries = dict(get_catalogue_entries())
+    if len(entries) != len(CATALOGUE):
+        failures.append('catalogue has a duplicate name')
+    for name, data in entries.items():
+        if data != bytes.fromhex(expected.get(name[:-len('.msgpack')], '').replace(' ', '')):
+            failures.append('catalogue %s bytes %s' % (name, data.hex()))
+
+
 def self_test():
     """Check the encoder and decoder against the specification, return the exit code."""
     failures = []
@@ -1365,6 +1442,7 @@ def self_test():
     check_files(failures)
     check_dump(failures)
     check_fleet(failures)
+    check_catalogue(failures)
 
     # notify the user
     for failure in failures:
@@ -1407,8 +1485,10 @@ def parse_arguments():
     parser.add_argument('--protocol', metavar='DIRECTORY', help='write the released envelopes')
     parser.add_argument('--corpus', metavar='DIRECTORY', help='write the seed corpus of the fuzz targets')
     parser.add_argument('--fleet', metavar='DIRECTORY', help='write the bodies of the fleet messages')
+    parser.add_argument('--catalogue', metavar='DIRECTORY', help='write the bytes of every adaptor sample')
     parser.add_argument('--repository', metavar='DIRECTORY',
-                        help='write golden files, envelopes, corpus and fleet bodies below the root of a repository')
+                        help='write golden files, envelopes, corpus, fleet bodies and the adaptor catalogue below the '
+                             'root of a repository')
     parser.add_argument('--list', action='store_true', help='list the golden files and the corpus')
     for name in ('size', 'depth', 'nodes', 'array', 'map', 'str', 'bin', 'ext'):
         parser.add_argument('--max-%s' % name, type=int, default=NO_LIMIT,
@@ -1467,12 +1547,16 @@ def run_modes(parser, arguments):
     if arguments.fleet is not None:
         handled = True
         write_fleet(arguments.fleet)
+    if arguments.catalogue is not None:
+        handled = True
+        write_catalogue(arguments.catalogue)
     if arguments.repository is not None:
         handled = True
         write_golden(os.path.join(arguments.repository, 'tests', 'test_data', 'format'))
         write_protocol(os.path.join(arguments.repository, 'tests', 'test_data', 'protocol'))
         write_corpus(os.path.join(arguments.repository, 'fuzz', 'corpus'))
         write_fleet(os.path.join(arguments.repository, 'tests', 'test_data', 'fleet'))
+        write_catalogue(os.path.join(arguments.repository, 'tests', 'test_data', 'catalogue'))
 
     # nothing to do
     if not handled:
