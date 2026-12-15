@@ -57,7 +57,7 @@ PASS std::wstring U+1F600, wchar_t of 4      91 CE 00 01 F6 00
 PASS std::unordered_multiset {7}             91 07
 PASS timespec {1577836800, 0}                D6 FF 5E 0B E1 00
 PASS std::variant<nil_t, int32_t> nil        92 00 C0
-PASS range-for over [1, 2, 3], the sum       6
+PASS range-for over [1, 2, 3], sum others    6 0
 netcom's wire uses none of them: C arrays and wstring take their size from the platform, the helper types and the base macros tie the bytes to a struct layout, and its codecs are written by hand
 every adaptor gave its bytes
 ```
@@ -95,7 +95,8 @@ Find `// a wstring is an array of integers`. `std::wstring` is no str: it is an 
 unordered_multiset, a timespec`: a `timespec` is the timestamp extension `D6 FF`, and `msgpack::type::nil_t` is the
 empty alternative of a `std::variant` (`92 00 C0`); `std::monostate` has no adaptor and does not compile. Find
 `// range-for walks the elements`: `msgpack::begin` and `msgpack::end` let range-for walk the elements of
-`via.array` and the pairs of `via.map`. netcom itself walks with the std algorithms, which is why
+`via.array` and the pairs of `via.map`; the loop adds the positive integers and counts any other element, 6 and 0
+for `[1, 2, 3]`. netcom itself walks with the std algorithms, which is why
 `tools/analysis/style_exceptions.txt` names this loop.
 
 ## Step 6: Ask for the usage
