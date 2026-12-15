@@ -139,3 +139,17 @@ PowerShell twin: it passes a descriptor as number 3 to a child, which Windows do
   frees an inproc endpoint at once, so `ThreadPipe::close` unbinds a bound end first and a stopped `GenericWorker`
   starts again right away. A program that closes a bound socket without the unbind and binds the same endpoint again
   retries for a short time.
+
+## MessagePack in depth on both platforms
+
+The lectures L132 to L137 add these platform facts. The wire never depends on the host: MessagePack is big-endian
+everywhere and netcom packs fixed-width integers only.
+
+| Fact | Linux | Windows (MinGW 7.3.0) | Where it is checked |
+|---|---|---|---|
+| sign of a plain `char` | signed on x86 (measured, GCC 9.4 and Clang 18); unsigned on ARM, built here with `-funsigned-char`: `tools/run_char_sign_test.sh` builds `netcom_test` and passes `[ApiMessagePackTuning]` (measured 2026-12-15, GCC 9.4) | signed, expected | `[ApiMessagePackTuning]` packs `char` 0xFF as `FF` or `CC FF` by `std::numeric_limits<char>::is_signed` |
+| width of `wchar_t` | 4 bytes, measured: an emoji is one integer | 2 bytes, expected: an emoji is a surrogate pair | `[ApiMessagePackCatalogue]` picks its golden file by `sizeof(wchar_t)` |
+| counting `malloc` in examples 59 and 60 | the GNU linker wraps `malloc`, `realloc` and `free` (measured) | exception: the examples are not linked with `--wrap` there and print a skip line | the self-checks of examples 59 and 60 |
+| zlib 1.4 from `dep/zlib` | built and tested with GCC 9.4 (measured 2026-12-15) | expected: the same sources, `unistd.h` and `fseeko` are checked at configure time | `[Compression]`, `[ApiMessagePackCompression]`, example 61 |
+| the fuzz harness of msgpack-c | Clang 18 with libFuzzer through `fuzz/run_fuzzers.sh` (measured 2026-12-15) | exception: no fuzz build | the fuzz job |
+| the Boost adaptors and x3 of msgpack-c | a course asset outside the repository, built with GCC 9.4 and Clang 18 against Boost 1.71 (measured) | not built | none: netcom is Boost-free |
