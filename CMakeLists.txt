@@ -878,6 +878,11 @@ if (NETCOM_BUILD_BINARIES)
     add_example(55_legacy_api)
 endif()
 
+# create the msgpack-c in depth example executables in every build
+if (NETCOM_BUILD_BINARIES)
+    add_example(56_msgpack_versions)
+endif()
+
 # create the WebSocket example executable in the WebSocket and TLS test builds only
 if (NETCOM_BUILD_BINARIES AND NETCOM_HAVE_WS)
     add_example(47_websocket ${PROJECT_NAME}_transport_lib)
@@ -1070,6 +1075,7 @@ if (NETCOM_BUILD_TESTS)
         tests/test_ApiMessagePackPack.cpp
         tests/test_ApiMessagePackUnpack.cpp
         tests/test_ApiMessagePackStream.cpp
+        tests/test_ApiMessagePackVersions.cpp
         tests/test_ApiProxy.cpp
         tests/test_ApiCurve.cpp
         tests/test_ApiZap.cpp
