@@ -256,6 +256,7 @@ value is back inside the warning limit by one percent of the limit, so a value o
 | `test_Fleet*`, `test_<Class>` | every class alone with the `MockClock` or the `SharedMockClock`, on inproc endpoints |
 | `tests/e2e/fleet_fanout_test.sh` and `.ps1` | devices x seconds through two regional proxies and a central one: the replayed recording equals the generated stream minus the gaps, the gaps equal the reported drops, a proxy killed and restarted; `--relay wan` puts the hostile relay on the regional-to-central link |
 | `tests/e2e/fleet_rollout_test.sh` and `.ps1` | enrol and revoke through `netcom_fleet_admin`; a 4 MB image in two waves through the flaky relay profile: every device updated or reported failed, the hash of the manifest is that of the file; a forced halt through the slow profile with a short wave timeout |
+| `tests/e2e/fleet_lvc_draft_test.sh` | draft API build only (section 17): the stable cache and `netcom_fleet_lvc` on one feed replay the same topics with the same sequence numbers; the first replay of a new subscriber reaches it alone; `ZMQ_TOPICS_COUNT` counts the prefixes; a stable build skips it |
 | `netcom_fleet_load --size smoke\|full\|soak` | the ramp to the knee and the ten-minute soak; prints `invariant,fleet,NAME,ok\|FAILED,DETAIL` and `measured,fleet,NAME,VALUE,UNIT` lines for `tools/run_load_test.sh` |
 
 ## 13. Message flows
@@ -439,3 +440,25 @@ unless a line says otherwise, so the numbers are a floor. They are what the lect
 | Fan-out e2e | `--ramp 1000:50000 --kill-proxy-at 30 --seed 3` | 11,902 generated, 11,570 replayed, 332 gaps = 332 given up; 50,000 offered and delivered at the last step, no knee; alerter 1,736,824 samples, 80 MiB; 71 s |
 | Rollout e2e | `fleet_rollout_test.sh`, 20 devices | 20 updated, 18 resumed, 7 resets through the flaky relay; forced halt with exit 1; 41 s |
 | Rollout e2e | `--devices 200 --seed 4` | 200 updated, 184 resumed, 76 resets, 872,923,136 bytes served for a 4 MiB image; forced halt after 32 failed; 3 min 46 s |
+| Draft cache e2e | `fleet_lvc_draft_test.sh`, 50 devices x 2 sensors for 10 s, g++ 9 Debug | 100 topics, the same sequence in both replays; 150 replays of which 2 went to their subscriber alone; 2 subscribed prefixes; 14 s with 200 devices (400 topics, 600 replays) |
+
+## 17. Draft cache
+
+`netcom_fleet_lvc` (L126) is the last value cache of section 7 written for the draft API of libzmq; it exists only in
+a draft API build. `ManualLastValueCache` of the library keeps the cache of `LastValueCache` (the same bounds, the same
+eviction and age) but its downstream XPUB sets `ZMQ_XPUB_MANUAL_LAST_VALUE` instead of `ZMQ_XPUB_VERBOSE` and
+`ZMQ_XPUB_MANUAL`: after the cache reads a subscription, libzmq sends the next message to the pipe of that subscription
+only, so the first replay of a topic reaches the new subscriber and never a subscriber that already had the value. Its
+upstream XSUB sets `ZMQ_XSUB_VERBOSE_UNSUBSCRIBE`, so the proxy sees every cancel, and the cache reads
+`ZMQ_TOPICS_COUNT` of its XPUB for the statistic `subscribed`.
+
+The option has two traps, both measured with libzmq 4.3.5 and both covered by `[DraftSubscriptions]`:
+
+| Trap | What happens | What the cache does |
+|---|---|---|
+| Only the first message | `_last_pipe` is cleared after one send, so the second replay of a prefix that covers two topics goes to every subscriber of the topic again | counts the first replay of every read in `exclusive`, the others in `replays` only; a subscriber may see a value twice, as with the stable cache |
+| Every read arms it | a read of a subscription without a replay, or of a cancel, sends the next live message to that pipe only, or to nobody when its prefix does not match: a subscriber of `a` lost live values after another subscribed to `x` | turns `ZMQ_XPUB_MANUAL_LAST_VALUE` on just before a first replay and off (then `ZMQ_XPUB_MANUAL` on again) after a read without one |
+
+`ZMQ_TOPICS_COUNT` counts prefixes, not subscribers (three subscribers of `a`, `b` and `a` give 2), and it is 0 until
+the XPUB has processed its pipes, which a read of `ZMQ_EVENTS` does; the cache reads `ZMQ_EVENTS` first. The stable
+cache stays the one that the fleet runs: it works with every libzmq, the draft one shows what the draft options change.
