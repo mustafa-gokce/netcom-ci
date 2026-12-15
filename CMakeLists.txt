@@ -900,6 +900,22 @@ if (NETCOM_BUILD_BINARIES)
     endif()
 endif()
 
+# create the streaming parser example executable in every build, on Linux it follows the bytes of malloc, realloc and
+# free through the --wrap option of the GNU linker
+if (NETCOM_BUILD_BINARIES)
+    add_example(60_msgpack_stream_parser)
+    target_compile_definitions(${PROJECT_NAME}_example_60_msgpack_stream_parser PRIVATE
+        NETCOM_EXAMPLE_COUNTS_MALLOC=$<PLATFORM_ID:Linux>
+    )
+    if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        target_link_options(${PROJECT_NAME}_example_60_msgpack_stream_parser PRIVATE
+            -Wl,--wrap=malloc
+            -Wl,--wrap=realloc
+            -Wl,--wrap=free
+        )
+    endif()
+endif()
+
 # create the WebSocket example executable in the WebSocket and TLS test builds only
 if (NETCOM_BUILD_BINARIES AND NETCOM_HAVE_WS)
     add_example(47_websocket ${PROJECT_NAME}_transport_lib)
@@ -1041,12 +1057,8 @@ if (NETCOM_IS_MAIN_PROJECT AND CMAKE_CXX_FLAGS MATCHES "fuzzer-no-link")
     add_fuzzer(message_inspector MessageInspector)
     add_fuzzer(message_stream_reader MessageStreamReader)
 
-    # create the fuzz executable of msgpack-c's own harness, its source directory is a system directory so that the
-    # upstream code is compiled unchanged without the warnings of the project
+    # create the fuzz executable of msgpack-c's own harness, which its source includes unchanged
     add_fuzzer(msgpack_upstream MsgpackUpstream)
-    target_include_directories(${PROJECT_NAME}_fuzz_msgpack_upstream SYSTEM PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/dep/msgpack-c/fuzz
-    )
 
     # create ledger messages fuzz executable from the protocol sources of the ledger, without SQLite
     add_fuzzer(ledger_messages LedgerMessages
@@ -1103,6 +1115,7 @@ if (NETCOM_BUILD_TESTS)
         tests/test_ApiMessagePackCatalogue.cpp
         tests/test_ApiMessagePackStrict.cpp
         tests/test_ApiMessagePackTuning.cpp
+        tests/test_ApiMessagePackParser.cpp
         tests/test_ApiProxy.cpp
         tests/test_ApiCurve.cpp
         tests/test_ApiZap.cpp
