@@ -101,6 +101,11 @@ struct SocketOptions
     std::vector<uint8_t> disconnectMessage; // read when an accepted peer leaves, draft API
     std::vector<uint8_t> hiccupMessage;     // read when a connected peer is lost, draft API
     int reconnectStop = 0;                  // ZMQ_RECONNECT_STOP_* mask, draft API
+
+    bool xpubManualLastValue
+        = false; // manual XPUB that sends the next message to the last subscriber, draft API
+    bool onlyFirstSubscribe = false;     // read only a first frame as a subscription, draft API
+    bool xsubVerboseUnsubscribe = false; // pass every cancel of an XSUB upstream, draft API
 };
 
 /*
