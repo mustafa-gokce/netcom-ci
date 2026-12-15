@@ -113,8 +113,11 @@ TEST_CASE_METHOD(TestDraftIntrospection,
                  "[DraftIntrospection][testMonitorRefusals]")
 {
     // ZMQ_EVENT_ALL_V2 has no parentheses, so an operator next to it binds to only one of its two halves
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wparentheses"
     REQUIRE((0 & ZMQ_EVENT_ALL_V2) == ZMQ_EVENT_PIPES_STATS);
     REQUIRE((ZMQ_EVENT_ALL_V2 & ~ZMQ_EVENT_ALL_V1) == (ZMQ_EVENT_ALL_V1 | ZMQ_EVENT_PIPES_STATS));
+#pragma GCC diagnostic pop
     REQUIRE(((ZMQ_EVENT_ALL_V2) & ~ZMQ_EVENT_ALL_V1) == ZMQ_EVENT_PIPES_STATS);
     REQUIRE(ZMQ_EVENT_ALL_V1 == ZMQ_EVENT_ALL);
 
