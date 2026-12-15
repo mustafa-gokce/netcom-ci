@@ -283,7 +283,7 @@ TEST_CASE_METHOD(TestDraftPoller,
     zmq::event_flags handledFlags = zmq::event_flags::none;
     poller.add(server,
                zmq::event_flags::none,
-               [&handledCount, &handledFlags](zmq::event_flags flags) {
+               [&handledCount, &handledFlags](zmq::event_flags flags) noexcept {
                    ++handledCount;
                    handledFlags = flags;
                });
