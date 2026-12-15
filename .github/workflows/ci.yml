@@ -493,6 +493,8 @@ jobs:
           key: ccache-draft-api-${{ steps.dependencies.outputs.pins }}
       - name: Build and test with the draft API of libzmq
         run: tools/run_draft_api_test.sh --build-dir build-draft-api
+      - name: Compare the draft last value cache with the stable one end to end
+        run: tests/e2e/fleet_lvc_draft_test.sh build-draft-api
 
   sanitizers:
     runs-on: ubuntu-24.04
