@@ -61,6 +61,16 @@ Definitions::SocketStatusType applyDraftOptions([[maybe_unused]] void *socketHan
         return Definitions::SocketStatusType::OPTION_FAILED;
     }
 
+    // subscription options keep their defaults only
+    if (socketOptions.xpubManualLastValue || socketOptions.onlyFirstSubscribe
+        || socketOptions.xsubVerboseUnsubscribe) {
+        // warn the user
+        warnAboutDraftOption(socketName, "subscription options");
+
+        // do not proceed further
+        return Definitions::SocketStatusType::OPTION_FAILED;
+    }
+
     // draft options kept their defaults successfully
     return Definitions::SocketStatusType::OPENED;
 }
