@@ -143,6 +143,23 @@ Definitions::SocketStatusType applyDraftOptions(void *socketHandle,
         return Definitions::SocketStatusType::OPTION_FAILED;
     }
 
+    // the subscription options only when they are on
+    const int onValue = 1;
+    if ((socketOptions.xpubManualLastValue
+         && zmq_setsockopt(socketHandle, ZMQ_XPUB_MANUAL_LAST_VALUE, &onValue, sizeof(onValue)) != 0)
+        || (socketOptions.onlyFirstSubscribe
+            && zmq_setsockopt(socketHandle, ZMQ_ONLY_FIRST_SUBSCRIBE, &onValue, sizeof(onValue))
+                   != 0)
+        || (socketOptions.xsubVerboseUnsubscribe
+            && zmq_setsockopt(socketHandle, ZMQ_XSUB_VERBOSE_UNSUBSCRIBE, &onValue, sizeof(onValue))
+                   != 0)) {
+        // warn the user
+        warnAboutDraftOption(socketName, "subscription options");
+
+        // do not proceed further
+        return Definitions::SocketStatusType::OPTION_FAILED;
+    }
+
     // draft options applied successfully
     return Definitions::SocketStatusType::OPENED;
 }
