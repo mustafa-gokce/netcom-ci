@@ -24,6 +24,7 @@ Example 48 belongs to the wss lecture L120 and is built only in the TLS test bui
 --tls`), which writes its certificates with `tools/make_test_certs.sh` into the build directory.
 Example 49 belongs to the lecture L121 on the transports for clusters and virtual machines and is built only in the
 VMCI test build (`tools/run_vmci_test.sh`); its tipc steps print a skip line on a host without the tipc module.
+Example 53 belongs to the presence lecture L125 and runs in the draft API build like example 42.
 
 An example exits with 0 when its result is as expected, with 1 when it is not, and with 64 for a wrong command
 line. The examples runner `tools/run_examples.sh` (`tools/run_examples.ps1` on Windows) runs every built example
@@ -88,6 +89,7 @@ code 64. The runners check both answers of every example.
 | 50_multi_homed | L122 |  | Multi-Homed Host | A data and a management network on one port, a client that connects from a source address, a client pinned to a device and one pinned to a missing device, a PUSH that marks its packets with ZMQ_TOS and the priority that netcom guards | [guide](50_multi_homed.md), [source](50_multi_homed.cpp) |
 | 51_inherited_sockets | L123 |  | Inherited Sockets | A listening socket adopted with ZMQ_USE_FD from the example or from tools/inherit_socket.py, an abstract ipc name and the Peer-Address of a local peer, the credential and address filters, and a REQ through tools/socks5_server.py with and without the login of RFC 1929 | [guide](51_inherited_sockets.md), [source](51_inherited_sockets.cpp) |
 | 52_io_tuning | L124 |  | I/O Tuning | The CPU set, the names and the priority of the I/O threads, ZMQ_AFFINITY with two I/O threads, the numbers of the draft options in a stable build, and in a draft build the batches, the busy poll that the kernel refuses, zero-copy receive and a text prefix of the thread names; the priority mode aborts without CAP_SYS_NICE | [guide](52_io_tuning.md), [source](52_io_tuning.cpp) |
+| 53_draft_presence | L125 |  | Draft Presence | A lobby ROUTER that reads the connect and the disconnect of three players through ZMQ_ROUTER_NOTIFY, the properties of a message, the hello, hiccup and disconnect messages of a connection that breaks and comes back, and the reconnect stop of a refused connect; built only with the draft API | [guide](53_draft_presence.md), [source](53_draft_presence.cpp) |
 
 ## Building the examples
 1. Open a terminal, on Windows PowerShell 7 with MinGW and Ninja on the path as README.md shows in the section "Building the project".
