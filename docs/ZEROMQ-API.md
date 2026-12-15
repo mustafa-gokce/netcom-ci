@@ -553,28 +553,28 @@ From L111 on, the section "Draft API" adds the draft items that Part IV teaches,
 
 | Item | Status | Test tag | Lecture | Example |
 |------|--------|----------|---------|---------|
-| `ZMQ_CONNECT_RID` | deprecated | `[ApiOptions]` | L016 | - |
-| `ZMQ_DELAY_ATTACH_ON_CONNECT` | deprecated | `[ApiOptions]` | L013 | - |
-| `ZMQ_FAIL_UNROUTABLE` | deprecated | `[ApiOptions]` | L016 | - |
-| `ZMQ_FORWARDER` | deprecated | - | L010 | - |
-| `ZMQ_IDENTITY` | deprecated | `[ApiOptions]` | L016 | - |
-| `ZMQ_IPC_FILTER_GID` | deprecated | `[ApiOptions]`, `[ApiTcpExtras]` | L013 | - |
-| `ZMQ_IPC_FILTER_PID` | deprecated | `[ApiOptions]`, `[ApiTcpExtras]` | L013 | - |
-| `ZMQ_IPC_FILTER_UID` | deprecated | `[ApiOptions]`, `[ApiTcpExtras]` | L013 | - |
-| `ZMQ_IPV4ONLY` | deprecated | `[ApiOptions]`, `[ApiTcpExtras]` | L013 | - |
-| `ZMQ_NOBLOCK` | deprecated | `[ApiOptions]` | L013 | - |
-| `ZMQ_QUEUE` | deprecated | - | L010 | - |
-| `ZMQ_ROUTER_BEHAVIOR` | deprecated | `[ApiOptions]` | L016 | - |
-| `ZMQ_SRCFD` | deprecated | - | L010 | - |
-| `ZMQ_STREAMER` | deprecated | - | L010 | - |
-| `ZMQ_TCP_ACCEPT_FILTER` | deprecated | `[ApiOptions]`, `[ApiTcpExtras]` | L054 | - |
-| `ZMQ_XREP` | deprecated | `[ApiOptions]` | L016 | - |
-| `ZMQ_XREQ` | deprecated | `[ApiOptions]` | L016 | - |
-| `zmq_ctx_destroy` | deprecated | - | L010 | - |
-| `zmq_device` | deprecated | - | L010 | - |
-| `zmq_init` | deprecated | - | L010 | - |
-| `zmq_recviov` | deprecated | - | L010 | - |
-| `zmq_recvmsg` | deprecated | - | L010 | - |
-| `zmq_sendiov` | deprecated | - | L010 | - |
-| `zmq_sendmsg` | deprecated | - | L010 | - |
-| `zmq_term` | deprecated | - | L010 | - |
+| `ZMQ_CONNECT_RID` | deprecated | `[ApiOptions]`, `[ApiDeprecated]` | L016 | - |
+| `ZMQ_DELAY_ATTACH_ON_CONNECT` | deprecated | `[ApiOptions]`, `[ApiDeprecated]` | L013 | - |
+| `ZMQ_FAIL_UNROUTABLE` | deprecated | `[ApiOptions]`, `[ApiDeprecated]` | L016 | - |
+| `ZMQ_FORWARDER` | deprecated | `[ApiDeprecated]` | L010 | 55 |
+| `ZMQ_IDENTITY` | deprecated | `[ApiOptions]`, `[ApiDeprecated]` | L016 | - |
+| `ZMQ_IPC_FILTER_GID` | deprecated | `[ApiOptions]`, `[ApiTcpExtras]`, `[ApiDeprecated]` | L013 | - |
+| `ZMQ_IPC_FILTER_PID` | deprecated | `[ApiOptions]`, `[ApiTcpExtras]`, `[ApiDeprecated]` | L013 | - |
+| `ZMQ_IPC_FILTER_UID` | deprecated | `[ApiOptions]`, `[ApiTcpExtras]`, `[ApiDeprecated]` | L013 | - |
+| `ZMQ_IPV4ONLY` | deprecated | `[ApiOptions]`, `[ApiTcpExtras]`, `[ApiDeprecated]` | L013 | - |
+| `ZMQ_NOBLOCK` | deprecated | `[ApiOptions]`, `[ApiDeprecated]` | L013 | - |
+| `ZMQ_QUEUE` | deprecated | `[ApiDeprecated]` | L010 | 55 |
+| `ZMQ_ROUTER_BEHAVIOR` | deprecated | `[ApiOptions]`, `[ApiDeprecated]` | L016 | - |
+| `ZMQ_SRCFD` | deprecated | `[ApiDeprecated]` | L010 | 55 |
+| `ZMQ_STREAMER` | deprecated | `[ApiDeprecated]` | L010 | 55 |
+| `ZMQ_TCP_ACCEPT_FILTER` | deprecated | `[ApiOptions]`, `[ApiTcpExtras]`, `[ApiDeprecated]` | L054 | - |
+| `ZMQ_XREP` | deprecated | `[ApiOptions]`, `[ApiDeprecated]` | L016 | - |
+| `ZMQ_XREQ` | deprecated | `[ApiOptions]`, `[ApiDeprecated]` | L016 | - |
+| `zmq_ctx_destroy` | deprecated | `[ApiDeprecated]` | L010 | 55 |
+| `zmq_device` | deprecated | `[ApiDeprecated]` | L010 | 55 |
+| `zmq_init` | deprecated | `[ApiDeprecated]` | L010 | 55 |
+| `zmq_recviov` | deprecated | `[ApiDeprecated]` | L010 | 55 |
+| `zmq_recvmsg` | deprecated | `[ApiDeprecated]` | L010 | 55 |
+| `zmq_sendiov` | deprecated | `[ApiDeprecated]` | L010 | 55 |
+| `zmq_sendmsg` | deprecated | `[ApiDeprecated]` | L010 | 55 |
+| `zmq_term` | deprecated | `[ApiDeprecated]` | L010 | 55 |
