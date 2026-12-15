@@ -20,6 +20,23 @@ void warnAboutDraftOption(const std::string &socketName, const std::string &fiel
     Utils::logWarning(warningMessage);
 }
 
+/*
+ * Set a message option of the draft API when the message is not empty.
+ * Get false when libzmq refuses it.
+ */
+[[nodiscard]] bool setMessageOption(void *socketHandle,
+                                    const int option,
+                                    const std::vector<uint8_t> &message)
+{
+    // an empty message keeps the default of libzmq
+    if (message.empty()) {
+        return true;
+    }
+
+    // set the bytes through the C API
+    return zmq_setsockopt(socketHandle, option, message.data(), message.size()) == 0;
+}
+
 } // namespace
 
 Definitions::SocketStatusType applyDraftOptions(void *socketHandle,
@@ -82,6 +99,45 @@ Definitions::SocketStatusType applyDraftOptions(void *socketHandle,
                    != 0)) {
         // warn the user
         warnAboutDraftOption(socketName, "SOCKS user name and password");
+
+        // do not proceed further
+        return Definitions::SocketStatusType::OPTION_FAILED;
+    }
+
+    // presence notifications of a ROUTER only when given, other socket types refuse them
+    if (socketOptions.routerNotify != 0
+        && zmq_setsockopt(socketHandle,
+                          ZMQ_ROUTER_NOTIFY,
+                          &socketOptions.routerNotify,
+                          sizeof(socketOptions.routerNotify))
+               != 0) {
+        // warn the user
+        warnAboutDraftOption(socketName, "routerNotify");
+
+        // do not proceed further
+        return Definitions::SocketStatusType::OPTION_FAILED;
+    }
+
+    // presence messages only when given, a socket type without them stores and ignores them
+    if (!setMessageOption(socketHandle, ZMQ_HELLO_MSG, socketOptions.helloMessage)
+        || !setMessageOption(socketHandle, ZMQ_DISCONNECT_MSG, socketOptions.disconnectMessage)
+        || !setMessageOption(socketHandle, ZMQ_HICCUP_MSG, socketOptions.hiccupMessage)) {
+        // warn the user
+        warnAboutDraftOption(socketName, "hello, disconnect and hiccup messages");
+
+        // do not proceed further
+        return Definitions::SocketStatusType::OPTION_FAILED;
+    }
+
+    // reconnect stop only when given
+    if (socketOptions.reconnectStop != 0
+        && zmq_setsockopt(socketHandle,
+                          ZMQ_RECONNECT_STOP,
+                          &socketOptions.reconnectStop,
+                          sizeof(socketOptions.reconnectStop))
+               != 0) {
+        // warn the user
+        warnAboutDraftOption(socketName, "reconnectStop");
 
         // do not proceed further
         return Definitions::SocketStatusType::OPTION_FAILED;
