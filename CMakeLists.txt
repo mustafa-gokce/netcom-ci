@@ -818,6 +818,9 @@ if (NETCOM_BUILD_BINARIES AND LET_USE_DRAFT_API)
 
     # create DGRAM gateway example executable with the patterns library
     add_example(44_dgram_gateway ${PROJECT_NAME}_patterns_lib)
+
+    # create presence example executable with the transport library
+    add_example(53_draft_presence ${PROJECT_NAME}_transport_lib)
 endif()
 
 # create the PGM feed example executable in the PGM test build only
@@ -1185,6 +1188,7 @@ if (NETCOM_BUILD_TESTS)
             tests/test_DraftDgram.cpp
             tests/test_DraftOptions.cpp
             tests/test_DraftTuning.cpp
+            tests/test_DraftPresence.cpp
         )
     endif()
 
