@@ -588,6 +588,13 @@ target_link_libraries(${PROJECT_NAME}_patterns_lib PRIVATE
     ${PROJECT_NAME}_security_lib
 )
 
+# the last value cache of the draft API exists in the draft API build only
+if (LET_USE_DRAFT_API)
+    target_sources(${PROJECT_NAME}_patterns_lib PRIVATE
+        patterns/include/ManualLastValueCache.h patterns/src/ManualLastValueCache.cpp
+    )
+endif()
+
 # create interface library of the five module libraries
 add_library(${PROJECT_NAME}_modules INTERFACE)
 target_link_libraries(${PROJECT_NAME}_modules INTERFACE
@@ -962,6 +969,12 @@ if (NETCOM_BUILD_BINARIES)
     add_program(arena_replay arena ${PROJECT_NAME}_arena_lib)
 endif()
 
+# create the programs of the draft API, only in the draft API build
+if (NETCOM_BUILD_BINARIES AND LET_USE_DRAFT_API)
+    # create fleet last value cache program executable of the draft API
+    add_program(fleet_lvc fleet ${PROJECT_NAME}_fleet_lib)
+endif()
+
 # function to create a fuzz executable from fuzz/fuzz_SOURCE.cpp and extra sources
 function(add_fuzzer NAME SOURCE)
     # create the executable of the fuzzer
@@ -1189,6 +1202,8 @@ if (NETCOM_BUILD_TESTS)
             tests/test_DraftOptions.cpp
             tests/test_DraftTuning.cpp
             tests/test_DraftPresence.cpp
+            tests/test_DraftSubscriptions.cpp
+            tests/test_ManualLastValueCache.cpp
         )
     endif()
 
