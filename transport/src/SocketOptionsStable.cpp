@@ -50,6 +50,17 @@ Definitions::SocketStatusType applyDraftOptions([[maybe_unused]] void *socketHan
         return Definitions::SocketStatusType::OPTION_FAILED;
     }
 
+    // presence options keep their defaults only
+    if (socketOptions.routerNotify != 0 || !socketOptions.helloMessage.empty()
+        || !socketOptions.disconnectMessage.empty() || !socketOptions.hiccupMessage.empty()
+        || socketOptions.reconnectStop != 0) {
+        // warn the user
+        warnAboutDraftOption(socketName, "presence options");
+
+        // do not proceed further
+        return Definitions::SocketStatusType::OPTION_FAILED;
+    }
+
     // draft options kept their defaults successfully
     return Definitions::SocketStatusType::OPENED;
 }
