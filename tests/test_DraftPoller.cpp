@@ -22,7 +22,7 @@ class TestDraftPoller
 {
 public:
     /*
-     * Draft poller test fixture: a CLIENT and a SERVER on inproc and a listening TCP socket as a raw descriptor.
+     * Draft poller test fixture: a CLIENT and a SERVER on TCP and a listening TCP socket as a raw descriptor.
      */
     TestDraftPoller()
         : context()
@@ -32,9 +32,8 @@ public:
         // connect the pair
         server.set(zmq::sockopt::linger, 0);
         client.set(zmq::sockopt::linger, 0);
-        const std::string endpoint = TestSupport::getUniqueInprocEndpoint("draft-poller");
-        server.bind(endpoint);
-        client.connect(endpoint);
+        server.bind(TestSupport::getWildcardEndpoint());
+        client.connect(server.get(zmq::sockopt::last_endpoint));
     }
     ~TestDraftPoller() = default;
 
