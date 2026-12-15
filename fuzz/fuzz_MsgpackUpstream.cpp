@@ -1,4 +1,4 @@
-#include <unpack_pack_fuzzer.cpp>
+#include "../dep/msgpack-c/fuzz/unpack_pack_fuzzer.cpp"
 
 /*
  * NOTE: the include above is the fuzz entry point of msgpack-c itself, its OSS-Fuzz target, unchanged.
