@@ -882,6 +882,7 @@ endif()
 if (NETCOM_BUILD_BINARIES)
     add_example(56_msgpack_versions)
     add_example(57_msgpack_adaptor_catalogue)
+    add_example(58_msgpack_strict)
 endif()
 
 # create the WebSocket example executable in the WebSocket and TLS test builds only
@@ -1078,6 +1079,7 @@ if (NETCOM_BUILD_TESTS)
         tests/test_ApiMessagePackStream.cpp
         tests/test_ApiMessagePackVersions.cpp
         tests/test_ApiMessagePackCatalogue.cpp
+        tests/test_ApiMessagePackStrict.cpp
         tests/test_ApiProxy.cpp
         tests/test_ApiCurve.cpp
         tests/test_ApiZap.cpp
