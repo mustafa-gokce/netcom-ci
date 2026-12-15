@@ -1684,6 +1684,17 @@ TEST_CASE_METHOD(TestSocket,
               ? Definitions::SocketStatusType::OPENED
               : Definitions::SocketStatusType::OPTION_FAILED;
     REQUIRE(loopSocket.open(socketOptions) == expectedStatusType);
+
+    // the presence options of a ROUTER are draft options too, a stable zmq.h does not name their values
+    static constexpr int notifyConnect = 1;
+    static constexpr int reconnectStopConnectionRefused = 1;
+    SocketOptions::SocketOptions presenceOptions;
+    presenceOptions.routerNotify = notifyConnect;
+    presenceOptions.helloMessage = {'h', 'i'};
+    presenceOptions.disconnectMessage = {'b', 'y', 'e'};
+    presenceOptions.reconnectStop = reconnectStopConnectionRefused;
+    Socket::Socket presenceSocket(*context, Definitions::SocketType::ROUTER, "presence");
+    REQUIRE(presenceSocket.open(presenceOptions) == expectedStatusType);
 }
 
 TEST_CASE_METHOD(
