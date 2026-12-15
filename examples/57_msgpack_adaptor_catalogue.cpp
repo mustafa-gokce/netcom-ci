@@ -275,9 +275,17 @@ void runPlatformStep(size_t &mismatchCount)
     // range-for walks the elements of an array object through msgpack::begin and end
     const std::string bytes("\x93\x01\x02\x03", 4);
     const msgpack::object_handle handle = msgpack::unpack(bytes.data(), bytes.size());
-    int64_t sum = 0;
+    uint64_t sum = 0;
+    size_t otherCount = 0;
     for (const msgpack::object &element : handle.get().via.array) {
-        sum += element.as<int64_t>();
+        if (element.type == msgpack::type::POSITIVE_INTEGER) {
+            sum += element.via.u64;
+        } else {
+            ++otherCount;
+        }
     }
-    printCheck("range-for over [1, 2, 3], the sum", std::to_string(sum), "6", mismatchCount);
+    printCheck("range-for over [1, 2, 3], sum others",
+               std::to_string(sum) + " " + std::to_string(otherCount),
+               "6 0",
+               mismatchCount);
 }
