@@ -859,3 +859,40 @@ The size series of lecture L098 is printed by `tests/test_ArenaMessages.cpp` (`[
 With a tick and an acknowledged sequence from 256 to 65535 (3 bytes each) a keyframe of N players and 6 pickups is
 `1 + 3 + 3 + h + 10 * (N + 6)` bytes and a delta in which every player moved and turned `1 + 3 + 3 + 3 + h + 8 * N`
 bytes, where `h` is the header of the `bin`: 2 bytes up to 255 bytes of content, 3 bytes above. An `INPUT` is 6 bytes.
+
+## 14. RFC map
+
+The ZeroMQ RFCs live at rfc.zeromq.org; the links below are the ones that the documentation of libzmq 4.3.5 itself
+gives (`dep/libzmq/doc`, `NEWS` and the fuzz tests). An RFC carries its status in its header (raw, draft, stable,
+deprecated or retired) and uses the key words of RFC 2119 as this document does: a MUST is a rule for every peer, a
+SHOULD one that a peer may break with a reason.
+
+| RFC | Name | What it specifies | Where netcom uses it |
+|---|---|---|---|
+| 15 | ZMTP 2.0 | the wire protocol before 3.0: a 12-byte greeting with the socket type, an identity frame | `tools/zmtp_old_peer.py --version 2.0`, `tests/e2e/zmtp_versions_test.sh` (L130) |
+| 23 | ZMTP 3.0 | the 64-byte greeting, frames and commands, the NULL mechanism | section 8, `tools/zmtp_dissect.py`, `tools/zmtp_old_peer.py --version 3.0` |
+| 24 | ZMTP-PLAIN | the PLAIN mechanism: user name and password in clear | `SocketOptions` PLAIN fields, `tools/zmtp_dissect.py` |
+| 25 | ZMTP-CURVE | CurveZMQ inside ZMTP | the CURVE options of every case study |
+| 26 | CurveZMQ | the handshake and the boxes of CURVE | `CurveKeyPair`, `tools/zmtp_dissect.py` (box lengths) |
+| 27 | ZAP | the authentication protocol between a socket and its handler | `ZapHandler` |
+| 28 | REQREP | REQ, REP, DEALER and ROUTER | the request patterns, jobq |
+| 29 | PUBSUB | PUB, SUB, XPUB and XSUB | `Publisher`, `Subscriber`, the caches of fleetscope |
+| 30 | PIPELINE | PUSH and PULL | the job pipeline example (40) |
+| 31 | EXPAIR | PAIR | the thread pipes of `GenericWorker` |
+| 32 | Z85 | the text encoding of CURVE keys | `CurveKeyPair`, `netcom_cli keygen` |
+| 37 | ZMTP 3.1 | 3.0 with PING, PONG, SUBSCRIBE and CANCEL as commands | heartbeats, `tools/zmtp_old_peer.py --version 3.1` |
+| 38 | ZMTP-GSSAPI | the GSSAPI mechanism (Kerberos) | not built by netcom, `tools/run_gssapi_test.sh` (L129) |
+| 41 | CLISRV | CLIENT and SERVER, thread-safe sockets of the draft API | the draft poller (L127) |
+| 45 | ZWS 2.0 | ZeroMQ over WebSocket | the WebSocket transports (L118 to L120), `tools/zmtp_dissect.py --websocket` |
+
+A libzmq 4.3.5 peer greets with ZMTP 3.1 and talks the lower version of both greetings. Measured with
+`tests/e2e/zmtp_versions_test.sh` against a netcom SUB that subscribes to `abc`:
+
+| Peer | What the SUB sends after its greeting |
+|---|---|
+| ZMTP 3.1 | its READY, then the command SUBSCRIBE: flags `04`, body `09 53 55 42 53 43 52 49 42 45 61 62 63` |
+| ZMTP 3.0 | its READY, then a message: flags `00`, body `01 61 62 63` |
+| ZMTP 2.0 | `ff 00 00 00 00 00 00 00 01 7f 03 02` (signature, its major version 3, the type of a SUB), an empty identity frame, then the same message |
+
+A peer older than 3.0 has no mechanism in its greeting, so it can use neither PLAIN nor CURVE, and before 3.1 it has no
+PING and PONG commands.
