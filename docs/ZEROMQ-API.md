@@ -513,6 +513,41 @@ From L111 on, the section "Draft API" adds the draft items that Part IV teaches,
 | `sockopt::only_first_subscribe` | draft | `[DraftSubscriptions]` | L126 | - |
 | `ZMQ_XSUB_VERBOSE_UNSUBSCRIBE` | draft | `[DraftSubscriptions]` | L126 | - |
 | `ZMQ_TOPICS_COUNT` | draft | `[DraftSubscriptions]` | L126 | - |
+| `zmq_poller_new` | draft | `[DraftPoller]` | L127 | 54 |
+| `zmq_poller_destroy` | draft | `[DraftPoller]` | L127 | 54 |
+| `zmq_poller_size` | draft | `[DraftPoller]` | L127 | 54 |
+| `zmq_poller_add` | draft | `[DraftPoller]` | L127 | 54 |
+| `zmq_poller_modify` | draft | `[DraftPoller]` | L127 | 54 |
+| `zmq_poller_remove` | draft | `[DraftPoller]` | L127 | 54 |
+| `zmq_poller_wait` | draft | `[DraftPoller]` | L127 | 54 |
+| `zmq_poller_wait_all` | draft | `[DraftPoller]` | L127 | 54 |
+| `zmq_poller_fd` | draft | `[DraftPoller]` | L127 | 54 |
+| `zmq_poller_add_fd` | draft | `[DraftPoller]` | L127 | 54 |
+| `zmq_poller_modify_fd` | draft | `[DraftPoller]` | L127 | 54 |
+| `zmq_poller_remove_fd` | draft | `[DraftPoller]` | L127 | 54 |
+| `zmq_poller_event_t` | draft | `[DraftPoller]` | L127 | 54 |
+| `zmq_ppoll` | draft | `[DraftPoller]` | L127 | 54 |
+| `zmq_msg_init_buffer` | draft | `[DraftPoller]` | L127 | 54 |
+| `poller_t` | draft | `[DraftPoller]` | L127 | - |
+| `poller_t::add` | draft | `[DraftPoller]` | L127 | - |
+| `poller_t::modify` | draft | `[DraftPoller]` | L127 | - |
+| `poller_t::remove` | draft | `[DraftPoller]` | L127 | - |
+| `poller_t::wait_all` | draft | `[DraftPoller]` | L127 | - |
+| `poller_t::size` | draft | `[DraftPoller]` | L127 | - |
+| `poller_event` | draft | `[DraftPoller]` | L127 | - |
+| `event_flags` | draft | `[DraftPoller]` | L127 | - |
+| `event_flags::none` | draft | `[DraftPoller]` | L127 | - |
+| `event_flags::pollin` | draft | `[DraftPoller]` | L127 | - |
+| `event_flags::pollout` | draft | `[DraftPoller]` | L127 | - |
+| `event_flags::pollerr` | draft | `[DraftPoller]` | L127 | - |
+| `event_flags::pollpri` | draft | `[DraftPoller]` | L127 | - |
+| `active_poller_t` | draft | `[DraftPoller]` | L127 | - |
+| `active_poller_t::add` | draft | `[DraftPoller]` | L127 | - |
+| `active_poller_t::modify` | draft | `[DraftPoller]` | L127 | - |
+| `active_poller_t::remove` | draft | `[DraftPoller]` | L127 | - |
+| `active_poller_t::wait` | draft | `[DraftPoller]` | L127 | - |
+| `active_poller_t::empty` | draft | `[DraftPoller]` | L127 | - |
+| `active_poller_t::size` | draft | `[DraftPoller]` | L127 | - |
 
 ## Deprecated names
 
