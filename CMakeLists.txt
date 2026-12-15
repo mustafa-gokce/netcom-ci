@@ -634,6 +634,17 @@ if (NETCOM_BUILD_BINARIES OR NETCOM_BUILD_TESTS)
             apps/common/src/posix/ListeningSocket.cpp
         )
     endif()
+
+    # the pending signal waits with zmq_ppoll, which only the draft API declares
+    if (LET_USE_DRAFT_API AND WIN32)
+        target_sources(${PROJECT_NAME}_common_lib PRIVATE
+            apps/common/include/PendingSignal.h apps/common/src/windows/PendingSignal.cpp
+        )
+    elseif (LET_USE_DRAFT_API)
+        target_sources(${PROJECT_NAME}_common_lib PRIVATE
+            apps/common/include/PendingSignal.h apps/common/src/posix/PendingSignal.cpp
+        )
+    endif()
     target_link_libraries(${PROJECT_NAME}_common_lib PRIVATE
         ${PROJECT_NAME}_settings
         ${PROJECT_NAME}_modules
@@ -828,6 +839,9 @@ if (NETCOM_BUILD_BINARIES AND LET_USE_DRAFT_API)
 
     # create presence example executable with the transport library
     add_example(53_draft_presence ${PROJECT_NAME}_transport_lib)
+
+    # create draft poller example executable with the transport library
+    add_example(54_draft_poller ${PROJECT_NAME}_transport_lib)
 endif()
 
 # create the PGM feed example executable in the PGM test build only
@@ -1204,6 +1218,7 @@ if (NETCOM_BUILD_TESTS)
             tests/test_DraftPresence.cpp
             tests/test_DraftSubscriptions.cpp
             tests/test_ManualLastValueCache.cpp
+            tests/test_DraftPoller.cpp
         )
     endif()
 
