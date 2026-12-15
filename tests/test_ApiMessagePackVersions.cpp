@@ -125,28 +125,28 @@ TEST_CASE_METHOD(
     size_t version1Offset = 0;
     REQUIRE_THROWS_AS(msgpack::v1::unpack(bytes.data(), bytes.size(), version1Offset),
                       msgpack::insufficient_bytes);
-    REQUIRE(version1Offset == 0);
+    REQUIRE(version1Offset == static_cast<size_t>(0));
 
     // version 2 unpacks through a visitor and leaves the offset at the start too
     size_t version2Offset = 0;
     REQUIRE_THROWS_AS(msgpack::v2::unpack(bytes.data(), bytes.size(), version2Offset),
                       msgpack::insufficient_bytes);
-    REQUIRE(version2Offset == 0);
+    REQUIRE(version2Offset == static_cast<size_t>(0));
 
     // version 3 sets the offset to the end of what it read
     size_t version3Offset = 0;
     REQUIRE_THROWS_AS(msgpack::v3::unpack(bytes.data(), bytes.size(), version3Offset),
                       msgpack::insufficient_bytes);
-    REQUIRE(version3Offset == 2);
+    REQUIRE(version3Offset == static_cast<size_t>(2));
 
     // a parse error moves the offset of version 3 to the bad byte, version 2 keeps the start
     const std::string badBytes = getBytes("92 01 C1");
     size_t version2ErrorOffset = 0;
     REQUIRE(getVersion2Parse(badBytes, version2ErrorOffset) == msgpack::v2::PARSE_PARSE_ERROR);
-    REQUIRE(version2ErrorOffset == 0);
+    REQUIRE(version2ErrorOffset == static_cast<size_t>(0));
     size_t version3ErrorOffset = 0;
     REQUIRE(getVersion3Parse(badBytes, version3ErrorOffset) == msgpack::v3::PARSE_PARSE_ERROR);
-    REQUIRE(version3ErrorOffset == 2);
+    REQUIRE(version3ErrorOffset == static_cast<size_t>(2));
 }
 
 TEST_CASE_METHOD(TestApiMessagePackVersions,
@@ -158,20 +158,20 @@ TEST_CASE_METHOD(TestApiMessagePackVersions,
     msgpack::null_visitor visitor;
     size_t version2Offset = 0;
     REQUIRE_FALSE(msgpack::v2::parse(shortBytes.data(), shortBytes.size(), version2Offset, visitor));
-    REQUIRE(version2Offset == 2);
+    REQUIRE(version2Offset == static_cast<size_t>(2));
     size_t version3Offset = 0;
     REQUIRE_FALSE(msgpack::v3::parse(shortBytes.data(), shortBytes.size(), version3Offset, visitor));
-    REQUIRE(version3Offset == 2);
+    REQUIRE(version3Offset == static_cast<size_t>(2));
 
     // the internal step tells the four outcomes of the input apart
     size_t continueOffset = 0;
     REQUIRE(getVersion3Parse(shortBytes, continueOffset) == msgpack::PARSE_CONTINUE);
     size_t successOffset = 0;
     REQUIRE(getVersion3Parse(getBytes("92 01 02"), successOffset) == msgpack::PARSE_SUCCESS);
-    REQUIRE(successOffset == 3);
+    REQUIRE(successOffset == static_cast<size_t>(3));
     size_t extraOffset = 0;
     REQUIRE(getVersion3Parse(getBytes("01 02"), extraOffset) == msgpack::PARSE_EXTRA_BYTES);
-    REQUIRE(extraOffset == 1);
+    REQUIRE(extraOffset == static_cast<size_t>(1));
     size_t errorOffset = 0;
     REQUIRE(getVersion3Parse(getBytes("C1"), errorOffset) == msgpack::PARSE_PARSE_ERROR);
 
@@ -179,7 +179,7 @@ TEST_CASE_METHOD(TestApiMessagePackVersions,
     size_t publicOffset = 0;
     const std::string extraBytes = getBytes("01 02");
     REQUIRE(msgpack::parse(extraBytes.data(), extraBytes.size(), publicOffset, visitor));
-    REQUIRE(publicOffset == 1);
+    REQUIRE(publicOffset == static_cast<size_t>(1));
 }
 
 TEST_CASE_METHOD(
