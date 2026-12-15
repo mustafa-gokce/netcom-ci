@@ -548,6 +548,16 @@ From L111 on, the section "Draft API" adds the draft items that Part IV teaches,
 | `active_poller_t::wait` | draft | `[DraftPoller]` | L127 | - |
 | `active_poller_t::empty` | draft | `[DraftPoller]` | L127 | - |
 | `active_poller_t::size` | draft | `[DraftPoller]` | L127 | - |
+| `zmq_socket_monitor_versioned` | draft | `[DraftIntrospection]` | L128 | - |
+| `zmq_socket_monitor_pipes_stats` | draft | `[DraftIntrospection]` | L128 | - |
+| `ZMQ_EVENT_PIPES_STATS` | draft | `[DraftIntrospection]` | L128 | - |
+| `ZMQ_EVENT_ALL_V1` | draft | `[DraftIntrospection]` | L128 | - |
+| `ZMQ_EVENT_ALL_V2` | draft | `[DraftIntrospection]` | L128 | - |
+| `zmq_socket_get_peer_state` | draft | `[DraftIntrospection]` | L128 | - |
+| `ZMQ_METADATA` | draft | `[DraftIntrospection]` | L128 | - |
+| `sockopt::metadata` | draft | `[DraftIntrospection]` | L128 | - |
+| `ZMQ_ZAP_ENFORCE_DOMAIN` | draft | `[DraftIntrospection]` | L128 | - |
+| `sockopt::zap_enforce_domain` | draft | `[DraftIntrospection]` | L128 | - |
 
 ## Deprecated names
 
