@@ -152,7 +152,8 @@ TEST_CASE_METHOD(TestSettings,
                                              Settings::SECURE_WEBSOCKET_PORT,
                                              Settings::VM_TRANSPORT_PORT,
                                              Settings::MULTI_HOMED_PORT,
-                                             Settings::SOCKS_PROXY_PORT};
+                                             Settings::SOCKS_PROXY_PORT,
+                                             Settings::MANUAL_LAST_VALUE_PORT};
     const std::vector<uint16_t> controlPorts = {Settings::LAN_FEED_CONTROL_PORT,
                                                 Settings::FLOOR_CONTROL_PORT,
                                                 Settings::FLEET_WEB_CONTROL_PORT,
