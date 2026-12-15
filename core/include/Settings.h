@@ -110,6 +110,7 @@ constexpr uint16_t SECURE_WEBSOCKET_PORT = 5551;      // port of the secure WebS
 constexpr uint16_t VM_TRANSPORT_PORT = 5552; // vmci port and TIPC service type of the VM example
 constexpr uint16_t MULTI_HOMED_PORT = 5553;  // port of the multi-homed REP example
 constexpr uint16_t SOCKS_PROXY_PORT = 5554;  // port of the SOCKS5 proxy of the tools
+constexpr uint16_t MANUAL_LAST_VALUE_PORT = 5555; // XPUB of the manual last value cache
 constexpr uint16_t LAN_FEED_CONTROL_PORT = 5650;  // control port of the LAN feed of the arena
 constexpr uint16_t FLOOR_CONTROL_PORT = 5651;     // control port of the fleet floor relay
 constexpr uint16_t FLEET_WEB_CONTROL_PORT = 5652; // control port of the fleet web relay
@@ -179,7 +180,7 @@ static_assert(netcom::Settings::PEER_REFILL_PERIOD_MSEC > std::chrono::milliseco
 static_assert(netcom::Settings::WORKER_CREDIT_COUNT >= 1,
               "Worker credit count must be at least 1 request");
 static_assert(netcom::Settings::RADIO_DISH_PORT >= 5540
-                  && netcom::Settings::SOCKS_PROXY_PORT <= 5555,
+                  && netcom::Settings::MANUAL_LAST_VALUE_PORT <= 5555,
               "Data ports of the transport lectures must stay in 5540..5555");
 static_assert(netcom::Settings::LAN_FEED_LAST_PORT - netcom::Settings::LAN_FEED_FIRST_PORT == 3,
               "LAN feed must have one datagram port per room node of the arena");
