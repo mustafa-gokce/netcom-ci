@@ -43,6 +43,10 @@ struct SocketOptions
     std::vector<uint8_t> xpubWelcomeMessage; // message for every new subscriber, empty for none
     bool conflate = false;                   // keep only the newest single-frame message
     bool invertMatching = false;             // deliver the messages that match no subscription
+    bool xpubManualLastValue
+        = false; // manual XPUB that sends the next message to the last subscriber, draft API
+    bool onlyFirstSubscribe = false;     // read only a first frame as a subscription, draft API
+    bool xsubVerboseUnsubscribe = false; // pass every cancel of an XSUB upstream, draft API
 
     std::chrono::milliseconds heartbeatPeriod
         = Settings::HEARTBEAT_PERIOD_MSEC; // period of the ZMTP heartbeats, zero for none
@@ -97,15 +101,10 @@ struct SocketOptions
     std::string socksPassword; // password of RFC 1929 for the proxy, draft API, never logged
 
     int routerNotify = 0;                   // ZMQ_NOTIFY_* mask of a ROUTER, draft API
+    int reconnectStop = 0;                  // ZMQ_RECONNECT_STOP_* mask, draft API
     std::vector<uint8_t> helloMessage;      // sent on every new connection, draft API
     std::vector<uint8_t> disconnectMessage; // read when an accepted peer leaves, draft API
     std::vector<uint8_t> hiccupMessage;     // read when a connected peer is lost, draft API
-    int reconnectStop = 0;                  // ZMQ_RECONNECT_STOP_* mask, draft API
-
-    bool xpubManualLastValue
-        = false; // manual XPUB that sends the next message to the last subscriber, draft API
-    bool onlyFirstSubscribe = false;     // read only a first frame as a subscription, draft API
-    bool xsubVerboseUnsubscribe = false; // pass every cancel of an XSUB upstream, draft API
 };
 
 /*
