@@ -93,8 +93,8 @@ int PendingSignal::wait(zmq_pollitem_t *items,
 
 bool PendingSignal::getDelivered() const
 {
-    // the handler counted at least one delivery
-    return deliveredCount > 0;
+    // the handler counted at least one delivery since this signal was opened
+    return this->opened && deliveredCount > 0;
 }
 
 } // namespace netcom::PendingSignal
